@@ -3,7 +3,7 @@
 # Deploy: Render dashboard -> New -> Blueprint -> pick this repository. Render asks for every value marked
 # `sync: false` (secrets) once, when the Blueprint is first created.
 #
-# If Render gives this service a URL other than https://planwright-api.onrender.com,
+# This service runs at https://ai-floor-plan.onrender.com; if that address changes,
 # update the /api/* destination in frontend/vercel.json to match.
 
 services:
