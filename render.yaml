@@ -1,10 +1,10 @@
-# Render Blueprint for Planwright: backend API (Python) + website (static site).
+# Render Blueprint for the Planwright backend API (Python). The website is hosted on Vercel
+# (frontend/vercel.json), which forwards /api/* to this service.
 # Deploy: Render dashboard -> New -> Blueprint -> pick this repository. Render asks for every value marked
 # `sync: false` (secrets) once, when the Blueprint is first created.
 #
-# Service URLs come from the names below (https://planwright-api.onrender.com and
-# https://planwright-web.onrender.com). If Render gives a different URL because a name is taken,
-# update FRONTEND_ORIGIN and the /api/* rewrite destination to match.
+# If Render gives this service a URL other than https://planwright-api.onrender.com,
+# update the /api/* destination in frontend/vercel.json to match.
 
 services:
   # ---------------------------------------------------------------- backend API + layout engine
@@ -27,8 +27,9 @@ services:
         value: production
       - key: API_PREFIX
         value: /api/v1
+      # the Vercel site address, e.g. https://planwright.vercel.app (no trailing slash; comma-separate several)
       - key: FRONTEND_ORIGIN
-        value: https://planwright-web.onrender.com
+        sync: false
       # Render -> floor_plans database -> Info -> "Internal Database URL" (postgresql://floor_plans_user:...@dpg-...-a/floor_plans).
       # The database must be in the same region as this service.
       - key: DATABASE_URL
@@ -79,39 +80,3 @@ services:
       - key: LOCKOUT_MINUTES
         value: "15"
 
-  # ---------------------------------------------------------------- website (free static hosting)
-  - type: web
-    name: planwright-web
-    runtime: static
-    buildCommand: cd frontend && npm ci && npm run build
-    staticPublishPath: frontend/dist
-    buildFilter:
-      paths:
-        - frontend/**
-    envVars:
-      - key: NODE_VERSION
-        value: "22"
-      # same-origin API: the browser calls /api/v1 on this site and the rewrite below forwards it,
-      # so the SameSite=Strict login cookie keeps working
-      - key: VITE_API_BASE_URL
-        value: /api/v1
-    routes:
-      - type: rewrite
-        source: /api/*
-        destination: https://planwright-api.onrender.com/api/*
-      - type: rewrite        # single-page app: every other path serves index.html
-        source: /*
-        destination: /index.html
-    headers:
-      - path: /*
-        name: X-Frame-Options
-        value: DENY
-      - path: /*
-        name: X-Content-Type-Options
-        value: nosniff
-      - path: /*
-        name: Referrer-Policy
-        value: strict-origin-when-cross-origin
-      - path: /assets/*
-        name: Cache-Control
-        value: public, max-age=31536000, immutable

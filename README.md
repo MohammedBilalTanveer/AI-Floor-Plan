@@ -141,10 +141,10 @@ Full details: [backend/docs/generation-engine.md](backend/docs/generation-engine
   (e.g. `postgresql://postgres@localhost:5432/postgres`) to run the store and API tests against it;
   each test app gets a throwaway database that is dropped afterwards.
 
-## Deploying (Render)
+## Deploying (Vercel + Render)
 
-`render.yaml` is a Render Blueprint: the API as a Python web service and the website as a free
-static site whose `/api/*` rewrite keeps the API on the same origin (the login cookie is
-`SameSite=Strict`). Plans are stored in PostgreSQL when `DATABASE_URL` is a `postgresql://` URL —
+The website runs on Vercel and the API on Render (`render.yaml` is a Render Blueprint for it).
+`frontend/vercel.json` rewrites `/api/*` to the Render API and every other path to `index.html`,
+so the browser sees one origin and the `SameSite=Strict` login cookie keeps working. Plans are stored in PostgreSQL when `DATABASE_URL` is a `postgresql://` URL —
 use the database's **Internal Database URL** — and in SQLite otherwise. Production values are
 listed at the end of `.env.example`.
