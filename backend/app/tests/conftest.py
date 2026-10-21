@@ -27,10 +27,10 @@ def make_input(**over) -> RequirementsInput:
 
 
 def settings(**kw) -> Settings:
-    # never pick up a developer's real OPENAI_API_KEY from .env in tests
+    # tests never read the developer's .env (real keys, production values such as COOKIE_SECURE=true)
     base = {"database_url": "sqlite:///:memory:", "llm_provider": "rules", "generation_workers": 2, "openai_api_key": None,
             "auth_store": "memory", "jwt_secret": "test-secret-" + "x" * 40, "google_client_id": None}
-    return Settings(**{**base, **kw})
+    return Settings(_env_file=None, **{**base, **kw})
 
 
 # Set TEST_DATABASE_URL to a PostgreSQL server URL (e.g. postgresql://postgres@localhost:5432/postgres) to run

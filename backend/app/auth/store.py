@@ -132,8 +132,8 @@ class MongoUserStore:
         try:
             res = await self.users.insert_one(dict(doc))
         except DuplicateKeyError:
-            raise AppError(ErrorCode.EMAIL_TAKEN, "An account with this email already exists. Please sign in.", 409,
-                           fields=["email"])
+            raise AppError(ErrorCode.EMAIL_TAKEN, "An account with this email already exists.", 409,
+                           fields=["email"], suggestion="Sign in instead — or use “Continue with Google” if you signed up with Google.")
         except PyMongoError as e:
             raise _unavailable(e)
         return {**doc, "id": str(res.inserted_id)}
@@ -215,8 +215,8 @@ class MemoryUserStore:
 
     async def insert_user(self, doc: dict) -> dict:
         if await self.find_by_email(doc["email"]):
-            raise AppError(ErrorCode.EMAIL_TAKEN, "An account with this email already exists. Please sign in.", 409,
-                           fields=["email"])
+            raise AppError(ErrorCode.EMAIL_TAKEN, "An account with this email already exists.", 409,
+                           fields=["email"], suggestion="Sign in instead — or use “Continue with Google” if you signed up with Google.")
         uid = uuid.uuid4().hex
         self.users[uid] = {**copy.deepcopy(doc), "id": uid}
         return copy.deepcopy(self.users[uid])

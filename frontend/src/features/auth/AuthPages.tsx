@@ -1,12 +1,13 @@
 import { Check, Eye, EyeOff, Lock } from "lucide-react";
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { z } from "zod";
 import demo from "../../fixtures/demo.json";
 import { PlanThumb } from "../../components/floor-plan/PlanViewer";
-import { Alert, Button, cx, Field, Input, Skeleton } from "../../components/ui";
-import { api, ApiError } from "../../lib/api";
+import { Button, cx, Field, Input, Skeleton } from "../../components/ui";
+import { api } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
+import { AuthAlert, describeAuthError, type AuthProblem } from "./authErrors";
 import { GoogleButton } from "./GoogleButton";
 
 const emailSchema = z.string().trim().min(1, "Enter your email").email("Enter a valid email address");
@@ -26,12 +27,34 @@ function safeNext(next: string | null): string {
   return next && next.startsWith("/") && !next.startsWith("//") ? next : "/projects";
 }
 
-function useGoogleClientId(): string | null {
-  const [id, setId] = useState<string | null>(null);
+function useGoogleClientId(): { id: string | null; loading: boolean } {
+  const [state, setState] = useState<{ id: string | null; loading: boolean }>({ id: null, loading: true });
   useEffect(() => {
-    api.capabilities().then((c) => setId(c.auth?.google_client_id ?? null)).catch(() => setId(null));
+    let alive = true;
+    api.capabilities()
+      .then((c) => alive && setState({ id: c.auth?.google_client_id ?? null, loading: false }))
+      .catch(() => alive && setState({ id: null, loading: false }));
+    return () => {
+      alive = false;
+    };
   }, []);
-  return id;
+  return state;
+}
+
+/** Briefly ring the Google button and bring it into view (used by "This email signs in with Google"). */
+function useGoogleSpotlight() {
+  const ref = useRef<HTMLDivElement>(null);
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    if (!on) return;
+    const t = setTimeout(() => setOn(false), 2600);
+    return () => clearTimeout(t);
+  }, [on]);
+  const show = () => {
+    ref.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    setOn(true);
+  };
+  return { ref, on, show };
 }
 
 function AuthLayout({ title, subtitle, children, footer }: { title: string; subtitle: string; children: ReactNode; footer: ReactNode }) {
@@ -82,10 +105,10 @@ function PasswordInput({ id, value, onChange, autoComplete, invalid }: {
   );
 }
 
-function Divider() {
+function Divider({ label }: { label: string }) {
   return (
     <div className="my-5 flex items-center gap-3 text-xs text-muted">
-      <span className="h-px flex-1 bg-line" /> or <span className="h-px flex-1 bg-line" />
+      <span className="h-px flex-1 bg-line" /> {label} <span className="h-px flex-1 bg-line" />
     </div>
   );
 }
@@ -101,14 +124,16 @@ export function LoginPage() {
   const auth = useAuth();
   const nav = useNavigate();
   const [params] = useSearchParams();
-  const googleId = useGoogleClientId();
-  const [email, setEmail] = useState("");
+  const google = useGoogleClientId();
+  const spot = useGoogleSpotlight();
+  const [email, setEmail] = useState(params.get("email") ?? "");
   const [password, setPassword] = useState("");
   const [touched, setTouched] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [problem, setProblem] = useState<AuthProblem | null>(null);
   const [busy, setBusy] = useState(false);
   const redirect = useRedirectIfSignedIn();
   const next = safeNext(params.get("next"));
+  const rawNext = params.get("next");
   const emailErr = touched ? emailSchema.safeParse(email).error?.issues[0]?.message : undefined;
 
   const submit = async (e: FormEvent) => {
@@ -116,42 +141,48 @@ export function LoginPage() {
     setTouched(true);
     if (!emailSchema.safeParse(email).success || !password) return;
     setBusy(true);
-    setError(null);
+    setProblem(null);
     try {
       await auth.login(email.trim(), password);
       nav(next, { replace: true });
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Sign-in failed. Please try again.");
+      setProblem(describeAuthError(err, "signin"));
       setPassword("");
-      setTouched(false); // the server message explains the failure; don't also flag the cleared field
+      setTouched(false); // the message explains the failure; don't also flag the cleared field
     } finally {
       setBusy(false);
     }
   };
-  const google = async (credential: string) => {
-    setError(null);
+  const withGoogle = async (credential: string) => {
+    setProblem(null);
     try {
       await auth.loginWithGoogle(credential);
       nav(next, { replace: true });
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Google sign-in failed.");
+      setProblem(describeAuthError(err, "signin"));
     }
   };
 
   if (redirect) return redirect;
   return (
     <AuthLayout title="Welcome back" subtitle="Sign in to see your projects and plans."
-      footer={<>New to Planwright? <Link to={`/signup${params.get("next") ? `?next=${encodeURIComponent(next)}` : ""}`} className="font-medium text-accent hover:underline">Create an account</Link></>}>
-      {googleId && (<><GoogleButton clientId={googleId} onCredential={google} text="signin_with" /><Divider /></>)}
+      footer={<>New to Planwright? <Link to={`/signup${rawNext ? `?next=${encodeURIComponent(next)}` : ""}`} className="font-medium text-accent hover:underline">Create an account</Link></>}>
+      <div ref={spot.ref}>
+        <GoogleButton clientId={google.id} loading={google.loading} onCredential={withGoogle} text="signin_with" highlight={spot.on} />
+      </div>
+      <Divider label="or sign in with email" />
       <form onSubmit={submit} className="space-y-4" noValidate>
         <Field label="Email" htmlFor="login-email" error={emailErr}>
-          <Input id="login-email" type="email" autoComplete="email" value={email} invalid={!!emailErr}
-            onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" autoFocus maxLength={254} />
+          <Input id="login-email" type="email" autoComplete="email" value={email} maxLength={254} placeholder="you@example.com" autoFocus
+            invalid={!!emailErr || problem?.field === "email"}
+            onChange={(e) => { setEmail(e.target.value); if (problem?.field === "email") setProblem(null); }} />
         </Field>
         <Field label="Password" htmlFor="login-password" error={touched && !password ? "Enter your password" : undefined}>
-          <PasswordInput id="login-password" value={password} onChange={setPassword} autoComplete="current-password" invalid={touched && !password} />
+          <PasswordInput id="login-password" value={password} autoComplete="current-password"
+            invalid={(touched && !password) || problem?.field === "password"}
+            onChange={(v) => { setPassword(v); if (problem?.field === "password") setProblem(null); }} />
         </Field>
-        {error && <Alert tone="bad" title={error} />}
+        {problem && <AuthAlert problem={problem} email={email} next={rawNext ? next : null} onGoogle={spot.show} />}
         <Button type="submit" className="w-full" loading={busy}>Sign in</Button>
       </form>
     </AuthLayout>
@@ -163,16 +194,18 @@ export function SignupPage() {
   const auth = useAuth();
   const nav = useNavigate();
   const [params] = useSearchParams();
-  const googleId = useGoogleClientId();
+  const google = useGoogleClientId();
+  const spot = useGoogleSpotlight();
   const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(params.get("email") ?? "");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [touched, setTouched] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [problem, setProblem] = useState<AuthProblem | null>(null);
   const [busy, setBusy] = useState(false);
   const redirect = useRedirectIfSignedIn();
   const next = safeNext(params.get("next") ?? "/new");
+  const rawNext = params.get("next");
   const checks = useMemo(() => passwordChecks(password, email), [password, email]);
   const strong = checks.every((c) => c.ok);
   const errs = {
@@ -187,39 +220,42 @@ export function SignupPage() {
     setTouched(true);
     if (!name.trim() || !emailSchema.safeParse(email).success || !strong || confirm !== password) return;
     setBusy(true);
-    setError(null);
+    setProblem(null);
     try {
       await auth.signup(name.trim(), email.trim(), password);
       nav(next, { replace: true });
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Sign-up failed. Please try again.");
+      setProblem(describeAuthError(err, "signup"));
     } finally {
       setBusy(false);
     }
   };
-  const google = async (credential: string) => {
-    setError(null);
+  const withGoogle = async (credential: string) => {
+    setProblem(null);
     try {
       await auth.loginWithGoogle(credential);
       nav(next, { replace: true });
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Google sign-up failed.");
+      setProblem(describeAuthError(err, "signup"));
     }
   };
 
   if (redirect) return redirect;
   return (
     <AuthLayout title="Create your account" subtitle="Free to start. Your projects stay private to you."
-      footer={<>Already have an account? <Link to={`/login${params.get("next") ? `?next=${encodeURIComponent(next)}` : ""}`} className="font-medium text-accent hover:underline">Sign in</Link></>}>
-      {googleId && (<><GoogleButton clientId={googleId} onCredential={google} text="signup_with" /><Divider /></>)}
+      footer={<>Already have an account? <Link to={`/login${rawNext ? `?next=${encodeURIComponent(next)}` : ""}`} className="font-medium text-accent hover:underline">Sign in</Link></>}>
+      <div ref={spot.ref}>
+        <GoogleButton clientId={google.id} loading={google.loading} onCredential={withGoogle} text="signup_with" highlight={spot.on} />
+      </div>
+      <Divider label="or sign up with email" />
       <form onSubmit={submit} className="space-y-4" noValidate>
         <Field label="Full name" htmlFor="su-name" error={errs.name}>
           <Input id="su-name" autoComplete="name" value={name} invalid={!!errs.name} maxLength={80}
             onChange={(e) => setName(e.target.value)} autoFocus />
         </Field>
         <Field label="Email" htmlFor="su-email" error={errs.email}>
-          <Input id="su-email" type="email" autoComplete="email" value={email} invalid={!!errs.email} maxLength={254}
-            onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />
+          <Input id="su-email" type="email" autoComplete="email" value={email} invalid={!!errs.email || problem?.field === "email"} maxLength={254}
+            onChange={(e) => { setEmail(e.target.value); if (problem?.field === "email") setProblem(null); }} placeholder="you@example.com" />
         </Field>
         <Field label="Password" htmlFor="su-password" error={errs.password}>
           <PasswordInput id="su-password" value={password} onChange={setPassword} autoComplete="new-password" invalid={!!errs.password} />
@@ -234,7 +270,7 @@ export function SignupPage() {
         <Field label="Confirm password" htmlFor="su-confirm" error={errs.confirm}>
           <PasswordInput id="su-confirm" value={confirm} onChange={setConfirm} autoComplete="new-password" invalid={!!errs.confirm} />
         </Field>
-        {error && <Alert tone="bad" title={error} />}
+        {problem && <AuthAlert problem={problem} email={email} next={rawNext ? next : null} onGoogle={spot.show} />}
         <Button type="submit" className="w-full" loading={busy}>Create account</Button>
       </form>
     </AuthLayout>

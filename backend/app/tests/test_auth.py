@@ -73,16 +73,23 @@ def test_weak_password_and_bad_email_rejected(app_client):
     assert r.status_code == 422 and r.json()["error"]["code"] == "INVALID_INPUT"
 
 
-def test_login_errors_are_generic_and_lockout(app_client):
+def test_login_errors_say_what_went_wrong_and_lockout(app_client):
     _, c = app_client
     signup(c)
-    unknown = c.post("/api/v1/auth/login", json={"email": "nobody@example.com", "password": PW}).json()["error"]
-    wrong = c.post("/api/v1/auth/login", json={"email": "asha@example.com", "password": "Wrong2026x"}).json()["error"]
-    assert unknown == wrong and unknown["code"] == "INVALID_CREDENTIALS"
-    for _ in range(4):  # 5 failures in total
-        c.post("/api/v1/auth/login", json={"email": "asha@example.com", "password": "Wrong2026x"})
-    r = c.post("/api/v1/auth/login", json={"email": "asha@example.com", "password": PW})
-    assert r.status_code == 423 and r.json()["error"]["code"] == "ACCOUNT_LOCKED"
+    unknown = c.post("/api/v1/auth/login", json={"email": "nobody@example.com", "password": PW})
+    assert unknown.status_code == 401 and unknown.json()["error"]["code"] == "ACCOUNT_NOT_FOUND"
+    assert "No account" in unknown.json()["error"]["message"] and unknown.json()["error"]["fields"] == ["email"]
+
+    lefts = []
+    for _ in range(4):
+        wrong = c.post("/api/v1/auth/login", json={"email": "asha@example.com", "password": "Wrong2026x"}).json()["error"]
+        assert wrong["code"] == "INVALID_CREDENTIALS" and wrong["fields"] == ["password"]
+        lefts.append(wrong["details"]["attempts_left"])
+    assert lefts == [4, 3, 2, 1] and "1 attempt left" in wrong["suggestion"]
+    fifth = c.post("/api/v1/auth/login", json={"email": "asha@example.com", "password": "Wrong2026x"})
+    assert fifth.status_code == 423 and fifth.json()["error"]["code"] == "ACCOUNT_LOCKED"
+    r = c.post("/api/v1/auth/login", json={"email": "asha@example.com", "password": PW})  # even the right password waits
+    assert r.status_code == 423 and r.json()["error"]["details"]["retry_after_minutes"] == 15
 
 
 def test_auth_rate_limit():
@@ -153,8 +160,8 @@ def test_google_signin_creates_then_links(app_client, monkeypatch):
     assert r.status_code == 200 and seen["aud"] == "test-client.apps.googleusercontent.com"
     assert r.json()["user"]["providers"] == ["google"] and r.json()["user"]["email_verified"]
     # password sign-in is not possible for a Google-only account
-    msg = c.post("/api/v1/auth/login", json={"email": "ravi@gmail.com", "password": PW}).json()["error"]["message"]
-    assert "Google" in msg
+    err = c.post("/api/v1/auth/login", json={"email": "ravi@gmail.com", "password": PW}).json()["error"]
+    assert err["code"] == "USE_GOOGLE_SIGN_IN" and "Google" in err["message"] and "Continue with Google" in err["suggestion"]
 
     # an existing password account with the same verified email gets Google linked, not duplicated
     signup(c, email="meera@example.com", name="Meera")

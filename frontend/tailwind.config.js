@@ -25,6 +25,14 @@ export default {
         pop: "0 12px 32px -8px rgb(16 24 40 / 0.18)",
       },
       borderRadius: { xl: "0.75rem" },
+      keyframes: {
+        "slide-in-right": { from: { transform: "translateX(100%)" }, to: { transform: "translateX(0)" } },
+        "fade-in": { from: { opacity: "0" }, to: { opacity: "1" } },
+      },
+      animation: {
+        "slide-in-right": "slide-in-right 240ms cubic-bezier(0.2, 0.8, 0.2, 1)",
+        "fade-in": "fade-in 180ms ease-out",
+      },
     },
   },
   plugins: [],

@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { api, ApiError } from "../../lib/api";
 import type { FieldConflict, ParseResponse, RequirementsInput } from "../../lib/types";
 import { Alert, Badge, Button, cx } from "../../components/ui";
+import { InfoButton } from "../../components/help/Help";
 
 const EXAMPLE =
   "I have a 30 ft × 40 ft rectangular plot. The road is on the east side and the plot is east-facing. I want a two-floor house. " +
@@ -58,7 +59,7 @@ export function PromptPanel({ req, onApply }: {
     <div className="card p-4">
       <div className="flex items-center gap-2">
         <Sparkles className="h-4 w-4 text-accent" aria-hidden />
-        <h3 className="text-sm font-semibold">Describe it in your own words</h3>
+        <h3 className="flex items-center gap-1.5 text-sm font-semibold">Describe it in your own words <InfoButton topic="describe" /></h3>
       </div>
       <p className="mt-1 text-xs text-muted">
         Extracted values fill empty fields and are labelled. If they disagree with what you entered, you choose.

@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, Check, RotateCcw } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, CircleHelp, RotateCcw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api, ApiError } from "../../lib/api";
@@ -6,11 +6,23 @@ import { uid } from "../../lib/format";
 import { clearDraft, emptyRequirements, loadDraft, saveDraft, syncFloors, validatePlot } from "../../lib/requirements";
 import type { FieldConflict, RequirementsInput, RequirementsValidation } from "../../lib/types";
 import { Alert, Button, cx, Field, Input, useToast } from "../../components/ui";
+import { HelpProvider, InfoButton, useHelp } from "../../components/help/Help";
+import { HELP_GROUPS, HELP_TOPICS } from "./helpContent";
 import { PromptPanel } from "./PromptPanel";
 import { ReviewStep } from "./ReviewStep";
 import { BuildingStep, PlotStep, PreferencesStep, RoomsStep, type Patch } from "./Steps";
 
 const STEPS = ["Plot", "Building", "Rooms", "Preferences", "Review"];
+const STEP_TOPICS = ["step-plot", "step-building", "step-rooms", "step-preferences", "step-review"];
+
+function HelpIndexButton() {
+  const help = useHelp();
+  return (
+    <Button variant="ghost" size="sm" icon={<CircleHelp className="h-3.5 w-3.5" />} onClick={() => help?.open("overview")}>
+      How this works
+    </Button>
+  );
+}
 
 function setPath(obj: any, path: string, value: unknown) {
   const parts = path.split(".");
@@ -123,13 +135,17 @@ export function CreatePlanPage() {
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:py-10">
+      <HelpProvider topics={HELP_TOPICS} groups={HELP_GROUPS}>
       <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="eyebrow">New concept plan</p>
           <h1 className="mt-1 font-display text-3xl tracking-tight">Tell us about your home</h1>
         </div>
-        <Button variant="ghost" size="sm" icon={<RotateCcw className="h-3.5 w-3.5" />}
-          onClick={() => { clearDraft(); setReq(emptyRequirements()); setStep(0); setValidation(null); }}>Start over</Button>
+        <div className="flex items-center gap-1">
+          <HelpIndexButton />
+          <Button variant="ghost" size="sm" icon={<RotateCcw className="h-3.5 w-3.5" />}
+            onClick={() => { clearDraft(); setReq(emptyRequirements()); setStep(0); setValidation(null); }}>Start over</Button>
+        </div>
       </div>
 
       <ol className="mb-8 flex flex-wrap gap-2" aria-label="Steps">
@@ -150,10 +166,13 @@ export function CreatePlanPage() {
 
       <div className="grid gap-6 lg:grid-cols-[1fr_380px]">
         <section className="card p-5 sm:p-7">
-          <h2 className="mb-6 font-display text-xl">{["Your plot", "The building", "Rooms per floor", "Design preferences", "Review & generate"][step]}</h2>
+          <div className="mb-6 flex items-center gap-2">
+            <h2 className="font-display text-xl">{["Your plot", "The building", "Rooms per floor", "Design preferences", "Review & generate"][step]}</h2>
+            <InfoButton topic={STEP_TOPICS[step]} />
+          </div>
           {step === 0 && (
             <div className="space-y-6">
-              <Field label="Project name" optional>
+              <Field label="Project name" info="project-name" optional>
                 <Input value={req.project_name ?? ""} maxLength={80} placeholder="e.g. Family home, Whitefield"
                   onChange={(e) => patch((d) => { d.project_name = e.target.value || null; })} />
               </Field>
@@ -191,6 +210,7 @@ export function CreatePlanPage() {
           </p>
         </aside>
       </div>
+      </HelpProvider>
     </div>
   );
 }

@@ -5,6 +5,7 @@ import type { Direction, RequirementsInput, RoomRequirement, RoomType } from "..
 import { ROOM_TYPES } from "../../lib/types";
 import { ROOM_LABELS } from "../../lib/format";
 import { Alert, Badge, Button, cx, Field, Input, NumberInput, Segmented, Select, Toggle } from "../../components/ui";
+import { InfoButton } from "../../components/help/Help";
 
 export type Patch = (fn: (draft: RequirementsInput) => void, touched?: string[]) => void;
 
@@ -28,25 +29,25 @@ export function PlotStep({ req, patch, errors }: { req: RequirementsInput; patch
   return (
     <div className="space-y-7">
       <div className="grid gap-5 sm:grid-cols-2">
-        <Field label="Units" error={errors.unit}>
+        <Field label="Units" info="units" error={errors.unit}>
           <Segmented ariaLabel="Units" value={req.plot.unit} onChange={(v) => patch((d) => { d.plot.unit = v; }, ["plot.unit"])}
             options={[{ value: "ft", label: "Feet" }, { value: "m", label: "Metres" }]} />
         </Field>
-        <Field label="Plot shape" hint="Rectangular plots are supported in this version.">
+        <Field label="Plot shape" info="plot-shape" hint="Rectangular plots are supported in this version.">
           <Input value="Rectangle" disabled />
         </Field>
-        <Field label="Frontage (width along the road)" htmlFor="plot-width" error={errors.width}>
+        <Field label="Frontage (width along the road)" info="plot-size" htmlFor="plot-width" error={errors.width}>
           <NumberInput id="plot-width" value={req.plot.width} suffix={u} invalid={!!errors.width}
             onChange={(v) => patch((d) => { d.plot.width = v; }, ["plot.width"])} placeholder="e.g. 30" />
         </Field>
-        <Field label="Depth (length away from the road)" htmlFor="plot-length" error={errors.length}>
+        <Field label="Depth (length away from the road)" info="plot-size" htmlFor="plot-length" error={errors.length}>
           <NumberInput id="plot-length" value={req.plot.length} suffix={u} invalid={!!errors.length}
             onChange={(v) => patch((d) => { d.plot.length = v; }, ["plot.length"])} placeholder="e.g. 40" />
         </Field>
       </div>
       {area && <p className="-mt-3 text-sm text-muted">Calculated plot area: <b className="font-medium text-ink">{area}</b></p>}
 
-      <Field label="Road side / plot facing" error={errors.facing}
+      <Field label="Road side / plot facing" info="facing" error={errors.facing}
         hint="The main entrance and frontage are planned on this side. North is assumed to be true north.">
         <div className="flex flex-wrap items-center gap-3">
           <Segmented ariaLabel="Road side" value={req.plot.facing}
@@ -56,7 +57,7 @@ export function PlotStep({ req, patch, errors }: { req: RequirementsInput; patch
         </div>
       </Field>
 
-      <Field label="Other road sides" optional hint="For corner plots. Recorded for reference; access is planned from the facing side.">
+      <Field label="Other road sides" info="road-sides" optional hint="For corner plots. Recorded for reference; access is planned from the facing side.">
         <div className="flex flex-wrap gap-2">
           {DIRS.filter((d) => d.value !== req.plot.facing).map((d) => {
             const on = req.plot.road_sides.includes(d.value);
@@ -71,13 +72,13 @@ export function PlotStep({ req, patch, errors }: { req: RequirementsInput; patch
         </div>
       </Field>
 
-      <Field label="Stated plot area" optional error={errors.stated_area}
+      <Field label="Stated plot area" info="stated-area" optional error={errors.stated_area}
         hint="If your documents state an area, enter it so mismatches with the dimensions are caught.">
         <NumberInput value={req.plot.stated_area} suffix={`${u}²`} onChange={(v) => patch((d) => { d.plot.stated_area = v; }, ["plot.stated_area"])} />
       </Field>
 
       <div className="rounded-xl border border-line bg-sunken/50 p-4">
-        <Toggle label="I know the required setbacks" checked={req.plot.setbacks_known}
+        <Toggle label="I know the required setbacks" info="setbacks" checked={req.plot.setbacks_known}
           description="Setbacks come from local rules. If unknown, the whole plot is used as a provisional footprint and flagged."
           onChange={(v) => patch((d) => { d.plot.setbacks_known = v; d.plot.setbacks = v ? (d.plot.setbacks ?? { front: 0, rear: 0, left: 0, right: 0 }) : null; }, ["plot.setbacks"])} />
         {req.plot.setbacks_known && (
@@ -101,18 +102,18 @@ export function BuildingStep({ req, patch, maxFloors }: { req: RequirementsInput
   const floors = req.building.floors ?? 1;
   return (
     <div className="space-y-7">
-      <Field label="Number of floors" hint={floors > 1 ? "An internal dog-leg staircase is placed at the same position on every floor." : undefined}>
+      <Field label="Number of floors" info="floors" hint={floors > 1 ? "An internal dog-leg staircase is placed at the same position on every floor." : undefined}>
         <Segmented ariaLabel="Number of floors" value={String(floors)}
           onChange={(v) => patch((d) => { d.building.floors = Number(v); d.floors = syncFloors(d.floors, Number(v)); }, ["building.floors"])}
           options={Array.from({ length: maxFloors }, (_, i) => ({ value: String(i + 1), label: i === 0 ? "Ground only" : `G + ${i}` }))} />
       </Field>
-      <Field label="Building type"><Input value="Residential (independent house)" disabled /></Field>
+      <Field label="Building type" info="building-type"><Input value="Residential (independent house)" disabled /></Field>
       <div className="space-y-4 rounded-xl border border-line p-4">
         <div className="flex items-center gap-2 text-sm font-semibold"><Car className="h-4 w-4 text-accent" /> Parking</div>
-        <Toggle label="Car parking on the ground floor" checked={!!req.building.parking}
+        <Toggle label="Car parking on the ground floor" info="parking" checked={!!req.building.parking}
           description="Needs about 2.7 × 5.0 m on the road side." onChange={(v) => patch((d) => { d.building.parking = v; }, ["building.parking"])} />
         {req.building.parking && (
-          <Toggle label="Only if it fits" checked={!req.building.parking_required}
+          <Toggle label="Only if it fits" info="parking-if-fits" checked={!req.building.parking_required}
             description="If the plot is too tight, parking is dropped and the trade-off is reported."
             onChange={(v) => patch((d) => { d.building.parking_required = !v; }, ["building.parking_required"])} />
         )}
@@ -143,13 +144,14 @@ export function RoomsStep({ req, patch, level, setLevel }: { req: RequirementsIn
           options={floors.map((f) => ({ value: String(f.level), label: `${floorName(f.level)} (${f.rooms.reduce((n, r) => n + r.count, 0)})` }))} />
       )}
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-xs font-medium text-muted">Quick start:</span>
+        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-muted">Quick start <InfoButton topic="presets" />:</span>
         {Object.entries(PRESETS).filter(([k]) => (fl.level === 0 ? k !== "upper2" : true)).map(([k, p]) => (
           <Button key={k} size="sm" variant="secondary" onClick={() => setRooms(() => p.rooms.map((r) => ({ ...r })))}>{p.label}</Button>
         ))}
         <Prov req={req} path={path} />
       </div>
 
+      <RoomOptionsGuide />
       {fl.rooms.length === 0 ? (
         <Alert title={`No rooms on the ${floorName(fl.level).toLowerCase()} yet`}>Use a quick-start preset or add rooms below.</Alert>
       ) : (
@@ -208,11 +210,25 @@ export function RoomsStep({ req, patch, level, setLevel }: { req: RequirementsIn
   );
 }
 
+/** One line of "i" chips explaining the per-room options, instead of repeating buttons on every row. */
+function RoomOptionsGuide() {
+  const items: [string, string][] = [["Room types", "room-types"], ["Attached bath", "attached-bath"], ["Master", "master"],
+    ["Optional", "optional-room"], ["Target area", "target-area"], ["Priority", "priority"]];
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-lg bg-sunken/60 px-3 py-2 text-xs text-muted">
+      <span className="font-medium">What do these mean?</span>
+      {items.map(([label, topic]) => (
+        <span key={topic} className="inline-flex items-center gap-1">{label} <InfoButton topic={topic} /></span>
+      ))}
+    </div>
+  );
+}
+
 // ------------------------------------------------------------------ Preferences
 export function PreferencesStep({ req, patch }: { req: RequirementsInput; patch: Patch }) {
   const p = req.preferences;
-  const lvl = (k: "ventilation_priority" | "circulation_priority" | "privacy_priority", label: string, desc: string) => (
-    <Field label={label} hint={desc}>
+  const lvl = (k: "ventilation_priority" | "circulation_priority" | "privacy_priority", label: string, desc: string, info: string) => (
+    <Field label={label} hint={desc} info={info}>
       <Segmented ariaLabel={label} size="sm" value={p[k]} onChange={(v) => patch((d) => { d.preferences[k] = v; }, [`preferences.${k}`])}
         options={[{ value: "low", label: "Low" }, { value: "medium", label: "Medium" }, { value: "high", label: "High" }]} />
     </Field>
@@ -220,14 +236,14 @@ export function PreferencesStep({ req, patch }: { req: RequirementsInput; patch:
   return (
     <div className="space-y-7">
       <div className="rounded-xl border border-line p-4">
-        <Toggle label="Apply Vastu preferences" checked={p.vastu_enabled}
+        <Toggle label="Apply Vastu preferences" info="vastu" checked={p.vastu_enabled}
           description="Scored as a soft preference using a 3×3 directional grid. It never overrides hard constraints."
           onChange={(v) => patch((d) => { d.preferences.vastu_enabled = v; }, ["preferences.vastu_enabled"])} />
         {p.vastu_enabled && (
           <div className="mt-4 grid gap-4 sm:grid-cols-2">
             <Field label="Rule profile"><Select value={p.vastu_profile} onChange={(e) => patch((d) => { d.preferences.vastu_profile = e.target.value; })}>
               <option value="vastu-common">Common residential preferences (v1)</option></Select></Field>
-            <Field label="Preference strength">
+            <Field label="Preference strength" info="vastu-strength">
               <Segmented ariaLabel="Vastu strength" size="sm" value={p.vastu_strength}
                 onChange={(v) => patch((d) => { d.preferences.vastu_strength = v; }, ["preferences.vastu_strength"])}
                 options={[{ value: "low", label: "Low" }, { value: "balanced", label: "Balanced" }, { value: "high", label: "High" }]} />
@@ -236,9 +252,9 @@ export function PreferencesStep({ req, patch }: { req: RequirementsInput; patch:
         )}
       </div>
       <div className="grid gap-6 sm:grid-cols-3">
-        {lvl("ventilation_priority", "Daylight & ventilation", "Rewards windows on two sides.")}
-        {lvl("circulation_priority", "Circulation efficiency", "Penalises corridor area and long routes.")}
-        {lvl("privacy_priority", "Privacy", "Penalises bedrooms opening onto the living room.")}
+        {lvl("ventilation_priority", "Daylight & ventilation", "Rewards windows on two sides.", "ventilation")}
+        {lvl("circulation_priority", "Circulation efficiency", "Penalises corridor area and long routes.", "circulation")}
+        {lvl("privacy_priority", "Privacy", "Penalises bedrooms opening onto the living room.", "privacy")}
       </div>
     </div>
   );

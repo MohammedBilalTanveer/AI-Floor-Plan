@@ -1,10 +1,11 @@
 """Authentication use cases.
 
 Security properties
-* Passwords: Argon2id, policy-checked, re-hashed when parameters change; unknown emails are verified
-  against a dummy hash so timing does not reveal which accounts exist.
-* Sign-in errors are generic ("Incorrect email or password"). After ``max_failed_logins`` failures an
-  account is locked for ``lockout_minutes`` (per-IP rate limits apply on top, see routes).
+* Passwords: Argon2id, policy-checked, re-hashed when parameters change; unknown emails are still
+  verified against a dummy hash so every sign-in costs the same.
+* Sign-in errors are specific (not registered / Google-only account / wrong password with attempts
+  left / locked) because sign-up already reveals whether an email exists. After ``max_failed_logins``
+  failures an account is locked for ``lockout_minutes``; per-IP rate limits apply on top (see routes).
 * Sessions: short-lived JWT access token (memory only on the client) + opaque refresh token in an
   httpOnly SameSite=Strict cookie, stored hashed. Refresh tokens rotate on every use; presenting an
   already-rotated token revokes every session of that user (token theft detection).
@@ -183,47 +184,67 @@ class AuthService:
         return await self._issue(user, user_agent, ip)
 
     async def login(self, req: LoginRequest, user_agent: str | None, ip: str | None) -> Issued:
+        # Errors say exactly what went wrong (unknown email, Google-only account, wrong password, locked).
+        # Sign-up already reveals whether an email is registered, so this exposes nothing new; per-IP rate
+        # limits and the per-account lockout bound guessing.
         email = normalize_email(req.email)
         user = await self.store.find_by_email(email)
-        bad = AppError(ErrorCode.INVALID_CREDENTIALS, "Incorrect email or password.", 401)
         if user is None:
             verify_password(None, req.password)  # equalise timing
-            raise bad
+            raise AppError(ErrorCode.ACCOUNT_NOT_FOUND, "No account is registered with this email address.", 401,
+                           fields=["email"], suggestion="Check the spelling, or create a free account.")
         now = utcnow()
         locked = user.get("locked_until")
         if locked is not None and locked > now:
-            minutes = max(1, int((locked - now).total_seconds() // 60) + 1)
-            raise AppError(ErrorCode.ACCOUNT_LOCKED, f"Too many failed attempts. Try again in {minutes} min.", 423)
+            raise self._locked(locked - now)
         if not user.get("password_hash"):
             verify_password(None, req.password)
-            raise AppError(ErrorCode.INVALID_CREDENTIALS,
-                           "This account uses Google sign-in. Continue with Google instead.", 401)
+            raise AppError(ErrorCode.USE_GOOGLE_SIGN_IN,
+                           "This email is registered with Google sign-in, so it has no password.", 401,
+                           fields=["email"], suggestion="Use the “Continue with Google” button instead.")
         if not verify_password(user["password_hash"], req.password):
             updated = await self.store.update_user(user["id"], {}, inc={"failed_logins": 1})
-            if updated and updated.get("failed_logins", 0) >= self.s.max_failed_logins:
+            failures = (updated or {}).get("failed_logins", 0)
+            if failures >= self.s.max_failed_logins:
                 await self.store.update_user(user["id"], {
                     "locked_until": now + timedelta(minutes=self.s.lockout_minutes), "failed_logins": 0})
                 log.warning("account locked after repeated failures: %s", user["id"])
-            raise bad
+                raise self._locked(timedelta(minutes=self.s.lockout_minutes))
+            left = self.s.max_failed_logins - failures
+            raise AppError(ErrorCode.INVALID_CREDENTIALS, "Incorrect password.", 401, fields=["password"],
+                           details={"attempts_left": left},
+                           suggestion=(f"{left} attempt{'s' if left != 1 else ''} left before sign-in is paused for "
+                                       f"{self.s.lockout_minutes} minutes." if left <= 3 else "Check your password and try again."))
         fields: dict = {"failed_logins": 0, "locked_until": None, "last_login_at": now}
         if needs_rehash(user["password_hash"]):
             fields["password_hash"] = hash_password(req.password)
         user = await self.store.update_user(user["id"], fields) or user
         return await self._issue(user, user_agent, ip)
 
+    @staticmethod
+    def _locked(remaining: timedelta) -> AppError:
+        minutes = max(1, int(remaining.total_seconds() // 60) + (1 if remaining.total_seconds() % 60 else 0))
+        return AppError(ErrorCode.ACCOUNT_LOCKED, "Too many incorrect passwords — sign-in is paused for your security.", 423,
+                        details={"retry_after_minutes": minutes},
+                        suggestion=f"Try again in {minutes} minute{'s' if minutes != 1 else ''}.")
+
     # ------------------------------------------------------------ google
     async def google(self, req: GoogleRequest, user_agent: str | None, ip: str | None) -> Issued:
         if not self.s.google_client_id:
-            raise AppError(ErrorCode.PROVIDER_NOT_ENABLED, "Google sign-in is not configured on this server.", 400)
+            raise AppError(ErrorCode.PROVIDER_NOT_ENABLED, "Google sign-in isn't set up on this server yet.", 400,
+                           suggestion="Use your email and password for now.")
         try:
             info = await asyncio.to_thread(self.google_verifier, req.credential, self.s.google_client_id)
         except Exception as e:  # ValueError for bad tokens, transport errors for network problems
             log.info("google token rejected: %s", type(e).__name__)
-            raise AppError(ErrorCode.GOOGLE_AUTH_FAILED, "Google sign-in failed. Please try again.", 401)
+            raise AppError(ErrorCode.GOOGLE_AUTH_FAILED, "Google sign-in didn't complete.", 401,
+                           suggestion="Please try again, or use your email and password.")
         if info.get("iss") not in ("accounts.google.com", "https://accounts.google.com"):
-            raise AppError(ErrorCode.GOOGLE_AUTH_FAILED, "Google sign-in failed. Please try again.", 401)
+            raise AppError(ErrorCode.GOOGLE_AUTH_FAILED, "Google sign-in didn't complete.", 401,
+                           suggestion="Please try again, or use your email and password.")
         if not info.get("email") or not info.get("email_verified"):
-            raise AppError(ErrorCode.GOOGLE_AUTH_FAILED, "Your Google email address is not verified.", 401)
+            raise AppError(ErrorCode.GOOGLE_AUTH_FAILED, "Your Google account's email address is not verified.", 401,
+                           suggestion="Verify your email with Google, or sign up with email and password.")
         sub = str(info["sub"])
         email = normalize_email(info["email"])
         now = utcnow()

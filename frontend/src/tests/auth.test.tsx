@@ -19,10 +19,17 @@ function mockApi() {
     if (url.endsWith("/capabilities")) return json(200, { auth: { providers: ["password"], google_client_id: null, otp: false } });
     if (url.endsWith("/auth/login")) {
       const body = JSON.parse(String(init?.body));
+      if (body.email === "ravi@gmail.com")
+        return json(401, { error: { code: "USE_GOOGLE_SIGN_IN", message: "Google only", fields: ["email"], suggestion: "Use Google" } });
+      if (body.email !== "asha@example.com")
+        return json(401, { error: { code: "ACCOUNT_NOT_FOUND", message: "No account is registered with this email address.", fields: ["email"] } });
       return body.password === "Plan2026x"
         ? json(200, { access_token: "tok", token_type: "bearer", expires_in: 900, user: USER })
-        : json(401, { error: { code: "INVALID_CREDENTIALS", message: "Incorrect email or password." } });
+        : json(401, { error: { code: "INVALID_CREDENTIALS", message: "Incorrect password.", fields: ["password"],
+            details: { attempts_left: 2 }, suggestion: "2 attempts left before sign-in is paused for 15 minutes." } });
     }
+    if (url.endsWith("/auth/signup"))
+      return json(409, { error: { code: "EMAIL_TAKEN", message: "An account with this email already exists.", fields: ["email"] } });
     return json(404, { error: { code: "NOT_FOUND", message: "x" } });
   }));
   return calls;
@@ -68,10 +75,26 @@ describe("auth flow", () => {
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByText("Enter your email")).toBeInTheDocument();
 
+    // not registered: says so, and offers sign-up with the email carried over
+    fireEvent.change(screen.getByLabelText("Email"), { target: { value: "new@example.com" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "Plan2026x" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByText("This email isn't registered")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Create account" }).getAttribute("href")).toBe("/signup?email=new%40example.com&next=%2Fprojects");
+
+    // Google-only account
+    fireEvent.change(screen.getByLabelText("Email"), { target: { value: "ravi@gmail.com" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "Plan2026x" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByText("This email signs in with Google")).toBeInTheDocument();
+
+    // wrong password: says which field and how many tries are left
     fireEvent.change(screen.getByLabelText("Email"), { target: { value: "asha@example.com" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "wrong-one-1" } });
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
-    expect(await screen.findByText("Incorrect email or password.")).toBeInTheDocument();
+    expect(await screen.findByText("Incorrect password")).toBeInTheDocument();
+    expect(screen.getByText(/2 attempts left/)).toBeInTheDocument();
+    expect(screen.getByLabelText("Password").getAttribute("aria-invalid")).toBe("true");
 
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "Plan2026x" } });
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
@@ -91,5 +114,26 @@ describe("auth flow", () => {
     await waitFor(() => expect(screen.getByText("Enter your name")).toBeInTheDocument());
     expect(screen.getByText("Choose a stronger password")).toBeInTheDocument();
     expect(calls.some((c) => c.url.endsWith("/auth/signup"))).toBe(false);
+  });
+
+  it("tells a registered user to sign in instead of signing up again", async () => {
+    mockApi();
+    renderAt("/signup?email=asha@example.com");
+    await screen.findByRole("heading", { name: "Create your account" });
+    expect((screen.getByLabelText("Email") as HTMLInputElement).value).toBe("asha@example.com");
+    fireEvent.change(screen.getByLabelText("Full name"), { target: { value: "Asha" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "Plan2026x" } });
+    fireEvent.change(screen.getByLabelText("Confirm password"), { target: { value: "Plan2026x" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create account" }));
+    expect(await screen.findByText("This email already has an account")).toBeInTheDocument();
+    const links = screen.getAllByRole("link", { name: "Sign in" }).map((a) => a.getAttribute("href"));
+    expect(links).toContain("/login?email=asha%40example.com");
+  });
+
+  it("always shows a Google option, explaining when it isn't set up", async () => {
+    mockApi();
+    renderAt("/login");
+    expect(await screen.findByText(/Google sign-in isn't set up on this server yet/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Sign in with Google/ })).toBeDisabled();
   });
 });

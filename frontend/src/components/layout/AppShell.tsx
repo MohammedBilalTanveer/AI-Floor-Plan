@@ -4,14 +4,20 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-do
 import { useAuth } from "../../lib/auth";
 import { buttonCls, cx } from "../ui";
 
+export function LogoMark({ className = "h-8 w-8" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 32 32" className={className} aria-hidden>
+      <rect width="32" height="32" rx="7" fill="rgb(15 118 110)" />
+      <path d="M8 8h16v16H8z" fill="none" stroke="#fff" strokeWidth="2.4" />
+      <path d="M8 17h9v7M17 8v5" fill="none" stroke="#fff" strokeWidth="2.4" />
+    </svg>
+  );
+}
+
 export function Logo({ className }: { className?: string }) {
   return (
     <Link to="/" className={cx("flex items-center gap-2.5", className)} aria-label="Planwright home">
-      <svg viewBox="0 0 32 32" className="h-8 w-8" aria-hidden>
-        <rect width="32" height="32" rx="7" fill="rgb(15 118 110)" />
-        <path d="M8 8h16v16H8z" fill="none" stroke="#fff" strokeWidth="2.4" />
-        <path d="M8 17h9v7M17 8v5" fill="none" stroke="#fff" strokeWidth="2.4" />
-      </svg>
+      <LogoMark />
       <span className="leading-tight">
         <span className="block font-display text-[17px] font-semibold tracking-tight">Planwright</span>
         <span className="block text-[11px] text-muted">AI floor plan generator</span>

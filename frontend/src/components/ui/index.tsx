@@ -4,6 +4,7 @@ import {
   type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes,
 } from "react";
 import type { Severity } from "../../lib/types";
+import { InfoButton } from "../help/Help";
 
 export function cx(...parts: (string | false | null | undefined)[]): string {
   return parts.filter(Boolean).join(" ");
@@ -69,14 +70,19 @@ export const SEVERITY_META: Record<Severity, { tone: keyof typeof BADGE; label: 
 };
 
 // ------------------------------------------------------------------ Form fields
-export function Field({ label, hint, error, children, htmlFor, optional }: {
+export function Field({ label, hint, error, children, htmlFor, optional, info }: {
   label: string; hint?: ReactNode; error?: string; children: ReactNode; htmlFor?: string; optional?: boolean;
+  /** help topic id: shows an "i" button that explains this field */
+  info?: string;
 }) {
   return (
     <div>
-      <label className="field-label" htmlFor={htmlFor}>
-        {label} {optional && <span className="font-normal text-muted">(optional)</span>}
-      </label>
+      <div className="flex items-center gap-1.5">
+        <label className="field-label" htmlFor={htmlFor}>
+          {label} {optional && <span className="font-normal text-muted">(optional)</span>}
+        </label>
+        {info && <InfoButton topic={info} className="-mt-1.5" />}
+      </div>
       {children}
       {error ? <p className="mt-1 text-xs font-medium text-bad" role="alert">{error}</p> : hint ? <p className="field-hint">{hint}</p> : null}
     </div>
@@ -121,15 +127,18 @@ export function Select({ className, children, ...rest }: SelectHTMLAttributes<HT
     {...rest}>{children}</select>;
 }
 
-export function Toggle({ checked, onChange, label, description, id }: {
-  checked: boolean; onChange: (v: boolean) => void; label: string; description?: string; id?: string;
+export function Toggle({ checked, onChange, label, description, id, info }: {
+  checked: boolean; onChange: (v: boolean) => void; label: string; description?: string; id?: string; info?: string;
 }) {
   const auto = useId();
   const tid = id ?? auto;
   return (
     <div className="flex items-start justify-between gap-4">
       <div>
-        <label htmlFor={tid} className="text-sm font-medium text-ink">{label}</label>
+        <span className="inline-flex items-center gap-1.5">
+          <label htmlFor={tid} className="text-sm font-medium text-ink">{label}</label>
+          {info && <InfoButton topic={info} />}
+        </span>
         {description && <p className="text-xs text-muted">{description}</p>}
       </div>
       <button id={tid} type="button" role="switch" aria-checked={checked} onClick={() => onChange(!checked)}

@@ -1,5 +1,6 @@
 import { createBrowserRouter, Link, RouterProvider } from "react-router-dom";
 import { AppShell } from "./components/layout/AppShell";
+import { ServerWakeGate } from "./components/layout/ServerWakeGate";
 import { buttonCls, EmptyState, ToastProvider } from "./components/ui";
 import { AuthProvider } from "./lib/auth";
 import { LoginPage, RequireAuth, SignupPage } from "./features/auth/AuthPages";
@@ -39,10 +40,12 @@ const router = createBrowserRouter([
 
 export default function App() {
   return (
-    <AuthProvider>
-      <ToastProvider>
-        <RouterProvider router={router} />
-      </ToastProvider>
-    </AuthProvider>
+    <ServerWakeGate>
+      <AuthProvider>
+        <ToastProvider>
+          <RouterProvider router={router} />
+        </ToastProvider>
+      </AuthProvider>
+    </ServerWakeGate>
   );
 }

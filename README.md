@@ -145,6 +145,12 @@ Full details: [backend/docs/generation-engine.md](backend/docs/generation-engine
 
 The website runs on Vercel and the API on Render (`render.yaml` is a Render Blueprint for it).
 `frontend/vercel.json` rewrites `/api/*` to the Render API and every other path to `index.html`,
-so the browser sees one origin and the `SameSite=Strict` login cookie keeps working. Plans are stored in PostgreSQL when `DATABASE_URL` is a `postgresql://` URL —
+so the browser sees one origin and the `SameSite=Strict` login cookie keeps working.
+
+On a free Render plan the API sleeps after 15 idle minutes and takes 30–60 s to start. The website
+pings `/health` first and, if the server is asleep, shows a "the server is waking up" screen
+(explaining the free plan, with a timer) and continues by itself once it answers; requests that hit
+a sleeping server wait and retry once. The free-plan wording is on by default in production builds;
+set `VITE_FREE_HOSTING=false` on Vercel after moving to a paid plan. Plans are stored in PostgreSQL when `DATABASE_URL` is a `postgresql://` URL —
 use the database's **Internal Database URL** — and in SQLite otherwise. Production values are
 listed at the end of `.env.example`.

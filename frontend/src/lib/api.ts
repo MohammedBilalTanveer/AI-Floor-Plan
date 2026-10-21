@@ -3,6 +3,7 @@ import type {
   AuthResult, Capabilities, EditCommand, Job, ParseResponse, PlanResponse, Project, RequirementsInput,
   RequirementsValidation,
 } from "./types";
+import { looksAsleep, server, wakeServer } from "./server";
 
 const BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, "") || "/api/v1";
 
@@ -36,6 +37,7 @@ export const session = {
   /** Exchange the refresh cookie for a new access token. Concurrent callers share one request. */
   refresh(): Promise<AuthResult | null> {
     refreshing ??= (async () => {
+      if (!server.isFresh()) await wakeServer();
       for (let attempt = 0; attempt < 2; attempt++) {
         try {
           const r = await rawRequest<AuthResult>("/auth/refresh", { method: "POST", headers: CSRF }, false);
@@ -60,10 +62,25 @@ function authHeaders(): Record<string, string> {
 }
 
 const RETRYABLE_AUTH = new Set(["TOKEN_EXPIRED", "UNAUTHENTICATED"]);
+/** errors that mean the server was asleep or still starting, so the request never reached the app */
+const ASLEEP = new Set(["SERVER_WAKING", "BACKEND_UNREACHABLE"]);
+
+/** rawRequest, but first wake a server that may be asleep, and retry once if it was still starting. */
+async function awakeRequest<T>(path: string, init: RequestInit & { timeoutMs?: number }, withAuth: boolean): Promise<T> {
+  if (!server.isFresh()) await wakeServer();
+  try {
+    return await rawRequest<T>(path, init, withAuth);
+  } catch (e) {
+    if (!(e instanceof ApiError) || !ASLEEP.has(e.code)) throw e;
+    server.markStale();
+    if (!(await wakeServer())) throw e;
+    return rawRequest<T>(path, init, withAuth);
+  }
+}
 
 async function request<T>(path: string, init: RequestInit & { timeoutMs?: number } = {}): Promise<T> {
   try {
-    return await rawRequest<T>(path, init, true);
+    return await awakeRequest<T>(path, init, true);
   } catch (e) {
     if (!(e instanceof ApiError) || e.status !== 401 || !RETRYABLE_AUTH.has(e.code) || path.startsWith("/auth/")) throw e;
     if (await session.refresh()) return rawRequest<T>(path, init, true);
@@ -75,7 +92,11 @@ async function request<T>(path: string, init: RequestInit & { timeoutMs?: number
 
 /** fetch() for non-JSON endpoints (SVG, file exports) with the same token refresh behaviour. */
 export async function authFetch(url: string): Promise<Response> {
+  if (!server.isFresh()) await wakeServer();
   let res = await fetch(url, { headers: authHeaders(), credentials: "same-origin" });
+  if (looksAsleep(res)) server.markStale();
+  if (looksAsleep(res) && (await wakeServer())) res = await fetch(url, { headers: authHeaders(), credentials: "same-origin" });
+  if (!looksAsleep(res)) server.markAnswered();
   if (res.status === 401 && (await session.refresh())) res = await fetch(url, { headers: authHeaders(), credentials: "same-origin" });
   if (res.status === 401) {
     accessToken = null;
@@ -102,6 +123,8 @@ async function rawRequest<T>(path: string, init: RequestInit & { timeoutMs?: num
     throw new ApiError("BACKEND_UNREACHABLE", "Can't reach the planning service. Is the backend running?", 0);
   }
   clearTimeout(timer);
+  if (looksAsleep(res)) throw new ApiError("SERVER_WAKING", "The server is still starting up. Please try again in a moment.", res.status);
+  server.markAnswered();
   if (res.status === 204) return undefined as T;
   const text = await res.text();
   let body: any = null;
