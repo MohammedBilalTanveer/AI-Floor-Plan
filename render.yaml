@@ -1,0 +1,118 @@
+# Render Blueprint for Planwright: backend API (Python) + website (static site).
+# Deploy: Render dashboard -> New -> Blueprint -> pick this repository. Render asks for every value marked
+# `sync: false` (secrets) once, when the Blueprint is first created.
+#
+# Service URLs come from the names below (https://planwright-api.onrender.com and
+# https://planwright-web.onrender.com). If Render gives a different URL because a name is taken,
+# update FRONTEND_ORIGIN and the /api/* rewrite destination to match.
+
+services:
+  # ---------------------------------------------------------------- backend API + layout engine
+  - type: web
+    name: planwright-api
+    runtime: python
+    plan: 0.5c-512mb          # Starter ($7). Use 1c-2g for Standard ($25) and change the two GENERATION_* values below.
+    region: singapore         # closest region to India; cannot be changed after creation
+    rootDir: backend
+    buildCommand: pip install -r requirements.lock
+    # One process only: job progress and rate limits live in memory.
+    # --proxy-headers makes rate limits see each visitor's real IP instead of Render's proxy.
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips="*"
+    healthCheckPath: /api/v1/health
+    disk:
+      name: planwright-data   # saved projects and plans (SQLite) survive deploys and restarts
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.5
+      - key: APP_ENV
+        value: production
+      - key: API_PREFIX
+        value: /api/v1
+      - key: FRONTEND_ORIGIN
+        value: https://planwright-web.onrender.com
+      - key: DATABASE_URL
+        value: sqlite:////var/data/floor_plans.db
+      # requirement reading: OpenAI first, offline rules parser as the automatic fallback
+      - key: LLM_PROVIDER
+        value: openai
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: OPENAI_MODEL
+        value: gpt-4.1-mini
+      - key: OPENAI_TIMEOUT_SECONDS
+        value: "20"
+      # generation (Starter values; on 1c-2g use WORKERS=2 and TIMEOUT=180)
+      - key: GENERATION_WORKERS
+        value: "1"
+      - key: GENERATION_TIMEOUT_SECONDS
+        value: "300"
+      - key: MAX_CANDIDATES
+        value: "6"
+      - key: MAX_LAYOUT_TREES
+        value: "240"
+      - key: SOLVER_TIME_LIMIT_SECONDS
+        value: "10"
+      - key: SOLVER_DETERMINISTIC_TIME_PER_TREE
+        value: "0.2"
+      - key: RATE_LIMIT_PER_MINUTE
+        value: "30"
+      # accounts (MongoDB Atlas)
+      - key: MONGODB_URL
+        sync: false
+      - key: MONGODB_DB
+        value: planwright
+      - key: JWT_SECRET
+        generateValue: true   # random 256-bit secret created by Render
+      - key: ACCESS_TOKEN_MINUTES
+        value: "15"
+      - key: REFRESH_TOKEN_DAYS
+        value: "30"
+      - key: GOOGLE_CLIENT_ID
+        sync: false           # leave empty to hide "Sign in with Google"
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: AUTH_RATE_LIMIT_PER_MINUTE
+        value: "10"
+      - key: MAX_FAILED_LOGINS
+        value: "5"
+      - key: LOCKOUT_MINUTES
+        value: "15"
+
+  # ---------------------------------------------------------------- website (free static hosting)
+  - type: web
+    name: planwright-web
+    runtime: static
+    buildCommand: cd frontend && npm ci && npm run build
+    staticPublishPath: frontend/dist
+    buildFilter:
+      paths:
+        - frontend/**
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      # same-origin API: the browser calls /api/v1 on this site and the rewrite below forwards it,
+      # so the SameSite=Strict login cookie keeps working
+      - key: VITE_API_BASE_URL
+        value: /api/v1
+    routes:
+      - type: rewrite
+        source: /api/*
+        destination: https://planwright-api.onrender.com/api/*
+      - type: rewrite        # single-page app: every other path serves index.html
+        source: /*
+        destination: /index.html
+    headers:
+      - path: /*
+        name: X-Frame-Options
+        value: DENY
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: Referrer-Policy
+        value: strict-origin-when-cross-origin
+      - path: /assets/*
+        name: Cache-Control
+        value: public, max-age=31536000, immutable
