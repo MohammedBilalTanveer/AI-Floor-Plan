@@ -1,0 +1,184 @@
+"""Canonical geometric plan model.
+
+Every renderer (SVG, PDF, DXF) and every validator consumes this model and
+nothing else. All coordinates are world-frame millimetres (x east, y north,
+origin at the plot's south-west corner).
+
+Dimension convention
+--------------------
+* ``RoomGeometry.rect`` is the room *cell*: its edges lie on the outer face of
+  exterior walls and on the centre-line of interior walls.
+* ``RoomGeometry.clear`` is the internal clear rectangle (cell minus the wall
+  material on each side). Room dimensions and areas shown to users are clear
+  internal dimensions.
+"""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+from app.domain.geometry import Rect
+from app.domain.orientation import Direction, Zone
+from app.domain.units import Unit
+
+PLAN_SCHEMA_VERSION = "1.0"
+
+DIMENSION_CONVENTION = (
+    "Room dimensions are clear internal dimensions (finished wall face to wall face, "
+    "excluding plaster tolerances). Exterior walls sit inside the building footprint; "
+    "interior walls are centred on room boundaries."
+)
+
+
+class WallSpec(BaseModel):
+    exterior_mm: float = 230.0
+    interior_mm: float = 115.0
+    floor_to_floor_mm: float = 3000.0
+
+
+class RoomSpecSnapshot(BaseModel):
+    """The requirement a room was generated against (kept for re-validation)."""
+
+    min_short_mm: float
+    min_long_mm: float
+    min_area_m2: float
+    target_area_m2: float
+    max_aspect: float
+    exterior: Literal["hard", "soft", "none"]
+    required: bool = True
+    priority: Literal["high", "medium", "low"] = "medium"
+
+
+class RoomGeometry(BaseModel):
+    id: str
+    type: str
+    name: str
+    level: int
+    rect: Rect
+    clear: Rect
+    clear_area_m2: float
+    attached_to: str | None = None
+    is_master: bool = False
+    exterior_sides: list[Direction] = Field(default_factory=list)
+    zone: Zone = "C"
+    is_open: bool = False
+    provenance: Literal["user", "inferred"] = "user"
+    spec: RoomSpecSnapshot
+
+
+class WallSegment(BaseModel):
+    id: str
+    kind: Literal["exterior", "interior"]
+    orientation: Literal["h", "v"]
+    line: float  # y for horizontal walls, x for vertical walls (reference line)
+    start: float  # along-axis start of the room boundary this wall serves
+    end: float
+    thickness: float
+    rect: Rect  # solid wall material
+    rooms: list[str]
+    exterior_direction: Direction | None = None
+
+
+class Opening(BaseModel):
+    id: str
+    kind: Literal["main_door", "door", "opening", "window", "ventilator"]
+    wall_id: str
+    orientation: Literal["h", "v"]
+    rooms: list[str]  # [room] for exterior openings, [a, b] for interior
+    center: tuple[float, float]  # on the wall reference line
+    width: float
+    swing_room: str | None = None
+    hinge: Literal["start", "end"] | None = None
+    swing_sign: Literal[-1, 1] | None = None  # +1 => toward +y (h wall) / +x (v wall)
+    sill_mm: float | None = None
+    head_mm: float | None = None
+
+
+class StairGeometry(BaseModel):
+    room_id: str
+    rect: Rect  # clear stair well
+    stair_type: Literal["dog_leg"] = "dog_leg"
+    axis: Literal["x", "y"]  # direction of travel of the flights
+    flight_width: float
+    landing_depth: float
+    risers: int
+    riser_mm: float
+    tread_mm: float
+    treads_per_flight: int
+    start_end: Literal["low", "high"]  # flight 1 starts at low or high end of axis
+    first_flight_side: Literal["low", "high"]  # which half of the cross-axis flight 1 occupies
+    connects: list[int]
+    goes_up: bool
+    goes_down: bool
+
+
+class AccessEdge(BaseModel):
+    a: str
+    b: str
+    opening_id: str
+
+
+class FloorPlan(BaseModel):
+    level: int
+    name: str
+    rooms: list[RoomGeometry]
+    walls: list[WallSegment] = Field(default_factory=list)
+    openings: list[Opening] = Field(default_factory=list)
+    stair: StairGeometry | None = None
+    access: list[AccessEdge] = Field(default_factory=list)
+    entrance_room_id: str | None = None
+
+    def room(self, room_id: str) -> RoomGeometry | None:
+        return next((r for r in self.rooms if r.id == room_id), None)
+
+
+class PlotGeometry(BaseModel):
+    width_x_mm: float
+    depth_y_mm: float
+    frontage_mm: float
+    depth_mm: float
+    road_side: Direction
+    facing: Direction
+    road_sides: list[Direction]
+    footprint: Rect
+    setbacks_mm: dict[str, float] | None = None
+    footprint_provisional: bool = False
+    original_unit: Unit
+    north_rotation_deg: float = 0.0
+
+    @property
+    def rect(self) -> Rect:
+        return Rect(x=0, y=0, w=self.width_x_mm, h=self.depth_y_mm)
+
+
+class GeneratorInfo(BaseModel):
+    name: str = "slicing-cpsat"
+    version: str = "1.0.0"
+    family: str = ""
+    tree_signatures: dict[int, str] = Field(default_factory=dict)
+    mirrored: bool = False
+    seed: int = 7
+    solver: dict[int, dict] = Field(default_factory=dict)
+
+
+class BuildingPlan(BaseModel):
+    id: str
+    schema_version: str = PLAN_SCHEMA_VERSION
+    created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    title: str = "Concept floor plan"
+    plot: PlotGeometry
+    wall_spec: WallSpec = Field(default_factory=WallSpec)
+    floors: list[FloorPlan]
+    display_unit: Unit
+    dimension_convention: str = DIMENSION_CONVENTION
+    generator: GeneratorInfo = Field(default_factory=GeneratorInfo)
+    requirements_fingerprint: str = ""
+    assumptions: list[str] = Field(default_factory=list)
+    rule_versions: dict[str, str] = Field(default_factory=dict)
+    preferences: dict = Field(default_factory=dict)
+    required_rooms: dict[int, list[str]] = Field(default_factory=dict)
+
+    def floor(self, level: int) -> FloorPlan | None:
+        return next((f for f in self.floors if f.level == level), None)

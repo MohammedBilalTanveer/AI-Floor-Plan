@@ -1,0 +1,170 @@
+"""Requirement contracts: raw input (form / parsed prompt) and normalized output.
+
+Raw input values are expressed in the user's unit. Normalized values are mm / m2.
+Fields are optional on input so that missing essentials can be detected and
+asked about instead of being invented.
+"""
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from app.domain.catalog import USER_ROOM_TYPES
+from app.domain.findings import Finding
+from app.domain.orientation import Direction
+from app.domain.plan import RoomSpecSnapshot, WallSpec
+from app.domain.units import Unit
+
+# parsed_prompt = read by an AI (or the offline parser when no AI ran);
+# parsed_rules = left empty by the AI and filled by the offline parser
+ProvenanceSource = Literal["user_form", "parsed_prompt", "parsed_rules", "inferred", "default", "confirmed"]
+Priority = Literal["high", "medium", "low"]
+Level3 = Literal["low", "medium", "high"]
+
+
+class Setbacks(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    front: float = Field(0, ge=0, le=200)
+    rear: float = Field(0, ge=0, le=200)
+    left: float = Field(0, ge=0, le=200)
+    right: float = Field(0, ge=0, le=200)
+
+
+class PlotInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    width: float | None = Field(None, gt=0, le=2000, description="Frontage along the primary road")
+    length: float | None = Field(None, gt=0, le=2000, description="Depth away from the primary road")
+    unit: Unit | None = None
+    shape: Literal["rectangle"] = "rectangle"
+    facing: Direction | None = None
+    road_sides: list[Direction] = Field(default_factory=list, max_length=4)
+    stated_area: float | None = Field(None, gt=0, description="Plot area as stated by the user, in unit^2")
+    setbacks: Setbacks | None = None
+    setbacks_known: bool = False
+
+    @field_validator("road_sides")
+    @classmethod
+    def _dedupe(cls, v: list[str]) -> list[str]:
+        return list(dict.fromkeys(v))
+
+
+RoomTypeIn = Literal[
+    "living", "dining", "kitchen", "bedroom", "bathroom", "staircase", "parking",
+    "pooja", "utility", "study", "store", "family_lounge",
+]
+assert set(RoomTypeIn.__args__) == set(USER_ROOM_TYPES)  # type: ignore[attr-defined]
+
+
+class RoomRequirement(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    type: RoomTypeIn
+    count: int = Field(1, ge=1, le=8)
+    attached_bathroom: bool = False
+    is_master: bool = False
+    target_area: float | None = Field(None, gt=0, le=2000, description="Target clear area in unit^2")
+    min_width: float | None = Field(None, gt=0, le=100, description="Minimum clear width in unit")
+    priority: Priority = "medium"
+    required: bool = True
+    label: str | None = Field(None, max_length=40)
+
+
+class FloorRequirements(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    level: int = Field(ge=0, le=3)
+    rooms: list[RoomRequirement] = Field(default_factory=list, max_length=30)
+
+
+class BuildingRequirements(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    floors: int | None = Field(None, ge=1, le=4)
+    building_type: Literal["residential"] = "residential"
+    parking: bool | None = None
+    parking_required: bool = False
+
+
+class Preferences(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    vastu_enabled: bool = False
+    vastu_profile: str = "vastu-common"
+    vastu_strength: Literal["low", "balanced", "high"] = "balanced"
+    ventilation_priority: Level3 = "medium"
+    circulation_priority: Level3 = "medium"
+    privacy_priority: Level3 = "medium"
+
+
+class RequirementsInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    project_name: str | None = Field(None, max_length=80)
+    plot: PlotInput = Field(default_factory=PlotInput)
+    building: BuildingRequirements = Field(default_factory=BuildingRequirements)
+    floors: list[FloorRequirements] = Field(default_factory=list, max_length=4)
+    preferences: Preferences = Field(default_factory=Preferences)
+    provenance: dict[str, ProvenanceSource] = Field(default_factory=dict)
+    confirmed_assumptions: list[str] = Field(default_factory=list, max_length=50)
+
+
+# ---------------------------------------------------------------- normalized
+
+
+class RoomInstance(BaseModel):
+    id: str
+    type: str
+    name: str
+    level: int
+    spec: RoomSpecSnapshot
+    attached_to: str | None = None
+    is_master: bool = False
+    provenance: Literal["user", "inferred"] = "user"
+
+
+class NormalizedFloor(BaseModel):
+    level: int
+    rooms: list[RoomInstance]
+
+
+class Assumption(BaseModel):
+    id: str
+    message: str
+    field: str | None = None
+    requires_confirmation: bool = False
+    confirmed: bool = False
+
+
+class ClarificationQuestion(BaseModel):
+    id: str
+    field: str
+    question: str
+    kind: Literal["missing", "conflict", "confirm"]
+    options: list[str] | None = None
+
+
+class NormalizedRequirements(BaseModel):
+    project_name: str
+    unit: Unit
+    frontage_mm: float
+    depth_mm: float
+    road_side: Direction
+    facing: Direction
+    road_sides: list[Direction]
+    setbacks_mm: dict[str, float] | None
+    footprint_provisional: bool
+    floors: list[NormalizedFloor]
+    preferences: Preferences
+    wall_spec: WallSpec = Field(default_factory=WallSpec)
+    provenance: dict[str, ProvenanceSource] = Field(default_factory=dict)
+    assumptions: list[Assumption] = Field(default_factory=list)
+    stated_area_m2: float | None = None
+
+    def fingerprint(self) -> str:
+        import hashlib
+
+        return hashlib.sha256(self.model_dump_json(exclude={"provenance", "assumptions"}).encode()).hexdigest()[:16]
+
+
+class RequirementsValidation(BaseModel):
+    status: Literal["ok", "needs_clarification", "invalid"]
+    normalized: NormalizedRequirements | None = None
+    findings: list[Finding] = Field(default_factory=list)
+    questions: list[ClarificationQuestion] = Field(default_factory=list)
+    assumptions: list[Assumption] = Field(default_factory=list)

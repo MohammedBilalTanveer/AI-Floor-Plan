@@ -1,0 +1,36 @@
+[project]
+name = "floorplan-backend"
+version = "0.1.0"
+description = "AI Floor Plan Generator - deterministic geometry, validation and export backend"
+requires-python = ">=3.11"
+dependencies = [
+  "fastapi>=0.111,<1",
+  "uvicorn[standard]>=0.29",
+  "pydantic>=2.7,<3",
+  "pydantic-settings>=2.1",
+  "shapely>=2.0",
+  "ortools>=9.10",
+  "ezdxf>=1.3",
+  "reportlab>=4.2",
+  "httpx>=0.27",
+  "pymongo>=4.10",
+  "argon2-cffi>=23.1",
+  "PyJWT>=2.9",
+  "google-auth>=2.35",
+  "requests>=2.32",
+  "email-validator>=2.2",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "hypothesis>=6.100"]
+
+[tool.pytest.ini_options]
+testpaths = ["app/tests"]
+addopts = "-q"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["app*"]

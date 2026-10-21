@@ -1,0 +1,198 @@
+import { ArrowRight, Check, CircleSlash, Columns3, Loader2, PencilLine, TriangleAlert } from "lucide-react";
+import { useState } from "react";
+import { Link, useParams } from "react-router-dom";
+import { api } from "../../lib/api";
+import { STAGE_LABELS } from "../../lib/format";
+import type { CandidateSummary, Infeasibility, Job } from "../../lib/types";
+import { PlanThumb } from "../../components/floor-plan/PlanViewer";
+import { Alert, Badge, Button, buttonCls, Card, cx, EmptyState, Skeleton } from "../../components/ui";
+import { useJob } from "../../lib/useJob";
+
+const PIPELINE = ["validating_requirements", "generating_candidates", "validating_candidates", "scoring", "rendering"];
+
+export function GenerationStatusPage() {
+  const { jobId } = useParams();
+  const { job, error, terminal } = useJob(jobId);
+  const [cancelling, setCancelling] = useState(false);
+
+  if (error && !job) {
+    return <Page><EmptyState title="Can't load this generation" action={<Link className={buttonCls("secondary")} to="/new">Back to requirements</Link>}>{error.message}</EmptyState></Page>;
+  }
+  if (!job) return <Page><Skeleton className="h-64" /></Page>;
+
+  return (
+    <Page>
+      <div className="grid gap-6 lg:grid-cols-[320px_1fr]">
+        <Card className="h-fit p-5">
+          <p className="eyebrow">Generation</p>
+          <h1 className="mt-1 font-display text-2xl">{headline(job)}</h1>
+          <ol className="mt-5 space-y-3">
+            {PIPELINE.map((name) => {
+              const st = job.stages.find((s) => s.name === name);
+              const running = st?.status === "running" && !terminal;
+              const done = st?.status === "done";
+              const info = st?.info as Record<string, unknown> | undefined;
+              return (
+                <li key={name} className="flex items-start gap-3">
+                  <span className={cx("mt-0.5 flex h-5 w-5 items-center justify-center rounded-full border",
+                    done ? "border-accent bg-accent text-white" : running ? "border-accent text-accent" : "border-line text-transparent")}>
+                    {done ? <Check className="h-3 w-3" /> : running ? <Loader2 className="h-3 w-3 animate-spin" /> : null}
+                  </span>
+                  <div className="text-[13px]">
+                    <p className={cx(done || running ? "text-ink" : "text-muted")}>{STAGE_LABELS[name]}</p>
+                    <p className="text-xs text-muted">
+                      {st?.seconds != null && `${st.seconds.toFixed(1)} s`}
+                      {running && info?.floor != null && ` · floor ${String(info.floor)}`}
+                      {running && info?.retry_without != null && ` · retrying without ${String(info.retry_without)}`}
+                      {name === "rendering" && info?.candidates != null && ` · ${String(info.candidates)} options`}
+                    </p>
+                  </div>
+                </li>
+              );
+            })}
+          </ol>
+          {!terminal && (
+            <Button className="mt-6 w-full" variant="secondary" loading={cancelling}
+              onClick={async () => { setCancelling(true); await api.cancelJob(job.id).catch(() => undefined); }}>
+              Cancel
+            </Button>
+          )}
+          {error && <p className="mt-3 text-xs text-warn">Connection issue — retrying… ({error.message})</p>}
+        </Card>
+        <div>{body(job)}</div>
+      </div>
+    </Page>
+  );
+}
+
+function Page({ children }: { children: React.ReactNode }) {
+  return <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:py-10">{children}</div>;
+}
+
+function headline(job: Job): string {
+  switch (job.state) {
+    case "completed": return `${job.result?.candidates?.length ?? 0} valid options`;
+    case "needs_clarification": return "We need a few answers";
+    case "failed": return job.error?.code === "NO_FEASIBLE_LAYOUT" ? "No valid layout found" : "Generation failed";
+    case "cancelled": return "Cancelled";
+    default: return "Working on your plan…";
+  }
+}
+
+function body(job: Job) {
+  if (job.state === "completed" && job.result?.candidates) {
+    const cands = job.result.candidates;
+    return (
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-sm text-muted">Every option below passed all hard constraints. Scores rank soft preferences only.</p>
+          <Link to={`/jobs/${job.id}/compare`} className={buttonCls("secondary", "sm")}><Columns3 className="h-4 w-4" /> Compare side by side</Link>
+        </div>
+        {job.result.dropped_rooms && job.result.dropped_rooms.length > 0 && (
+          <Alert tone="warn" title="Some optional rooms didn't fit">{job.result.dropped_rooms.join("; ")}</Alert>
+        )}
+        <div className="grid gap-4 md:grid-cols-2">
+          {cands.map((c) => <CandidateCard key={c.plan_id} c={c} jobId={job.id} />)}
+        </div>
+      </div>
+    );
+  }
+  if (job.state === "needs_clarification") {
+    const v = job.result?.validation;
+    return (
+      <Card className="p-6">
+        <Alert tone="warn" title="Generation paused until these are answered" />
+        <ul className="mt-4 space-y-2 text-sm">
+          {v?.questions.map((q) => <li key={q.id} className="flex gap-2"><TriangleAlert className="mt-0.5 h-4 w-4 text-warn" />{q.question}</li>)}
+          {v?.findings.filter((f) => f.severity === "fail").map((f, i) => <li key={i} className="flex gap-2 text-bad"><CircleSlash className="mt-0.5 h-4 w-4" />{f.message}</li>)}
+        </ul>
+        <Link to="/new" className={buttonCls("primary", "md", "mt-6")}><PencilLine className="h-4 w-4" /> Answer in the form</Link>
+      </Card>
+    );
+  }
+  if (job.state === "failed" && job.error?.infeasibility) return <InfeasibilityReport r={job.error.infeasibility} />;
+  if (job.state === "failed") {
+    return <EmptyState title="Something went wrong" action={<Link to="/new" className={buttonCls("secondary")}>Back to requirements</Link>}>{job.error?.message}</EmptyState>;
+  }
+  if (job.state === "cancelled") {
+    return <EmptyState title="Generation cancelled" action={<Link to="/new" className={buttonCls("secondary")}>Back to requirements</Link>} />;
+  }
+  return (
+    <div className="grid gap-4 md:grid-cols-2">
+      {[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-72" />)}
+    </div>
+  );
+}
+
+function CandidateCard({ c, jobId }: { c: CandidateSummary; jobId: string }) {
+  const [level, setLevel] = useState("0");
+  const levels = Object.keys(c.previews ?? {});
+  return (
+    <Card className="overflow-hidden">
+      <div className="flex items-start justify-between gap-3 p-4">
+        <div>
+          <div className="flex items-center gap-2">
+            <h3 className="font-display text-lg">{c.label}</h3>
+            {c.rank === 1 && <Badge tone="accent">Top ranked</Badge>}
+          </div>
+          <p className="text-xs text-muted">{c.validation_counts.warning ?? 0} warnings · {c.vastu.enabled ? `Vastu ${c.vastu.met}/${c.vastu.total} met` : "Vastu off"}</p>
+        </div>
+        <div className="text-right">
+          <p className="font-display text-2xl leading-none">{Math.round(c.score.total)}</p>
+          <p className="text-[11px] text-muted">preference score</p>
+        </div>
+      </div>
+      <div className="relative mx-4 aspect-[1.2] rounded-lg border border-line bg-[#FCFBF8] p-1.5">
+        {c.previews?.[level] && <PlanThumb svg={c.previews[level]} className="h-full w-full" />}
+        {levels.length > 1 && (
+          <div className="absolute right-2 top-2 flex gap-1">
+            {levels.map((l) => (
+              <button key={l} onClick={() => setLevel(l)} className={cx("rounded px-2 py-0.5 text-[11px] font-medium",
+                l === level ? "bg-ink text-white" : "bg-surface text-muted shadow-sm")}>{l === "0" ? "G" : `F${l}`}</button>
+            ))}
+          </div>
+        )}
+      </div>
+      <div className="p-4">
+        {c.highlights.length > 0 && <p className="text-xs text-muted">{c.highlights.join(" · ")}</p>}
+        {c.compromises.length > 0 && (
+          <p className="mt-1 line-clamp-2 text-xs text-warn">Trade-offs: {c.compromises.slice(0, 2).join("; ")}</p>
+        )}
+        <Link to={`/plans/${c.plan_id}?job=${jobId}`} className={buttonCls("primary", "sm", "mt-3 w-full")}>
+          Open in workspace <ArrowRight className="h-4 w-4" />
+        </Link>
+      </div>
+    </Card>
+  );
+}
+
+function InfeasibilityReport({ r }: { r: Infeasibility }) {
+  return (
+    <Card className="p-6">
+      <Alert tone="bad" title={r.message}>
+        No partial or invalid drawing is shown. The footprint is {(r.footprint.width_mm / 1000).toFixed(2)} × {(r.footprint.depth_mm / 1000).toFixed(2)} m ({r.footprint.area_m2} m²).
+      </Alert>
+      <h3 className="mt-6 text-sm font-semibold">What would help</h3>
+      <ul className="mt-2 space-y-2 text-sm">
+        {r.suggestions.map((s) => <li key={s} className="flex gap-2"><ArrowRight className="mt-0.5 h-4 w-4 shrink-0 text-accent" />{s}</li>)}
+      </ul>
+      <h3 className="mt-6 text-sm font-semibold">Search details</h3>
+      <div className="mt-2 overflow-x-auto">
+        <table className="w-full text-left text-[13px]">
+          <thead className="text-xs text-muted"><tr><th className="py-1.5 pr-4 font-medium">Floor</th><th className="pr-4 font-medium">Rooms</th><th className="pr-4 font-medium">Min. room area</th><th className="pr-4 font-medium">Layouts tried</th><th className="font-medium">Main blockers</th></tr></thead>
+          <tbody className="divide-y divide-line">
+            {r.per_floor.map((f) => (
+              <tr key={f.level}>
+                <td className="py-2 pr-4">{f.name}</td><td className="pr-4">{f.rooms}</td>
+                <td className="pr-4">{f.min_room_area_m2} / {f.footprint_m2} m²</td><td className="pr-4">{f.topologies_tried}</td>
+                <td className="text-xs text-muted">{[...Object.entries(f.solver).filter(([k]) => k !== "OPTIMAL").map(([k, v]) => `${v} ${k.toLowerCase()}`),
+                  ...Object.entries(f.rejected_by_validation).map(([k, v]) => `${v} × ${k}`), ...Object.keys(f.pruned)].join(", ") || "—"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <Link to="/new" className={buttonCls("primary", "md", "mt-6")}><PencilLine className="h-4 w-4" /> Adjust requirements</Link>
+    </Card>
+  );
+}

@@ -1,0 +1,81 @@
+from functools import lru_cache
+from pathlib import Path
+from typing import Literal
+
+from pydantic import SecretStr, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+BACKEND_DIR = Path(__file__).resolve().parents[2]
+LLM_PROVIDERS = frozenset({"openai", "ollama"})
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=(BACKEND_DIR.parent / ".env", BACKEND_DIR / ".env"), extra="ignore")
+
+    app_env: str = "development"
+    api_prefix: str = "/api/v1"
+    frontend_origin: str = "http://localhost:5173"
+    database_url: str = "sqlite:///./floor_plans.db"
+
+    # Ordered LLM chain, e.g. "openai,ollama". The offline rules parser is always the last resort;
+    # "rules" or "none" alone disables LLMs entirely.
+    llm_provider: str = "openai,ollama"
+    openai_api_key: SecretStr | None = None
+    openai_model: str = "gpt-4.1-mini"
+    openai_base_url: str = "https://api.openai.com/v1"
+    openai_timeout_seconds: float = 20.0
+    ollama_base_url: str = "http://localhost:11434"
+    ollama_model: str = "replace-with-tested-model-tag"
+    ollama_timeout_seconds: float = 60.0
+
+    generation_timeout_seconds: float = 120.0
+    max_candidates: int = 6
+    max_layout_trees: int = 240
+    solver_time_limit_seconds: float = 10.0
+    solver_deterministic_time_per_tree: float = 0.2
+    generation_workers: int = 4
+    rate_limit_per_minute: int = 30
+
+    max_prompt_chars: int = 4000
+
+    # ---- authentication (users and sessions live in MongoDB)
+    auth_store: Literal["mongo", "memory"] = "mongo"  # "memory" is for tests only
+    mongodb_url: SecretStr = SecretStr("mongodb://localhost:27017")
+    mongodb_db: str = "planwright"
+    jwt_secret: SecretStr | None = None  # required in production; a per-process random secret is used in development
+    access_token_minutes: int = 15
+    refresh_token_days: int = 30
+    google_client_id: str | None = None  # OAuth 2.0 Web client ID; enables "Sign in with Google"
+    cookie_secure: bool = False  # set true behind HTTPS
+    auth_rate_limit_per_minute: int = 10
+    max_failed_logins: int = 5
+    lockout_minutes: int = 15
+
+    @field_validator("llm_provider")
+    @classmethod
+    def _check_chain(cls, v: str) -> str:
+        chain = [p.strip().lower() for p in v.split(",") if p.strip()]
+        bad = [p for p in chain if p not in LLM_PROVIDERS | {"rules", "none"}]
+        if bad:
+            raise ValueError(f"Unknown LLM provider(s) {bad}; use openai, ollama, rules or none")
+        return ",".join(chain)
+
+    @property
+    def llm_chain(self) -> list[str]:
+        """LLM providers to try in order (rules fallback is implicit)."""
+        return [p for p in self.llm_provider.split(",") if p in LLM_PROVIDERS]
+
+    @property
+    def sqlite_path(self) -> str:
+        prefix = "sqlite:///"
+        if not self.database_url.startswith(prefix):
+            raise ValueError("Only sqlite:/// DATABASE_URL values are supported in this build")
+        raw = self.database_url[len(prefix):]
+        if raw == ":memory:" or Path(raw).is_absolute():
+            return raw
+        return str(BACKEND_DIR / raw)  # relative paths resolve against backend/, not the process cwd
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

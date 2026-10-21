@@ -1,0 +1,105 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Design tokens: calm, warm architectural palette with one teal accent. */
+:root {
+  --c-canvas: 250 249 246;
+  --c-surface: 255 255 255;
+  --c-sunken: 244 242 237;
+  --c-ink: 31 35 40;
+  --c-muted: 91 100 112;
+  --c-line: 228 226 220;
+  --c-accent: 15 118 110;
+  --c-accent-soft: 230 242 240;
+  --c-accent-ink: 17 94 89;
+  --c-ok: 6 118 71;
+  --c-warn: 181 71 8;
+  --c-bad: 180 35 24;
+  --c-unverified: 105 65 198;
+  color-scheme: light;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  @apply bg-canvas font-sans text-ink antialiased;
+  font-feature-settings: "cv11", "ss01";
+}
+
+:focus-visible {
+  outline: 2px solid rgb(var(--c-accent));
+  outline-offset: 2px;
+}
+
+@layer components {
+  .eyebrow {
+    @apply text-[11px] font-semibold uppercase tracking-[0.14em] text-accent;
+  }
+  .field-label {
+    @apply mb-1.5 block text-[13px] font-medium text-ink;
+  }
+  .field-hint {
+    @apply mt-1 text-xs text-muted;
+  }
+  .input {
+    @apply h-10 w-full rounded-lg border border-line bg-surface px-3 text-sm text-ink placeholder:text-muted/70
+      transition-colors hover:border-[#cfccc4] focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20
+      disabled:cursor-not-allowed disabled:bg-sunken;
+  }
+  .card {
+    @apply rounded-xl border border-line bg-surface shadow-card;
+  }
+}
+
+/* ---------- plan viewer ---------- */
+.plan-viewer svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  user-select: none;
+}
+.plan-viewer .room {
+  cursor: pointer;
+  transition: fill 120ms ease;
+}
+.plan-viewer .room:hover {
+  fill: #e9f3f1 !important;
+}
+.plan-viewer .room.is-selected {
+  fill: #d5ebe7 !important;
+  stroke: rgb(var(--c-accent));
+  stroke-width: 40;
+}
+.plan-viewer.hide-DIMENSION [data-layer="DIMENSION"],
+.plan-viewer.hide-ROOM_LABEL [data-layer="ROOM_LABEL"],
+.plan-viewer.hide-ROOMS [data-layer="ROOMS"] .room,
+.plan-viewer.hide-OPENINGS [data-layer="DOOR"],
+.plan-viewer.hide-OPENINGS [data-layer="WINDOW"],
+.plan-viewer.hide-STAIR [data-layer="STAIR"],
+.plan-viewer.hide-ANNOTATION [data-layer="ANNOTATION"],
+.plan-viewer.hide-SITE [data-layer="PLOT"],
+.plan-viewer.hide-SITE [data-layer="SETBACK"] {
+  display: none;
+}
+.plan-viewer.hide-ROOMS [data-layer="ROOMS"] .room {
+  display: inline;
+  fill: transparent !important;
+}
+
+.thumb svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
+}

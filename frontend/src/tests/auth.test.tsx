@@ -1,0 +1,95 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { LoginPage, passwordChecks, RequireAuth, SignupPage } from "../features/auth/AuthPages";
+import { AuthProvider } from "../lib/auth";
+
+const USER = { id: "u1", name: "Asha Rao", email: "asha@example.com", avatar_url: null, providers: ["password"], email_verified: false, created_at: "2026-10-19T00:00:00Z" };
+
+function json(status: number, body: unknown) {
+  return Promise.resolve(new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } }));
+}
+
+/** Fake backend: no session cookie until a successful login. */
+function mockApi() {
+  const calls: { url: string; init?: RequestInit }[] = [];
+  vi.stubGlobal("fetch", vi.fn((url: string, init?: RequestInit) => {
+    calls.push({ url, init });
+    if (url.endsWith("/auth/refresh")) return json(401, { error: { code: "SESSION_INVALID", message: "Please sign in." } });
+    if (url.endsWith("/capabilities")) return json(200, { auth: { providers: ["password"], google_client_id: null, otp: false } });
+    if (url.endsWith("/auth/login")) {
+      const body = JSON.parse(String(init?.body));
+      return body.password === "Plan2026x"
+        ? json(200, { access_token: "tok", token_type: "bearer", expires_in: 900, user: USER })
+        : json(401, { error: { code: "INVALID_CREDENTIALS", message: "Incorrect email or password." } });
+    }
+    return json(404, { error: { code: "NOT_FOUND", message: "x" } });
+  }));
+  return calls;
+}
+
+function renderAt(path: string) {
+  return render(
+    <AuthProvider>
+      <MemoryRouter initialEntries={[path]}>
+        <Routes>
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="/signup" element={<SignupPage />} />
+          <Route path="/projects" element={<RequireAuth><p>My projects page</p></RequireAuth>} />
+        </Routes>
+      </MemoryRouter>
+    </AuthProvider>,
+  );
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe("password rules", () => {
+  it("mirror the server policy", () => {
+    expect(passwordChecks("Plan2026x", "asha@example.com").every((c) => c.ok)).toBe(true);
+    expect(passwordChecks("short1").some((c) => !c.ok)).toBe(true);
+    expect(passwordChecks("onlyletters").some((c) => !c.ok)).toBe(true);
+    expect(passwordChecks("asha12345", "asha@example.com").some((c) => !c.ok)).toBe(true);
+  });
+});
+
+describe("auth flow", () => {
+  it("redirects anonymous users from protected pages to sign-in", async () => {
+    mockApi();
+    renderAt("/projects");
+    expect(await screen.findByRole("heading", { name: "Welcome back" })).toBeInTheDocument();
+    expect(screen.queryByText("My projects page")).not.toBeInTheDocument();
+  });
+
+  it("validates the form, shows server errors and signs in", async () => {
+    const calls = mockApi();
+    renderAt("/login?next=/projects");
+    await screen.findByRole("heading", { name: "Welcome back" });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByText("Enter your email")).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Email"), { target: { value: "asha@example.com" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "wrong-one-1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByText("Incorrect email or password.")).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "Plan2026x" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByText("My projects page")).toBeInTheDocument();
+    // the session cookie is sent with same-origin credentials; no token is persisted to storage
+    const login = calls.find((c) => c.url.endsWith("/auth/login"))!;
+    expect(login.init?.credentials).toBe("same-origin");
+    expect(JSON.stringify(localStorage)).not.toContain("tok");
+  });
+
+  it("checks sign-up fields before calling the server", async () => {
+    const calls = mockApi();
+    renderAt("/signup");
+    await screen.findByRole("heading", { name: "Create your account" });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "short" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create account" }));
+    await waitFor(() => expect(screen.getByText("Enter your name")).toBeInTheDocument());
+    expect(screen.getByText("Choose a stronger password")).toBeInTheDocument();
+    expect(calls.some((c) => c.url.endsWith("/auth/signup"))).toBe(false);
+  });
+});

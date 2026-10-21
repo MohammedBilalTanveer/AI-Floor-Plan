@@ -1,0 +1,98 @@
+"""Coordinate conventions and orientation transforms.
+
+World frame (canonical, stored in every plan):
+    origin = south-west corner of the plot, x increases EAST, y increases NORTH,
+    units = mm. Plot edges are assumed aligned to the cardinal directions
+    (true-north rotation is not supported in this build and is reported).
+
+Local "road" frame (used only inside the layout generator):
+    viewer stands on the road looking into the plot.
+    u increases to the viewer's RIGHT along the frontage, v increases AWAY from
+    the road (depth). The road edge is v = 0.
+
+    road side | world x        | world y        | world size (x, y)
+    ----------+----------------+----------------+------------------
+    south     | u              | v              | (F, D)
+    north     | F - u          | D - v          | (F, D)
+    east      | D - v          | u              | (D, F)
+    west      | v              | F - u          | (D, F)
+    (F = frontage, D = depth)
+"""
+from __future__ import annotations
+
+from typing import Literal
+
+from app.domain.geometry import Rect
+
+Direction = Literal["north", "south", "east", "west"]
+LocalSide = Literal["front", "rear", "left", "right"]
+Zone = Literal["NW", "N", "NE", "W", "C", "E", "SW", "S", "SE"]
+
+DIRECTIONS: tuple[Direction, ...] = ("north", "south", "east", "west")
+OPPOSITE: dict[str, str] = {"north": "south", "south": "north", "east": "west", "west": "east"}
+
+_LOCAL_TO_WORLD: dict[str, dict[str, Direction]] = {
+    "south": {"front": "south", "rear": "north", "left": "west", "right": "east"},
+    "north": {"front": "north", "rear": "south", "left": "east", "right": "west"},
+    "east": {"front": "east", "rear": "west", "left": "south", "right": "north"},
+    "west": {"front": "west", "rear": "east", "left": "north", "right": "south"},
+}
+
+
+class LocalFrame:
+    def __init__(self, road_side: Direction, frontage_mm: float, depth_mm: float) -> None:
+        if road_side not in _LOCAL_TO_WORLD:
+            raise ValueError(f"Unsupported road side {road_side}")
+        self.road_side = road_side
+        self.F = frontage_mm
+        self.D = depth_mm
+
+    @property
+    def world_size(self) -> tuple[float, float]:
+        if self.road_side in ("south", "north"):
+            return (self.F, self.D)
+        return (self.D, self.F)
+
+    def to_world_point(self, u: float, v: float) -> tuple[float, float]:
+        rs = self.road_side
+        if rs == "south":
+            return (u, v)
+        if rs == "north":
+            return (self.F - u, self.D - v)
+        if rs == "east":
+            return (self.D - v, u)
+        return (v, self.F - u)  # west
+
+    def to_world_rect(self, r: Rect) -> Rect:
+        x0, y0 = self.to_world_point(r.x, r.y)
+        x1, y1 = self.to_world_point(r.x1, r.y1)
+        return Rect.from_bounds(x0, y0, x1, y1)
+
+    def world_direction(self, side: LocalSide) -> Direction:
+        return _LOCAL_TO_WORLD[self.road_side][side]
+
+
+def zone_of_point(x: float, y: float, plot_w: float, plot_h: float) -> Zone:
+    col = 0 if x < plot_w / 3 else (1 if x < 2 * plot_w / 3 else 2)
+    row = 0 if y < plot_h / 3 else (1 if y < 2 * plot_h / 3 else 2)
+    grid = (("SW", "S", "SE"), ("W", "C", "E"), ("NW", "N", "NE"))
+    return grid[row][col]  # type: ignore[return-value]
+
+
+def zone_rects(plot_w: float, plot_h: float) -> dict[str, Rect]:
+    names = (("SW", "S", "SE"), ("W", "C", "E"), ("NW", "N", "NE"))
+    out: dict[str, Rect] = {}
+    for row in range(3):
+        for col in range(3):
+            out[names[row][col]] = Rect(x=col * plot_w / 3, y=row * plot_h / 3, w=plot_w / 3, h=plot_h / 3)
+    return out
+
+
+def zone_area_shares(r: Rect, plot_w: float, plot_h: float) -> dict[str, float]:
+    total = r.area or 1.0
+    return {z: zr.intersection_area(r) / total for z, zr in zone_rects(plot_w, plot_h).items() if zr.intersection_area(r) > 0}
+
+
+def direction_of_point_on_edge(x: float, y: float, plot_w: float, plot_h: float) -> Zone:
+    """Zone of a point on/near the plot boundary (used for entrance position)."""
+    return zone_of_point(min(max(x, 0.0), plot_w - 1e-6), min(max(y, 0.0), plot_h - 1e-6), plot_w, plot_h)

@@ -1,0 +1,15 @@
+.env
+*.db
+__pycache__/
+*.pyc
+.pytest_cache/
+.hypothesis/
+backend/.venv/
+backend/*.egg-info/
+backend/.scratch/
+frontend/node_modules/
+frontend/dist/
+frontend/playwright-report/
+frontend/test-results/
+frontend/e2e.db
+docs/
