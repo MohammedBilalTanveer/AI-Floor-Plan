@@ -32,6 +32,9 @@ pandas==3.0.6
 pillow==13.0.0
 pluggy==1.7.0
 protobuf==6.33.6
+psycopg==3.3.6
+psycopg-binary==3.3.6
+psycopg-pool==3.3.3
 pyasn1==0.6.4
 pyasn1_modules==0.4.2
 pycparser==3.11

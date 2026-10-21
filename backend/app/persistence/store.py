@@ -1,7 +1,11 @@
-"""SQLite persistence for projects, generation jobs and versioned plans.
+"""Persistence for projects, generation jobs and versioned plans (SQLite or PostgreSQL).
 
 The canonical plan model (not only the SVG) is stored for every version, with
 requirements, generator/rule versions and validation results.
+
+The backend is chosen from the target: a ``postgresql://`` / ``postgres://`` URL uses
+PostgreSQL through a small connection pool; anything else is a SQLite file path (or
+``:memory:``). Both share one schema and the same SQL, written with ``?`` placeholders.
 """
 from __future__ import annotations
 
@@ -9,9 +13,12 @@ import json
 import sqlite3
 import threading
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable, Iterator
+
+POSTGRES_SCHEMES = ("postgresql://", "postgres://")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS projects (
@@ -55,42 +62,122 @@ OWNER_INDEXES = """
 CREATE INDEX IF NOT EXISTS idx_projects_owner ON projects(owner_id);
 CREATE INDEX IF NOT EXISTS idx_plans_owner ON plans(owner_id);
 """
+TABLES = ("projects", "jobs", "plans")
 
 
 def now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-class Store:
+def _statements(script: str) -> list[str]:
+    return [s.strip() for s in script.split(";") if s.strip()]
+
+
+class Tx:
+    """One transaction: run statements and read rows as plain dicts."""
+
+    def __init__(self, execute: Callable[[str, tuple], Any]) -> None:
+        self._execute = execute
+
+    def run(self, sql: str, args: tuple = ()) -> int:
+        return self._execute(sql, args).rowcount
+
+    def one(self, sql: str, args: tuple = ()) -> dict | None:
+        row = self._execute(sql, args).fetchone()
+        return dict(row) if row else None
+
+    def all(self, sql: str, args: tuple = ()) -> list[dict]:
+        return [dict(r) for r in self._execute(sql, args).fetchall()]
+
+
+class _SQLite:
+    """Single shared connection guarded by a lock (local development and tests)."""
+
+    name = "sqlite"
+
     def __init__(self, path: str) -> None:
         if path != ":memory:":
             Path(path).parent.mkdir(parents=True, exist_ok=True)
         self.conn = sqlite3.connect(path, check_same_thread=False)
         self.conn.row_factory = sqlite3.Row
         self.lock = threading.RLock()
-        with self.lock:
-            self.conn.executescript(SCHEMA)
-            for table in ("projects", "jobs", "plans"):  # databases created before accounts existed
-                cols = {r["name"] for r in self.conn.execute(f"PRAGMA table_info({table})")}
-                if "owner_id" not in cols:
-                    self.conn.execute(f"ALTER TABLE {table} ADD COLUMN owner_id TEXT")
-            self.conn.executescript(OWNER_INDEXES)
-            self.conn.commit()
 
-    def _exec(self, sql: str, args: tuple = ()) -> sqlite3.Cursor:
+    @contextmanager
+    def tx(self) -> Iterator[Tx]:
         with self.lock:
-            cur = self.conn.execute(sql, args)
-            self.conn.commit()
-            return cur
+            try:
+                yield Tx(self.conn.execute)
+                self.conn.commit()
+            except BaseException:
+                self.conn.rollback()
+                raise
+
+    def add_owner_column(self, tx: Tx, table: str) -> None:
+        cols = {r["name"] for r in tx.all(f"PRAGMA table_info({table})")}
+        if "owner_id" not in cols:
+            tx.run(f"ALTER TABLE {table} ADD COLUMN owner_id TEXT")
+
+    def lock_key(self, tx: Tx, key: str) -> None:
+        pass  # every transaction already holds the process-wide lock
+
+    def close(self) -> None:
+        self.conn.close()
+
+
+class _Postgres:
+    """Connection pool; each transaction borrows a connection (commit on success, rollback on error)."""
+
+    name = "postgresql"
+
+    def __init__(self, url: str) -> None:
+        from psycopg.rows import dict_row
+        from psycopg_pool import ConnectionPool
+
+        self.pool = ConnectionPool(url, min_size=1, max_size=4, open=False, name="planwright",
+                                   kwargs={"row_factory": dict_row}, check=ConnectionPool.check_connection)
+        self.pool.open(wait=True, timeout=20)  # fail at startup, not on the first request
+
+    @contextmanager
+    def tx(self) -> Iterator[Tx]:
+        with self.pool.connection() as conn:
+            yield Tx(lambda sql, args=(): conn.execute(sql.replace("?", "%s"), args))
+
+    def add_owner_column(self, tx: Tx, table: str) -> None:
+        tx.run(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS owner_id TEXT")
+
+    def lock_key(self, tx: Tx, key: str) -> None:
+        tx.one("SELECT pg_advisory_xact_lock(hashtext(?))", (key,))  # released at commit/rollback
+
+    def close(self) -> None:
+        self.pool.close()
+
+
+class Store:
+    def __init__(self, target: str) -> None:
+        self.db = _Postgres(target) if target.startswith(POSTGRES_SCHEMES) else _SQLite(target)
+        self.backend = self.db.name
+        with self.db.tx() as tx:
+            for stmt in _statements(SCHEMA):
+                tx.run(stmt)
+            for table in TABLES:  # databases created before accounts existed
+                self.db.add_owner_column(tx, table)
+            for stmt in _statements(OWNER_INDEXES):
+                tx.run(stmt)
+
+    def close(self) -> None:
+        self.db.close()
+
+    def _exec(self, sql: str, args: tuple = ()) -> int:
+        with self.db.tx() as tx:
+            return tx.run(sql, args)
 
     def _one(self, sql: str, args: tuple = ()) -> dict | None:
-        with self.lock:
-            row = self.conn.execute(sql, args).fetchone()
-        return dict(row) if row else None
+        with self.db.tx() as tx:
+            return tx.one(sql, args)
 
     def _all(self, sql: str, args: tuple = ()) -> list[dict]:
-        with self.lock:
-            return [dict(r) for r in self.conn.execute(sql, args).fetchall()]
+        with self.db.tx() as tx:
+            return tx.all(sql, args)
 
     # ------------------------------------------------------------ projects
     def create_project(self, name: str, requirements: dict | None = None, owner_id: str | None = None) -> dict:
@@ -110,12 +197,8 @@ class Store:
 
     def adopt_unowned(self, owner_id: str) -> int:
         """Give work created before accounts existed to the first account."""
-        n = 0
-        with self.lock:
-            for table in ("projects", "jobs", "plans"):
-                n += self.conn.execute(f"UPDATE {table} SET owner_id=? WHERE owner_id IS NULL", (owner_id,)).rowcount
-            self.conn.commit()
-        return n
+        with self.db.tx() as tx:
+            return sum(tx.run(f"UPDATE {table} SET owner_id=? WHERE owner_id IS NULL", (owner_id,)) for table in TABLES)
 
     def update_project(self, pid: str, **fields: Any) -> dict | None:
         sets, args = [], []
@@ -132,12 +215,11 @@ class Store:
         return self.get_project(pid)
 
     def delete_project(self, pid: str) -> bool:
-        with self.lock:
-            cur = self.conn.execute("DELETE FROM projects WHERE id=?", (pid,))
-            self.conn.execute("DELETE FROM plans WHERE project_id=?", (pid,))
-            self.conn.execute("DELETE FROM jobs WHERE project_id=?", (pid,))
-            self.conn.commit()
-            return cur.rowcount > 0
+        with self.db.tx() as tx:
+            deleted = tx.run("DELETE FROM projects WHERE id=?", (pid,))
+            tx.run("DELETE FROM plans WHERE project_id=?", (pid,))
+            tx.run("DELETE FROM jobs WHERE project_id=?", (pid,))
+        return deleted > 0
 
     # ------------------------------------------------------------ jobs
     def create_job(self, project_id: str | None, requirements: dict, idem: str | None,
@@ -182,13 +264,13 @@ class Store:
     # ------------------------------------------------------------ plans
     def save_plan_version(self, plan_id: str, candidate: dict, *, project_id: str | None, job_id: str | None,
                           note: str | None = None, owner_id: str | None = None) -> int:
-        with self.lock:
-            row = self.conn.execute("SELECT MAX(version) AS v FROM plans WHERE plan_id=?", (plan_id,)).fetchone()
-            version = (row["v"] or 0) + 1
-            self.conn.execute("INSERT INTO plans(plan_id,version,project_id,job_id,created_at,note,candidate_json,owner_id)"
-                              " VALUES (?,?,?,?,?,?,?,?)",
-                              (plan_id, version, project_id, job_id, now(), note, json.dumps(candidate), owner_id))
-            self.conn.commit()
+        with self.db.tx() as tx:
+            self.db.lock_key(tx, plan_id)  # concurrent edits of one plan get distinct version numbers
+            row = tx.one("SELECT MAX(version) AS v FROM plans WHERE plan_id=?", (plan_id,))
+            version = ((row or {}).get("v") or 0) + 1
+            tx.run("INSERT INTO plans(plan_id,version,project_id,job_id,created_at,note,candidate_json,owner_id)"
+                   " VALUES (?,?,?,?,?,?,?,?)",
+                   (plan_id, version, project_id, job_id, now(), note, json.dumps(candidate), owner_id))
         return version
 
     def get_plan(self, plan_id: str, version: int | None = None) -> dict | None:

@@ -6,12 +6,12 @@ from fastapi.testclient import TestClient
 
 from app.main import create_app
 
-from .conftest import make_input, settings
+from .conftest import app_settings, make_input
 
 
 @pytest.fixture(scope="module")
 def client():
-    app = create_app(settings(rate_limit_per_minute=1000, auth_rate_limit_per_minute=1000))
+    app = create_app(app_settings(rate_limit_per_minute=1000, auth_rate_limit_per_minute=1000))
     with TestClient(app) as c:
         r = c.post("/api/v1/auth/signup", json={"name": "Asha", "email": "asha@example.com", "password": "Plan2026x"})
         assert r.status_code == 201, r.text

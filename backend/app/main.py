@@ -30,7 +30,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         app.state.settings = settings
-        app.state.store = Store(settings.sqlite_path)
+        app.state.store = Store(settings.database_target)
+        log.info("plan store: %s", app.state.store.backend)
         app.state.jobs = JobManager(app.state.store, settings)
         app.state.limiter = RateLimiter()
         users = make_store(settings)
@@ -40,6 +41,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         yield
         app.state.jobs.pool.shutdown(wait=False, cancel_futures=True)
         await users.close()
+        app.state.store.close()
 
     app = FastAPI(title="AI Floor Plan Generator API", version=APP_VERSION, lifespan=lifespan,
                   description="Deterministic concept floor-plan generation. Plans are preliminary design "

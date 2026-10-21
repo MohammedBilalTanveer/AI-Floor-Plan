@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import os
+import uuid
+
 import pytest
 
 from app.core.config import Settings
@@ -28,6 +31,40 @@ def settings(**kw) -> Settings:
     base = {"database_url": "sqlite:///:memory:", "llm_provider": "rules", "generation_workers": 2, "openai_api_key": None,
             "auth_store": "memory", "jwt_secret": "test-secret-" + "x" * 40, "google_client_id": None}
     return Settings(**{**base, **kw})
+
+
+# Set TEST_DATABASE_URL to a PostgreSQL server URL (e.g. postgresql://postgres@localhost:5432/postgres) to run
+# every app-level test against PostgreSQL; each app then gets its own throwaway database, dropped at the end.
+PG_ADMIN_URL = os.environ.get("TEST_DATABASE_URL")
+_created_dbs: list[str] = []
+
+
+def fresh_database_url() -> str:
+    if not PG_ADMIN_URL:
+        return "sqlite:///:memory:"
+    import psycopg
+
+    name = f"planwright_test_{uuid.uuid4().hex[:10]}"
+    with psycopg.connect(PG_ADMIN_URL, autocommit=True) as conn:
+        conn.execute(f"CREATE DATABASE {name}")
+    _created_dbs.append(name)
+    return PG_ADMIN_URL.rsplit("/", 1)[0] + "/" + name
+
+
+def app_settings(**kw) -> Settings:
+    """Settings for a full app: a fresh plan database (SQLite in memory, or PostgreSQL when configured)."""
+    return settings(**{"database_url": fresh_database_url(), **kw})
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _drop_test_databases():
+    yield
+    if _created_dbs:
+        import psycopg
+
+        with psycopg.connect(PG_ADMIN_URL, autocommit=True) as conn:
+            for name in _created_dbs:
+                conn.execute(f"DROP DATABASE IF EXISTS {name} WITH (FORCE)")
 
 
 def generate(inp: RequirementsInput, **kw):

@@ -19,10 +19,7 @@ services:
     # --proxy-headers makes rate limits see each visitor's real IP instead of Render's proxy.
     startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips="*"
     healthCheckPath: /api/v1/health
-    disk:
-      name: planwright-data   # saved projects and plans (SQLite) survive deploys and restarts
-      mountPath: /var/data
-      sizeGB: 1
+    # No disk needed: projects and plans live in Render PostgreSQL, so deploys have no downtime.
     envVars:
       - key: PYTHON_VERSION
         value: 3.12.5
@@ -32,8 +29,10 @@ services:
         value: /api/v1
       - key: FRONTEND_ORIGIN
         value: https://planwright-web.onrender.com
+      # Render -> floor_plans database -> Info -> "Internal Database URL" (postgresql://floor_plans_user:...@dpg-...-a/floor_plans).
+      # The database must be in the same region as this service.
       - key: DATABASE_URL
-        value: sqlite:////var/data/floor_plans.db
+        sync: false
       # requirement reading: OpenAI first, offline rules parser as the automatic fallback
       - key: LLM_PROVIDER
         value: openai

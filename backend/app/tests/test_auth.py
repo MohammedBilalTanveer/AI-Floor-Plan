@@ -10,7 +10,7 @@ from app.auth.routes import REFRESH_COOKIE
 from app.auth.security import hash_password, password_problems, verify_password
 from app.main import create_app
 
-from .conftest import make_input, settings
+from .conftest import app_settings, make_input
 
 CSRF = {"X-Requested-With": "planwright"}
 PW = "Plan2026x"
@@ -18,7 +18,7 @@ PW = "Plan2026x"
 
 @pytest.fixture
 def app_client():
-    app = create_app(settings(rate_limit_per_minute=1000, auth_rate_limit_per_minute=1000,
+    app = create_app(app_settings(rate_limit_per_minute=1000, auth_rate_limit_per_minute=1000,
                               google_client_id="test-client.apps.googleusercontent.com"))
     with TestClient(app) as c:
         yield app, c
@@ -86,7 +86,7 @@ def test_login_errors_are_generic_and_lockout(app_client):
 
 
 def test_auth_rate_limit():
-    app = create_app(settings(auth_rate_limit_per_minute=3))
+    app = create_app(app_settings(auth_rate_limit_per_minute=3))
     with TestClient(app) as c:
         codes = [c.post("/api/v1/auth/login", json={"email": "x@example.com", "password": PW}).status_code for _ in range(4)]
     assert codes[:3] == [401, 401, 401] and codes[3] == 429
@@ -170,7 +170,7 @@ def test_google_unverified_email_and_disabled_provider(app_client):
     app.state.auth.google_verifier = lambda cred, cid: {"iss": "accounts.google.com", "sub": "1", "email": "a@b.com",
                                                         "email_verified": False}
     assert c.post("/api/v1/auth/google", json={"credential": "x" * 30}).json()["error"]["code"] == "GOOGLE_AUTH_FAILED"
-    app2 = create_app(settings())
+    app2 = create_app(app_settings())
     with TestClient(app2) as c2:
         assert c2.post("/api/v1/auth/google", json={"credential": "x" * 30}).json()["error"]["code"] == "PROVIDER_NOT_ENABLED"
         assert c2.get("/api/v1/capabilities").json()["auth"]["providers"] == ["password"]

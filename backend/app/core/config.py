@@ -66,11 +66,15 @@ class Settings(BaseSettings):
         return [p for p in self.llm_provider.split(",") if p in LLM_PROVIDERS]
 
     @property
-    def sqlite_path(self) -> str:
+    def database_target(self) -> str:
+        """What the plan store opens: a PostgreSQL URL as given, or an absolute SQLite file path."""
+        url = self.database_url.strip()
+        if url.startswith(("postgresql://", "postgres://")):
+            return url
         prefix = "sqlite:///"
-        if not self.database_url.startswith(prefix):
-            raise ValueError("Only sqlite:/// DATABASE_URL values are supported in this build")
-        raw = self.database_url[len(prefix):]
+        if not url.startswith(prefix):
+            raise ValueError("DATABASE_URL must start with sqlite:/// or postgresql://")
+        raw = url[len(prefix):]
         if raw == ":memory:" or Path(raw).is_absolute():
             return raw
         return str(BACKEND_DIR / raw)  # relative paths resolve against backend/, not the process cwd

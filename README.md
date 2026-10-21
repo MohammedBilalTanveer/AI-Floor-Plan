@@ -26,7 +26,7 @@ ai-floor-plan-generator/
 │   │   ├── rules/          versioned Vastu profile + evaluator
 │   │   ├── validation/     independent hard-constraint validator
 │   │   ├── drawing/        primitives → SVG / PDF / DXF renderers
-│   │   ├── persistence/    SQLite store (projects, jobs, versioned plans)
+│   │   ├── persistence/    plan store: SQLite locally, PostgreSQL in production (projects, jobs, versioned plans)
 │   │   ├── api/            /api/v1 routes
 │   │   └── tests/          unit, property-based, integration and API tests (no LLM, network or GPU)
 │   ├── docs/               architecture.md · geometry-model.md · generation-engine.md · rule-system.md · api-contracts.md
@@ -137,3 +137,14 @@ Full details: [backend/docs/generation-engine.md](backend/docs/generation-engine
 - **Frontend:** Vitest tests for formatting, plot-form validation, viewer selection and layers,
   and the offline demo workspace. A Playwright spec covers create → generate → inspect →
   export (`npx playwright install chromium`, then `npm run test:e2e`).
+- **PostgreSQL:** the suite uses SQLite by default. Set `TEST_DATABASE_URL` to a PostgreSQL server
+  (e.g. `postgresql://postgres@localhost:5432/postgres`) to run the store and API tests against it;
+  each test app gets a throwaway database that is dropped afterwards.
+
+## Deploying (Render)
+
+`render.yaml` is a Render Blueprint: the API as a Python web service and the website as a free
+static site whose `/api/*` rewrite keeps the API on the same origin (the login cookie is
+`SameSite=Strict`). Plans are stored in PostgreSQL when `DATABASE_URL` is a `postgresql://` URL —
+use the database's **Internal Database URL** — and in SQLite otherwise. Production values are
+listed at the end of `.env.example`.
