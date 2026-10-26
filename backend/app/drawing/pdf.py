@@ -14,6 +14,7 @@ from reportlab.lib.utils import simpleSplit
 from reportlab.pdfgen import canvas
 
 from app.domain.findings import Candidate
+from app.domain.house_types import HOUSE_TYPES
 from app.domain.units import format_area, format_length_with_unit
 from app.drawing.primitives import (
     ArcP,
@@ -37,11 +38,15 @@ DISCLAIMER = ("CONCEPT PLAN ONLY. Not construction-ready, not structurally desig
 STYLES: dict[str, tuple[str | None, str | None, float, tuple | None]] = {
     "plot": ("#5B6470", None, 0.35, (6, 2, 1, 2)),
     "setback": ("#9AA4AD", None, 0.25, (3, 2)),
-    "open_edge": ("#8B949C", "#F1F3EF", 0.2, (2, 1.5)),
+    "open_parking": ("#8B949C", "#ECEFEA", 0.2, (2, 1.5)),
+    "open_terrace": ("#5B9BC4", "#E6F2FA", 0.2, (1, 1.2)),
+    "car": ("#6B7280", None, 0.3, None),
+    "car_entry": (None, "#6B7280", 0.1, None),
+    "entrance_arrow": ("#FFFFFF", "#C2410C", 0.15, None),
     "wall_ext": ("#1B1E21", "#2B2F33", 0.1, None),
     "wall_int": ("#2B2F33", "#4A5056", 0.08, None),
     "door": ("#30363C", None, 0.25, None),
-    "door_main": ("#0F766E", None, 0.45, None),
+    "door_main": ("#C2410C", None, 0.5, None),
     "swing": ("#6B7280", None, 0.15, (1, 0.8)),
     "jamb": ("#30363C", None, 0.18, None),
     "window_frame": ("#2A7FA8", "#FFFFFF", 0.18, None),
@@ -59,6 +64,8 @@ STYLES: dict[str, tuple[str | None, str | None, float, tuple | None]] = {
     "dim_setback": ("#9AA4AD", None, 0.15, (1.2, 1)),
 }
 TEXT_COLORS = {"label": ("#1F2328", True), "label_sub": ("#4B535C", False), "stair_text": ("#0F766E", True),
+               "stair_note": ("#0F766E", False), "label_note": ("#2F6F95", False),
+               "entrance_text": ("#C2410C", True), "zone_text": ("#D9A75A", True),
                "road_text": ("#6B7280", True), "north_text": ("#1F2328", True), "dim": ("#374151", False),
                "dim_setback": ("#374151", False)}
 
@@ -174,46 +181,108 @@ def _title_block(c: canvas.Canvas, cand: Candidate | None, plan, floor, scale: i
     line("CONCEPT PLAN", 7, False, "#6B7280")
     cy -= 2 * mm
     line(plan.title, 11, True)
+    kind = HOUSE_TYPES.get(getattr(plan, "house_type", "independent"))
+    if kind is not None and plan.house_type != "independent":
+        line(f"{kind.label}: {kind.summary}", 7.5, color="#6B7280")
     line(floor.name, 10, False)
     cy -= 1 * mm
     plot = plan.plot
     line(f"Scale 1:{scale} @ {page_name}   •   Units: {'feet-inches' if unit == 'ft' else 'metres'}", 7.5)
-    line(f"Plot {format_length_with_unit(plot.frontage_mm, unit)} frontage × {format_length_with_unit(plot.depth_mm, unit)} "
-         f"deep, road on {plot.road_side}", 7.5)
+    if plot.outline_mm:
+        line(f"Irregular plot, road on {plot.road_side}; house within {format_length_with_unit(plot.footprint.w, unit)} × "
+             f"{format_length_with_unit(plot.footprint.h, unit)} (dashed)", 7.5)
+    else:
+        line(f"Plot {format_length_with_unit(plot.frontage_mm, unit)} frontage × {format_length_with_unit(plot.depth_mm, unit)} "
+             f"deep, road on {plot.road_side}", 7.5)
     if cand is not None:
         line(f"{cand.label} • preference score {cand.score.total:.0f}/100", 7.5)
     line(f"Plan {plan.id[:8]}{f' v{version}' if version else ''} • {datetime.now(timezone.utc):%Y-%m-%d}", 7.5,
          color="#6B7280")
     cy -= 2 * mm
-    line("ROOM SCHEDULE (clear internal)", 7, True, "#0F766E")
-    for r in sorted(floor.rooms, key=lambda r: r.name):
+    apt = getattr(plan, "apartment", None)
+    if apt is not None:  # an apartment building: the area statement instead of a long room list
+        line("AREA STATEMENT (concept, clear internal)", 7, True, "#0F766E")
+        line(f"{apt.flats_per_floor} flats per floor × {apt.typical_floors} floor{'s' if apt.typical_floors > 1 else ''}"
+             f" = {apt.total_flats} flats", 7.2)
+        for f in apt.flats:
+            line(f"{f.unit} ({f.row}, {f.bedrooms} bed): {format_area(f.carpet_m2, unit)}", 6.8)
+        line(f"Corridor and core: {format_area(apt.common_m2, unit)} per floor", 6.8)
+        line(f"Floor plate {format_area(apt.plate_m2, unit)}; flats use {apt.efficiency * 100:.0f}%", 6.8)
+        line(f"Lifts {apt.lifts} · staircases {apt.stairs} · all flats {format_area(apt.total_carpet_m2, unit)}", 6.8)
+    else:
+        line("ROOM SCHEDULE (clear internal)", 7, True, "#0F766E")
+    for r in sorted(floor.rooms, key=lambda r: r.name) if apt is None else []:
         c.setFont("Helvetica", 6.8)
         c.setFillColor(HexColor("#1F2328"))
         c.drawString(pad, cy, r.name[:24])
         c.drawRightString(x + w - 4 * mm, cy, f"{format_length_with_unit(r.clear.w, unit)} × "
                                                 f"{format_length_with_unit(r.clear.h, unit)}  {format_area(r.clear_area_m2, unit)}")
         cy -= 3.6 * mm
-        if cy < y + 46 * mm:
+        if cy < y + 50 * mm:
             break
-    # legend
-    ly = y + 36 * mm
+    # legend: every symbol on the drawing, in plain words, two columns
+    ly = y + 44 * mm
     c.setFont("Helvetica-Bold", 7)
     c.setFillColor(HexColor("#0F766E"))
-    c.drawString(pad, ly, "LEGEND")
-    items = [("#2B2F33", "Exterior wall (230 mm)", "fill"), ("#4A5056", "Interior wall (115 mm)", "fill"),
-             ("#2A7FA8", "Window / ventilator", "line"), ("#0F766E", "Main entrance", "line")]
+    c.drawString(pad, ly, "LEGEND — HOW TO READ THIS PLAN")
+    items = [("#C2410C", "Main entrance (arrow)", "arrow"), ("#30363C", "Door (arc = swing)", "door"),
+             ("#30363C", "Open passage, no door", "jamb"), ("#2A7FA8", "Window / ventilator", "window"),
+             ("#2B2F33", "Outer wall (230 mm)", "fill"), ("#4A5056", "Inner wall (115 mm)", "fill"),
+             ("#0F766E", "Stairs (arrow = way up)", "line"), ("#8B949C", "Car parking (open)", "hatch"),
+             ("#5B9BC4", "Open terrace (no roof)", "terrace"), ("#9AA4AD", "Setback line", "dash")]
+    col_w = (w - 8 * mm) / 2
     for i, (col, label, kind) in enumerate(items):
-        yy = ly - (4.5 + i * 4.2) * mm
+        cx0 = pad + (i % 2) * col_w
+        yy = ly - (5.0 + (i // 2) * 4.3) * mm
+        c.setDash([])
         c.setFillColor(HexColor(col))
         c.setStrokeColor(HexColor(col))
+        c.setLineWidth(0.45 * mm)
         if kind == "fill":
-            c.rect(pad, yy - 1 * mm, 8 * mm, 2.4 * mm, stroke=0, fill=1)
+            c.rect(cx0, yy - 1 * mm, 7 * mm, 2.4 * mm, stroke=0, fill=1)
+        elif kind == "arrow":
+            p = c.beginPath()
+            p.moveTo(cx0 + 7 * mm, yy)
+            p.lineTo(cx0 + 4 * mm, yy + 1.4 * mm)
+            p.lineTo(cx0 + 4 * mm, yy + 0.4 * mm)
+            p.lineTo(cx0, yy + 0.4 * mm)
+            p.lineTo(cx0, yy - 0.4 * mm)
+            p.lineTo(cx0 + 4 * mm, yy - 0.4 * mm)
+            p.lineTo(cx0 + 4 * mm, yy - 1.4 * mm)
+            p.close()
+            c.drawPath(p, stroke=0, fill=1)
+        elif kind == "door":
+            c.line(cx0, yy - 1.2 * mm, cx0, yy + 1.4 * mm)
+            c.setLineWidth(0.2 * mm)
+            c.setDash([0.8 * mm, 0.6 * mm])
+            c.arc(cx0 - 2.6 * mm, yy - 3.8 * mm, cx0 + 2.6 * mm, yy + 1.4 * mm, 0, 90)
+        elif kind == "jamb":
+            c.line(cx0 + 1.5 * mm, yy - 1.2 * mm, cx0 + 1.5 * mm, yy + 1.2 * mm)
+            c.line(cx0 + 5.5 * mm, yy - 1.2 * mm, cx0 + 5.5 * mm, yy + 1.2 * mm)
+        elif kind == "window":
+            c.line(cx0, yy - 0.5 * mm, cx0 + 7 * mm, yy - 0.5 * mm)
+            c.line(cx0, yy + 0.5 * mm, cx0 + 7 * mm, yy + 0.5 * mm)
+        elif kind == "hatch":
+            c.setFillColor(HexColor("#ECEFEA"))
+            c.rect(cx0, yy - 1.2 * mm, 7 * mm, 2.6 * mm, stroke=0, fill=1)
+            c.setLineWidth(0.2 * mm)
+            for k in range(4):
+                c.line(cx0 + k * 2 * mm, yy - 1.2 * mm, cx0 + k * 2 * mm + 1.4 * mm, yy + 1.4 * mm)
+        elif kind == "terrace":
+            c.setFillColor(HexColor("#E6F2FA"))
+            c.rect(cx0, yy - 1.2 * mm, 7 * mm, 2.6 * mm, stroke=0, fill=1)
+            c.setFillColor(HexColor(col))
+            for k in range(3):
+                c.circle(cx0 + (1.2 + k * 2.3) * mm, yy, 0.45 * mm, stroke=0, fill=1)
+        elif kind == "dash":
+            c.setDash([1.2 * mm, 0.8 * mm])
+            c.line(cx0, yy, cx0 + 7 * mm, yy)
         else:
-            c.setLineWidth(0.5 * mm)
-            c.line(pad, yy, pad + 8 * mm, yy)
+            c.line(cx0, yy, cx0 + 7 * mm, yy)
+        c.setDash([])
         c.setFillColor(HexColor("#1F2328"))
-        c.setFont("Helvetica", 6.8)
-        c.drawString(pad + 11 * mm, yy - 0.8 * mm, label)
+        c.setFont("Helvetica", 6.4)
+        c.drawString(cx0 + 9 * mm, yy - 0.8 * mm, label)
     c.setFillColor(HexColor("#B42318"))
     c.setFont("Helvetica-Bold", 6.2)
     dy = y + 13 * mm

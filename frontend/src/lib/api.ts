@@ -144,9 +144,10 @@ async function rawRequest<T>(path: string, init: RequestInit & { timeoutMs?: num
 export const api = {
   health: () => request<{ status: string; version: string }>("/health", { timeoutMs: 4000 }),
   capabilities: () => request<Capabilities>("/capabilities", { timeoutMs: 6000 }),
-  parse: (prompt: string, context: RequirementsInput) =>
+  /** prefer "prompt": the description fills the form and typed values it changed come back in `overridden` */
+  parse: (prompt: string, context: RequirementsInput, prefer: "prompt" | "form" = "prompt") =>
     // worst case: OpenAI timeout (20 s) + Ollama timeout (60 s) before the offline parser answers
-    request<ParseResponse>("/requirements/parse", { method: "POST", body: JSON.stringify({ prompt, context }), timeoutMs: 100000 }),
+    request<ParseResponse>("/requirements/parse", { method: "POST", body: JSON.stringify({ prompt, context, prefer }), timeoutMs: 100000 }),
   validate: (req: RequirementsInput, signal?: AbortSignal) =>
     request<RequirementsValidation>("/requirements/validate", { method: "POST", body: JSON.stringify(req), signal }),
   generate: (requirements: RequirementsInput, projectId: string | null, idempotencyKey: string) =>

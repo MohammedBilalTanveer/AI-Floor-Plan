@@ -49,7 +49,7 @@ services:
       - key: GENERATION_TIMEOUT_SECONDS
         value: "300"
       - key: MAX_CANDIDATES
-        value: "6"
+        value: "4"
       - key: MAX_LAYOUT_TREES
         value: "240"
       - key: SOLVER_TIME_LIMIT_SECONDS

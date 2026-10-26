@@ -53,7 +53,7 @@ def _instances(plan: BuildingPlan, level: int) -> list[RoomInstance]:
     fl = plan.floor(level)
     assert fl is not None
     return [RoomInstance(id=r.id, type=r.type, name=r.name, level=r.level, spec=r.spec, attached_to=r.attached_to,
-                         is_master=r.is_master, provenance=r.provenance) for r in fl.rooms]
+                         is_master=r.is_master, provenance=r.provenance, unit=r.unit, above=r.above) for r in fl.rooms]
 
 
 def _move_wall(plan: BuildingPlan, cmd: MoveWall) -> dict[str, Rect]:
@@ -121,10 +121,16 @@ def apply_edit(candidate: Candidate, cmd) -> Candidate:
         cells[cmd.room_a], cells[cmd.room_b] = cells[cmd.room_b], cells[cmd.room_a]
     elif isinstance(cmd, MoveWall):
         cells = _move_wall(plan, cmd)
-    floors_total = len(plan.floors)
+    floors_total = sum(f.repeats for f in plan.floors if f.level >= 0)  # storeys above ground
     new_floor = build_floor(cmd.level, fl.name, rooms, cells, plan.plot, plan.wall_spec, floors=floors_total,
-                            vastu=prefs.vastu_enabled, ventilation=prefs.ventilation_priority)
+                            vastu=prefs.vastu_enabled, ventilation=prefs.ventilation_priority,
+                            lowest=min(f.level for f in plan.floors))
+    new_floor.repeats = fl.repeats  # an apartment's typical floor stays the typical floor
     plan.floors = [new_floor if f.level == cmd.level else f for f in plan.floors]
+    if plan.apartment is not None:  # the area statement follows the edited floor
+        from app.planning.apartment import area_statement
+
+        plan.apartment = area_statement(plan, plan.apartment)
     report = validate_plan(plan, plan.required_rooms)
     if not report.valid:
         raise AppError(ErrorCode.EDIT_REJECTED, "The edit breaks a hard constraint and was not applied.", 422,

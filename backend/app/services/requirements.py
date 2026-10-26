@@ -12,9 +12,20 @@ from collections import Counter
 from app.core.errors import ErrorCode
 from app.domain.catalog import CATALOG
 from app.domain.findings import Finding
+from app.domain.footprint import COMMON
+from app.domain.house_types import (
+    FEATURES_COMING,
+    HOUSE_TYPES,
+    MAX_APARTMENT_STOREYS,
+    MAX_FLATS_PER_FLOOR,
+    apartment_core,
+    separate_entry,
+)
 from app.domain.plan import RoomSpecSnapshot
+from app.domain.plot_shape import fit_plot, outline_polygon
 from app.domain.units import area_to_m2, from_mm, m2_to_area, to_mm
 from app.schemas.requirements import (
+    ApartmentSpec,
     Assumption,
     ClarificationQuestion,
     NormalizedFloor,
@@ -25,7 +36,7 @@ from app.schemas.requirements import (
     RoomRequirement,
 )
 
-MAX_FLOORS_SUPPORTED = 3
+MAX_FLOORS_SUPPORTED = 6  # G+5
 MAX_ROOMS_PER_FLOOR = 14
 MIN_FOOTPRINT_SIDE_MM = 4000
 ENTRANCE_HUBS = ("living", "dining", "family_lounge")
@@ -33,12 +44,27 @@ SHORT = {
     "living": "liv", "dining": "din", "kitchen": "kit", "bedroom": "bed", "bathroom": "bath",
     "staircase": "stair", "parking": "park", "pooja": "pooja", "utility": "util", "study": "study",
     "store": "store", "family_lounge": "lounge", "lobby": "lobby", "passage": "pass", "terrace": "terr",
+    "lift": "lift",
 }
 MASTER_TARGET_M2 = 13.5
 MASTER_MIN_M2 = 10.5
 SECONDARY_BED_MIN_M2 = 7.5      # 2.7 x 2.8 m
 SECONDARY_BED_MIN_LONG_MM = 2800
-FLOOR_NAMES = {0: "Ground Floor", 1: "First Floor", 2: "Second Floor", 3: "Third Floor"}
+FLOOR_NAMES = {-1: "Basement", 0: "Ground Floor", 1: "First Floor", 2: "Second Floor", 3: "Third Floor",
+               4: "Fourth Floor", 5: "Fifth Floor"}
+# corner plot without a stated facing: with Vastu on, the main entrance goes to the first of these roads
+VASTU_ENTRANCE_ORDER = ("east", "north", "west", "south")
+LIFT_SUGGESTED_FROM = 4  # floors (G+3) from which a lift is worth suggesting when the user did not decide
+# the lobby of a house's common stair core: wide enough to wait in front of a lift and to open three doors
+CORE_LOBBY_MIN_MM = 1500.0
+CORE_LOBBY_MIN_M2 = 3.0
+STILT_ROOMS = ("store", "bathroom")  # besides the parking, lobby and staircase, a stilt floor may hold these
+DOUBLE_HEIGHT_TYPES = ("living", "family_lounge", "dining")  # halls that can open to the floor above
+MIN_TWIN_HOME_WIDTH_MM = 5000  # each twin home's share of the footprint
+BASEMENT_DAYLIT = ("bedroom", "study", "living", "dining", "family_lounge", "kitchen")  # need light and air
+# parking targets on a stilt floor (beside / behind the core) add up to more than the floor, so every spare
+# square metre goes to parking rather than to the entrance lobby
+STILT_PARKING_SHARE = 0.75
 
 
 def floor_name(level: int) -> str:
@@ -106,9 +132,26 @@ def validate_requirements(inp: RequirementsInput) -> RequirementsValidation:
 
     plot = inp.plot
     # ---------------------------------------------------------------- plot
-    if plot.width is None:
+    # irregular plots: the corner points give the size (their bounding box); the house is fitted later
+    irregular = plot.shape != "rectangle" or plot.outline is not None
+    outline_mm: list[tuple[float, float]] | None = None
+    if irregular and plot.unit:
+        shaped = outline_polygon([(to_mm(x, plot.unit), to_mm(y, plot.unit)) for x, y in plot.outline or []])
+        if shaped is not None:
+            outline_mm = shaped[1]
+            bx, by = max(p[0] for p in outline_mm), max(p[1] for p in outline_mm)
+            plot = plot.model_copy(update={"width": round(from_mm(bx, plot.unit), 3),
+                                           "length": round(from_mm(by, plot.unit), 3)})
+        elif plot.outline:
+            findings.append(Finding(code="PLOT_OUTLINE_INVALID", severity="fail", category="site",
+                                    message="The corner points do not make a plot outline (the edges cross, or it has no area).",
+                                    suggestion="List the corners in order around the plot, starting at the road."))
+    if irregular and not plot.outline:
+        ask("plot.outline", "plot.outline", "Your plot is not a rectangle: enter its corner points "
+            "(Advanced form → Plot), going round the plot from the road side.")
+    elif plot.width is None and not irregular:
         ask("plot.width", "plot.width", "What is the plot frontage (width along the road)?")
-    if plot.length is None:
+    if plot.length is None and not irregular:
         ask("plot.length", "plot.length", "What is the plot depth (length away from the road)?")
     if plot.unit is None:
         findings.append(Finding(code=ErrorCode.UNIT_AMBIGUOUS.value, severity="fail", category="site",
@@ -136,6 +179,11 @@ def validate_requirements(inp: RequirementsInput) -> RequirementsValidation:
             facing = road_sides[0]
             prov.setdefault("plot.facing", "inferred")
             assume("facing_from_road", f"Plot facing assumed to be {facing} (same as the road side).", "plot.facing")
+        elif inp.preferences.vastu_enabled:
+            facing = next(d for d in VASTU_ENTRANCE_ORDER if d in road_sides)
+            prov.setdefault("plot.facing", "inferred")
+            assume("facing_from_vastu", f"Corner plot: the main entrance faces the {facing} road, the one Vastu "
+                                        "prefers of your roads.", "plot.facing")
         else:
             ask("plot.facing", "plot.facing",
                 f"The plot has roads on {', '.join(road_sides)}. Which side should the main entrance face?",
@@ -153,21 +201,30 @@ def validate_requirements(inp: RequirementsInput) -> RequirementsValidation:
         facing = None
     if facing is not None:
         road_side = facing
+    # one entrance: a side door on a corner plot's other road only when it is asked for
+    side_doors = [d for d in road_sides if d != facing] if facing and inp.building.side_entrance is True else []
     if len(road_sides) > 1:
-        findings.append(Finding(code="CORNER_PLOT", severity="info", category="site",
-                                message=f"Corner plot: the frontage and entrance are planned on the {facing} side; "
-                                        "other road sides are recorded but not used for access in this version."))
+        others = " and ".join(d for d in road_sides if d != facing)
+        findings.append(Finding(
+            code="CORNER_PLOT", severity="info", category="site",
+            message=(f"Corner plot: the main entrance faces the {facing} road; a side door is planned on the {others} "
+                     "road where a room meets it." if side_doors else
+                     f"Corner plot: the main entrance faces the {facing} road (one entrance; no side door on the "
+                     f"{others} road).")))
 
     # area mismatch
     stated_m2 = None
     if plot.stated_area and plot.width and plot.length and plot.unit:
         stated_m2 = area_to_m2(plot.stated_area, plot.unit)
         computed = plot.width * plot.length
+        if outline_mm is not None:
+            computed = round(m2_to_area(outline_polygon(outline_mm)[0].area / 1e6, plot.unit), 1)  # type: ignore[index]
         if abs(computed - plot.stated_area) / plot.stated_area > 0.02:
             findings.append(Finding(
                 code=ErrorCode.AREA_DIMENSION_MISMATCH.value, severity="fail", category="site",
                 message=(f"Stated plot area {plot.stated_area:g} {plot.unit}² does not match "
-                         f"{plot.width:g} × {plot.length:g} = {computed:g} {plot.unit}²."),
+                         + (f"the outline's {computed:g} {plot.unit}²." if outline_mm is not None else
+                            f"{plot.width:g} × {plot.length:g} = {computed:g} {plot.unit}².")),
                 suggestion="Correct either the dimensions or the stated area."))
             ask("plot.stated_area", "plot.stated_area",
                 "Your stated area does not match the dimensions. Which is correct?",
@@ -189,10 +246,36 @@ def validate_requirements(inp: RequirementsInput) -> RequirementsValidation:
                "No setbacks were provided, so the whole plot is used as a PROVISIONAL building footprint. "
                "Local setback rules must be checked before use.", "plot.setbacks", requires_confirmation=True)
 
+    if outline_mm is not None:
+        fit = fit_plot(outline_mm, setbacks_mm)
+        if fit is None or fit.house is None:
+            findings.append(Finding(code="FOOTPRINT_TOO_SMALL", severity="fail", category="site",
+                                    message="No room for a house is left inside the plot outline after setbacks.",
+                                    suggestion="Check the corner points and setbacks."))
+        else:
+            h = fit.house
+            # the fitted rectangle expressed as offsets from the outline's bounding box, like setbacks
+            setbacks_mm = {"front": h.y, "rear": fit.depth - h.y1, "left": h.x, "right": fit.width - h.x1}
+            assume("irregular_plot",
+                   f"Irregular plot ({m2_to_area(fit.area_m2, unit):.0f} {unit}²): the house uses the largest rectangle "
+                   f"that fits inside the buildable area, {from_mm(h.w, unit):.1f} × {from_mm(h.h, unit):.1f} {unit}; "
+                   "the rest of the plot stays open.", "plot.outline")
+
     if plot.width and plot.length and plot.unit:
         F, D = to_mm(plot.width, plot.unit), to_mm(plot.length, plot.unit)
         sb = setbacks_mm or {"front": 0, "rear": 0, "left": 0, "right": 0}
         fw, fd = F - sb["left"] - sb["right"], D - sb["front"] - sb["rear"]
+        if inp.building.house_type == "twin":
+            if fw / 2 < MIN_TWIN_HOME_WIDTH_MM:
+                findings.append(Finding(
+                    code="FOOTPRINT_TOO_SMALL", severity="fail", category="site",
+                    message=(f"Each twin home would be only {from_mm(fw / 2, unit):.1f} {unit} wide "
+                             f"(at least {from_mm(MIN_TWIN_HOME_WIDTH_MM, unit):.1f} {unit} is needed)."),
+                    suggestion="Choose an independent house, or a wider plot."))
+            else:
+                assume("twin", f"Twin houses: two homes side by side, each about {from_mm(fw / 2, unit):.1f} {unit} wide, "
+                               "sharing one party wall; each has its own entrance from the road. The rooms you listed "
+                               "are for one home.", "building.house_type")
         if fw < MIN_FOOTPRINT_SIDE_MM or fd < MIN_FOOTPRINT_SIDE_MM:
             findings.append(Finding(
                 code="FOOTPRINT_TOO_SMALL", severity="fail", category="site",
@@ -200,9 +283,39 @@ def validate_requirements(inp: RequirementsInput) -> RequirementsValidation:
                          f"(minimum {from_mm(MIN_FOOTPRINT_SIDE_MM, unit):.1f} {unit} per side)."),
                 suggestion="Check plot dimensions and setbacks."))
 
-    # ---------------------------------------------------------------- floors
+    # ---------------------------------------------------------------- house type
     floors = inp.building.floors
-    levels_given = sorted({f.level for f in inp.floors if f.rooms})
+    kind = HOUSE_TYPES[inp.building.house_type]
+    plannable = kind.available  # room questions only make sense for a house type that can be drawn
+    if kind.floors is not None and floors is None:
+        floors = kind.floors
+        prov.setdefault("building.floors", "inferred")
+        assume("floors_from_house_type", f"A {kind.label.lower()} has {kind.floors} floors.", "building.floors")
+    elif kind.floors is not None and floors != kind.floors:
+        findings.append(Finding(code=ErrorCode.INPUT_CONFLICT.value, severity="fail", category="program",
+                                message=f"A {kind.label.lower()} has {kind.floors} floors, but {floors} were entered.",
+                                suggestion=f"Choose {kind.floors} floors, or 'Independent house' for {floors} floors."))
+        ask("building.house_type", "building.floors",
+            f"A {kind.label.lower()} has {kind.floors} floors but you entered {floors}. How many floors should it have?",
+            kind="conflict", options=[str(kind.floors), str(floors)])
+        plannable = False
+    _not_built_yet(inp, findings)
+    apartment = inp.building.house_type == "apartment"
+    stilt = not apartment and (inp.building.house_type == "stilt" or any(f.level == 0 and f.use == "parking"
+                                                                         for f in inp.floors))
+    flats = not apartment and (inp.building.house_type == "flats_per_floor" or any(f.use == "flat" for f in inp.floors))
+    if flats and floors is not None and floors < 2:
+        findings.append(Finding(code=ErrorCode.INPUT_CONFLICT.value, severity="fail", category="program",
+                                message="Separate flats on each floor need at least two floors.",
+                                suggestion="Choose 2 or more floors, or an independent house."))
+    if stilt and floors is not None and floors < 2:
+        findings.append(Finding(code=ErrorCode.INPUT_CONFLICT.value, severity="fail", category="program",
+                                message="A stilt house needs the parking floor plus at least one floor above it.",
+                                suggestion="Choose 2 or more floors."))
+
+    # ---------------------------------------------------------------- floors
+    basement = inp.building.basement or any(f.level < 0 and f.rooms for f in inp.floors)
+    levels_given = sorted({f.level for f in inp.floors if f.rooms and f.level >= 0})
     if floors is None:
         if levels_given:
             floors = max(levels_given) + 1
@@ -211,28 +324,90 @@ def validate_requirements(inp: RequirementsInput) -> RequirementsValidation:
         else:
             ask("building.floors", "building.floors", "How many floors should the house have?",
                 options=["1", "2", "3"])
-    if floors is not None and floors > MAX_FLOORS_SUPPORTED:
+    limit = MAX_APARTMENT_STOREYS if apartment else MAX_FLOORS_SUPPORTED
+    if floors is not None and floors > limit:
+        what = "Apartment buildings" if apartment else "Houses"
         findings.append(Finding(code=ErrorCode.UNSUPPORTED_FEATURE.value, severity="fail", category="program",
-                                message=f"Up to {MAX_FLOORS_SUPPORTED} floors are supported in this version.",
-                                suggestion="Reduce the number of floors."))
+                                message=f"{what} up to {limit} floors (G+{limit - 1}) are "
+                                        f"planned in this version; G+{floors - 1} is not available yet.",
+                                suggestion=f"Reduce the number of floors to {limit} or fewer."))
 
     floor_reqs = {f.level: f for f in inp.floors}
     norm_floors: list[NormalizedFloor] = []
-    if floors is not None and floors <= MAX_FLOORS_SUPPORTED:
+    apt_spec: ApartmentSpec | None = None
+    if apartment and floors is not None and floors <= limit and plannable:
+        fp_dims = None
+        if plot.width and plot.length and plot.unit:
+            sb = setbacks_mm or {"front": 0, "rear": 0, "left": 0, "right": 0}
+            fp_dims = (to_mm(plot.width, plot.unit) - sb["left"] - sb["right"],
+                       to_mm(plot.length, plot.unit) - sb["front"] - sb["rear"])
+        norm_floors, apt_spec = _apartment(inp, floors, unit, fp_dims, findings, assumptions, assume, ask)
+    elif floors is not None and floors <= MAX_FLOORS_SUPPORTED and plannable:
         for lvl in levels_given:
             if lvl >= floors:
                 findings.append(Finding(code=ErrorCode.INPUT_CONFLICT.value, severity="fail", category="program",
                                         message=f"Rooms were listed for {floor_name(lvl)} but the house has {floors} floor(s).",
                                         suggestion="Increase the floor count or move the rooms."))
+        fp_m2 = None
+        if plot.width and plot.length and plot.unit:
+            sb = setbacks_mm or {"front": 0, "rear": 0, "left": 0, "right": 0}
+            fp_m2 = ((to_mm(plot.width, plot.unit) - sb["left"] - sb["right"])
+                     * (to_mm(plot.length, plot.unit) - sb["front"] - sb["rear"]) / 1e6)
         for lvl in range(floors):
             fr = floor_reqs.get(lvl)
-            if fr is None or not fr.rooms:
+            rooms = fr.rooms if fr else []
+            if stilt and lvl == 0:
+                misplaced = [r for r in rooms if r.type not in STILT_ROOMS + ("parking", "staircase")]
+                for r in misplaced:
+                    findings.append(Finding(
+                        code=ErrorCode.INPUT_CONFLICT.value, severity="fail", category="program", level=0,
+                        message=f"A stilt floor is kept for parking; the {CATALOG[r.type].label.lower()} cannot go there.",
+                        suggestion="Move it to an upper floor, or choose an independent house with parking."))
+                rooms = [r for r in rooms if r.type in STILT_ROOMS]
+                norm_floors.append(_expand_floor(0, rooms, unit, floors, inp, findings, assumptions, assume,
+                                                 stilt_fp_m2=fp_m2 or 0.0))
+                assume("stilt", "Ground floor: open stilt parking with an entrance lobby and the staircase; the home "
+                                "starts on the first floor.", "floors.0.rooms")
+                continue
+            if fr is not None and not rooms and fr.same_as is not None and fr.same_as != lvl:
+                src = floor_reqs.get(fr.same_as)
+                rooms = [r for r in src.rooms if r.type != "parking"] if src else []
+                if rooms:
+                    assume(f"same_as_f{lvl}", f"{floor_name(lvl)} has the same rooms as the {floor_name(fr.same_as)}; "
+                                              "its layout is planned on its own in this version.", f"floors.{lvl}.rooms")
+            if not rooms:
                 ask(f"floors.{lvl}.rooms", f"floors.{lvl}.rooms", f"Which rooms do you want on the {floor_name(lvl)}?")
                 continue
-            norm_floors.append(_expand_floor(lvl, fr.rooms, unit, floors, inp, findings, assumptions, assume))
+            norm_floors.append(_expand_floor(lvl, rooms, unit, floors, inp, findings, assumptions, assume))
 
-    # master bedroom designation (building-wide)
-    all_beds = [r for f in norm_floors for r in f.rooms if r.type == "bedroom"]
+    if basement and not apartment and floors is not None and floors <= MAX_FLOORS_SUPPORTED and plannable:
+        below = floor_reqs.get(-1)
+        rooms = below.rooms if below else []
+        if not rooms:
+            ask("floors.-1.rooms", "floors.-1.rooms", "Which rooms do you want in the basement (store, home theatre, ...)?")
+        elif any(r.type == "parking" for r in rooms):
+            findings.append(Finding(code=ErrorCode.UNSUPPORTED_FEATURE.value, severity="fail", category="program", level=-1,
+                                    message="Basement parking needs a ramp, which is not planned.",
+                                    suggestion="Use stilt parking or parking on the ground floor instead."))
+        else:
+            dark = sorted({CATALOG[r.type].label.lower() for r in rooms if r.type in BASEMENT_DAYLIT})
+            if dark:
+                findings.append(Finding(
+                    code="BASEMENT_DAYLIGHT", severity="warning", category="daylight", level=-1,
+                    message=f"Basement {', '.join(dark)}: no windows below ground; a lightwell or mechanical ventilation "
+                            "is needed (not drawn).",
+                    suggestion="Keep bedrooms above ground where you can."))
+            norm_floors.insert(0, _expand_floor(-1, rooms, unit, floors, inp, findings, assumptions, assume))
+            assume("basement", "Basement: retaining walls all round, reached by the same staircase.", "floors.-1.rooms")
+
+    if flats:
+        _make_flats(norm_floors, findings, assume)
+    elif not apartment and stair_core(inp, floors):
+        _make_core(norm_floors, findings, assume, lift=bool(inp.building.lift))
+    _add_voids(norm_floors, findings, assume)
+
+    # master bedroom designation (building-wide; per flat for builder floors)
+    all_beds = [r for f in norm_floors for r in f.rooms if r.type == "bedroom"] if not (flats or apartment) else []
     if all_beds and not any(r.is_master for r in all_beds):
         master = next((r for r in all_beds if any(x.attached_to == r.id for f in norm_floors for x in f.rooms)), all_beds[0])
         master.is_master = True
@@ -248,8 +423,19 @@ def validate_requirements(inp: RequirementsInput) -> RequirementsValidation:
         assume("master_designated", f"'{master.name}' on {floor_name(master.level)} is treated as the master bedroom "
                                     "(used for naming and Vastu placement).")
 
+    # lift (an apartment building's lifts follow its height)
+    if apartment:
+        pass
+    elif inp.building.lift and floors == 1:
+        findings.append(Finding(code="LIFT_SINGLE_FLOOR", severity="warning", category="program",
+                                message="A lift needs at least two floors, so none is planned."))
+    elif inp.building.lift is None and floors and floors >= LIFT_SUGGESTED_FROM:
+        findings.append(Finding(code="LIFT_SUGGESTED", severity="info", category="program",
+                                message=f"A {floors}-floor house usually has a lift.",
+                                suggestion="Turn on 'Lift' to place one beside the staircase on every floor."))
+
     # parking
-    if inp.building.parking is None and floors:
+    if inp.building.parking is None and floors and not apartment:
         findings.append(Finding(code="PARKING_UNSPECIFIED", severity="info", category="program",
                                 message="Parking was not specified; no parking is planned."))
 
@@ -280,27 +466,260 @@ def validate_requirements(inp: RequirementsInput) -> RequirementsValidation:
     normalized = None
     if status == "ok":
         assert plot.width and plot.length and plot.unit and road_side and facing and floors
+        noun = "house" if inp.building.house_type == "independent" else kind.label.lower()
         normalized = NormalizedRequirements(
-            project_name=inp.project_name or f"{plot.width:g}×{plot.length:g} {plot.unit} {facing}-facing house",
+            project_name=inp.project_name or f"{plot.width:g}×{plot.length:g} {plot.unit} {facing}-facing {noun}",
+            house_type=inp.building.house_type,
             unit=plot.unit,
             frontage_mm=to_mm(plot.width, plot.unit),
             depth_mm=to_mm(plot.length, plot.unit),
             road_side=road_side,
             facing=facing,
             road_sides=road_sides,
+            side_entrances=side_doors,
             setbacks_mm=setbacks_mm,
             footprint_provisional=provisional,
+            plot_outline_mm=outline_mm,
             floors=norm_floors,
             preferences=inp.preferences,
             provenance=prov,
             assumptions=assumptions,
             stated_area_m2=stated_m2,
+            apartment=apt_spec,
         )
     return RequirementsValidation(status=status, normalized=normalized, findings=findings, questions=questions,
                                   assumptions=assumptions)
 
 
-def _expand_floor(level, rooms, unit, floors, inp, findings, assumptions, assume) -> NormalizedFloor:
+def _add_voids(norm_floors: list[NormalizedFloor], findings: list[Finding], assume) -> None:
+    """A double-height hall opens to the floor above: that floor gets a void over it (same outline)."""
+    by_level = {f.level: f for f in norm_floors}
+    for f in norm_floors:
+        for r in [r for r in f.rooms if r.double_height]:
+            upper = by_level.get(f.level + 1)
+            why = ("there is no floor above it." if upper is None
+                   else "only a living room, lounge or dining can open to the floor above." if r.type not in DOUBLE_HEIGHT_TYPES
+                   else "the floor above is a different flat." if f.use == "flat" else None)
+            if why:
+                r.double_height = False
+                findings.append(Finding(
+                    code="DOUBLE_HEIGHT_NOT_POSSIBLE", severity="warning", category="program", level=f.level,
+                    message=f"{r.name} cannot be double height: {why}", suggestion="It is planned at normal height."))
+                continue
+            upper.rooms.append(RoomInstance(
+                id=f"f{upper.level}_void_{r.id}", type="void", name=f"Void over {r.name}", level=upper.level,
+                provenance="inferred", unit=r.unit, above=r.id,
+                spec=_spec_for(None, "void", "m", findings, upper.level).model_copy(update={
+                    "target_area_m2": r.spec.target_area_m2, "min_area_m2": r.spec.min_area_m2,
+                    "min_short_mm": r.spec.min_short_mm, "min_long_mm": r.spec.min_long_mm})))
+            assume(f"void_{r.id}", f"{r.name} is double height: it is open to the {floor_name(upper.level).lower()}, where "
+                                   "the space over it is shown as a void.", f"floors.{f.level}.rooms")
+
+
+def _make_flats(norm_floors: list[NormalizedFloor], findings: list[Finding], assume) -> None:
+    """Builder floors: every floor is its own flat; the staircase (and lift, parking) are common, and each
+    floor gets a common lobby beside the stairs, off which the flat's front door opens."""
+    for f in norm_floors:
+        if f.level < 0:  # a basement is shared by all the flats
+            for r in f.rooms:
+                r.unit = COMMON
+            assume("flats_basement", "The basement is shared by all the flats (common stores, reached by the common "
+                                     "staircase).", "building.basement")
+            continue
+        flat = f"{floor_name(f.level)} flat"
+        for r in f.rooms:
+            r.unit = COMMON if r.type in ("staircase", "lift", "parking") else flat
+        f.rooms.append(RoomInstance(id=f"f{f.level}_clobby", type="lobby", level=f.level, provenance="inferred",
+                                    name="Common Lobby" if f.level else "Entrance Lobby (common)", unit=COMMON,
+                                    spec=_core_lobby_spec(findings, f.level)))
+        f.use = "flat"
+        if not any(r.type == "kitchen" for r in f.rooms):
+            findings.append(Finding(code="FLAT_NO_KITCHEN", severity="warning", category="program", level=f.level,
+                                    message=f"The {flat.lower()} has no kitchen.",
+                                    suggestion="Add a kitchen so the flat can be lived in on its own."))
+        beds = [r for r in f.rooms if r.type == "bedroom"]
+        if beds and not any(b.is_master for b in beds):
+            master = next((b for b in beds if any(x.attached_to == b.id for x in f.rooms)), beds[0])
+            master.is_master, master.name = True, "Master Bedroom"
+    assume("flats", "Separate flats: each floor is its own flat with its own front door, off a common lobby beside "
+                    "the staircase; the building entrance opens into the ground-floor lobby.", "building.house_type")
+
+
+def stair_core(inp, floors: int | None) -> bool:
+    """Whether the staircase stands in an entrance lobby of its own (the one main door opens into it, and each floor's
+    home is entered from its landing): an independent or stilt house of several floors. Not when a room is double
+    height: its void joins the ground floor to the one above, so they are one home, planned as a duplex with its
+    staircase inside."""
+    one_home = any(r.double_height for f in inp.floors for r in f.rooms)
+    return separate_entry(inp.building.house_type, floors) and not one_home
+
+
+def _core_lobby_spec(findings: list[Finding], level: int) -> RoomSpecSnapshot:
+    """The lobby of a stair core: room to open its doors and to wait in front of the lift."""
+    return _spec_for(None, "lobby", "m", findings, level).model_copy(update={
+        "min_short_mm": CORE_LOBBY_MIN_MM, "min_area_m2": CORE_LOBBY_MIN_M2,
+        "target_area_m2": max(CORE_LOBBY_MIN_M2 + 1.0, CATALOG["lobby"].target_area_m2)})
+
+
+def _make_core(norm_floors: list[NormalizedFloor], findings: list[Finding], assume, lift: bool) -> None:
+    """An independent or stilt house of several floors: the staircase (and lift) stand outside every floor's home,
+    in a common core with a lobby on each floor. The building entrance opens into the ground-floor lobby, and
+    each floor's home is entered through its own door off its lobby, so no one climbs through another floor's
+    home. (A duplex or triplex is one home over several floors and keeps its staircase inside.)"""
+    for f in norm_floors:
+        shared = f.level < 0 or f.use == "parking"
+        # a basement, and a stilt floor (parking, its entrance lobby and the core), are common to every floor
+        for r in f.rooms:
+            if shared or r.type in ("staircase", "lift", "parking"):
+                r.unit = COMMON
+        if not any(r.type == "staircase" for r in f.rooms):
+            continue
+        # every floor's core has the same lobby in front of the staircase, so the core is the same shape, and
+        # stands in the same place, on every floor
+        spec = _core_lobby_spec(findings, f.level)
+        name = "Entrance Lobby" if f.use == "parking" else "Stair Lobby"
+        own = next((r for r in f.rooms if r.type == "lobby" and r.provenance == "inferred" and f.use == "parking"), None)
+        if own is not None:  # the stilt floor's entrance lobby becomes the core's lobby
+            own.id, own.name, own.unit, own.spec = f"f{f.level}_clobby", name, COMMON, spec
+            continue
+        f.rooms.append(RoomInstance(id=f"f{f.level}_clobby", type="lobby", level=f.level, provenance="inferred",
+                                    name=name, unit=COMMON, spec=spec))
+    assume("separate_entry",
+           f"One main entrance: the front door opens into an entrance lobby with the staircase"
+           f"{' and the lift' if lift else ''}, and each floor's home (the ground floor's too) is entered through its "
+           "own door off its lobby, so nobody goes through a home to reach the stairs. For one home over several "
+           "floors with an inside staircase, choose a duplex or triplex.", "building.house_type")
+
+
+def _apartment(inp: RequirementsInput, floors: int, unit: str, fp_dims: tuple[float, float] | None,
+               findings: list[Finding], assumptions, assume, ask) -> tuple[list[NormalizedFloor], ApartmentSpec | None]:
+    """An apartment building: the stilt floor, and the rooms of one flat (every flat on every floor is planned from
+    them). The core (stairs, lifts) follows the building's height; the flats per floor must fit the footprint."""
+    b = inp.building
+    n = b.units_per_floor
+
+    def fail(code: str, message: str, suggestion: str, category: str = "program") -> None:
+        findings.append(Finding(code=code, severity="fail", category=category, message=message, suggestion=suggestion))
+
+    if floors < 2:
+        fail(ErrorCode.INPUT_CONFLICT.value, "An apartment building needs the stilt parking floor and at least one "
+                                             "floor of flats.", "Choose G + 1 or more.")
+        return [], None
+    if n is None:
+        ask("building.units_per_floor", "building.units_per_floor", "How many flats should each floor have?",
+            options=["2", "4", "6", "8"])
+        return [], None
+    if n < 2:
+        fail(ErrorCode.INPUT_CONFLICT.value, "An apartment building has at least 2 flats on each floor.",
+             "For one flat on each floor, choose 'Separate flat on each floor'.")
+        return [], None
+    if n > MAX_FLATS_PER_FLOOR:
+        fail(ErrorCode.UNSUPPORTED_FEATURE.value, f"Up to {MAX_FLATS_PER_FLOOR} flats on each floor are planned in "
+                                                  f"this version; {n} is not available yet.",
+             f"Choose {MAX_FLATS_PER_FLOOR} or fewer flats per floor.")
+        return [], None
+    if b.basement or any(f.level < 0 and f.rooms for f in inp.floors):
+        fail(ErrorCode.UNSUPPORTED_FEATURE.value, "A basement (or podium parking) for an apartment building is not "
+                                                  "planned in this concept.",
+             "Turn off the basement: the cars park on the stilt floor.")
+    given = {f.level: f for f in inp.floors if f.rooms and f.level >= 0}
+    src = given.get(1) or given.get(0) or next((given[lvl] for lvl in sorted(given)), None)
+    rooms = [r for r in (src.rooms if src else []) if r.type not in ("staircase", "lift", "parking")]
+    if not rooms:
+        ask("floors.1.rooms", "floors.1.rooms", "Which rooms should each flat have (for example 2BHK)?")
+        return [], None
+    one = inp.model_copy(update={"building": b.model_copy(update={"lift": None, "basement": False, "parking": False}),
+                                 "floors": [f for f in inp.floors if f.level >= 0]})
+    flat = _expand_floor(1, rooms, unit, 1, one, findings, assumptions, assume)
+    flat.use = "flat"
+    halls = [r for r in flat.rooms if r.type in ("living", "dining")]
+    if [r.type for r in halls] == ["living", "dining"] or [r.type for r in halls] == ["dining", "living"]:
+        # one living-and-dining hall, as in most flats: a flat has fewer outside walls than a house to give rooms
+        living, dining = sorted(halls, key=lambda r: r.type != "living")
+        living.name = "Living & Dining"
+        living.spec = living.spec.model_copy(update={
+            "target_area_m2": round(living.spec.target_area_m2 + dining.spec.target_area_m2 * 0.7, 1),
+            "min_area_m2": round(living.spec.min_area_m2 + dining.spec.min_area_m2 * 0.6, 1),
+            "max_aspect": max(living.spec.max_aspect, 2.4)})
+        flat.rooms = [r for r in flat.rooms if r is not dining]
+        assume("apartment_hall", "Each flat has one Living & Dining hall (the living room and dining together), as in "
+                                 "most flats.", "floors.1.rooms")
+    if not any(r.type == "kitchen" for r in flat.rooms):
+        findings.append(Finding(code="FLAT_NO_KITCHEN", severity="warning", category="program", level=1,
+                                message="The flats have no kitchen.",
+                                suggestion="Add a kitchen so each flat can be lived in on its own."))
+    beds = [r for r in flat.rooms if r.type == "bedroom"]
+    if beds and not any(r.is_master for r in beds):
+        master = next((r for r in beds if any(x.attached_to == r.id for x in flat.rooms)), beds[0])
+        master.is_master, master.name = True, "Master Bedroom"
+        master.spec = master.spec.model_copy(update={
+            "target_area_m2": max(master.spec.target_area_m2, MASTER_TARGET_M2),
+            "min_area_m2": max(master.spec.min_area_m2, MASTER_MIN_M2),
+            "min_long_mm": max(master.spec.min_long_mm, CATALOG["bedroom"].min_long_mm)})
+    lifts, stairs, notes = apartment_core(floors, n, b.lift)
+    for i, note in enumerate(notes):
+        assume(f"apartment_core_{i}", note, "building.lift")
+    assume("apartment", f"Apartment building: {n} flats on each of the {floors - 1} floor(s) above the stilt parking, "
+                        "all planned from the rooms you chose for one flat. The flats open off a common corridor with "
+                        f"the staircase{'s' if stairs > 1 else ''}{' and lifts' if lifts > 1 else ' and lift' if lifts else ''}; "
+                        "one typical floor plan stands for every floor.", "building.house_type")
+    assume("apartment_concept", "Concept only: the structural grid, fire approval, FAR / height rules and the number "
+                                "of parking spaces are not checked.", "building.house_type")
+    if fp_dims is not None:
+        from app.planning.apartment import plate  # the same floor layout the planner uses, on a 10 mm grid
+
+        pl = plate(round(fp_dims[0] / 10), round(fp_dims[1] / 10), 10.0, n, lifts, stairs)
+        if isinstance(pl, str):
+            fail("FOOTPRINT_TOO_SMALL", f"{n} flats on each floor do not fit: {pl}.",
+                 "Choose fewer flats per floor, or reduce the setbacks if local rules allow.", "site")
+        else:
+            sizes = [s.cell[2] * s.cell[3] * 100 / 1e6 for s in pl.slots]
+            need = sum(r.spec.min_area_m2 for r in flat.rooms) / 0.86
+            wanted = sum(r.spec.target_area_m2 for r in flat.rooms) / 0.86
+            if need > min(sizes):
+                findings.append(Finding(
+                    code="PROGRAM_EXCEEDS_FOOTPRINT", severity="warning", category="program", level=1,
+                    message=(f"The smallest flat gets about {min(sizes):.0f} m²; its rooms need about {need:.0f} m² "
+                             "including walls, so some flats may not fit."),
+                    suggestion="Choose fewer flats per floor, or a smaller flat (for example 2BHK)."))
+            elif min(sizes) > 1.6 * wanted:
+                findings.append(Finding(
+                    code="FLATS_LARGER_THAN_ROOMS", severity="info", category="program", level=1,
+                    message=(f"Each flat gets about {min(sizes):.0f}–{max(sizes):.0f} m², much more than these rooms "
+                             f"need (about {wanted:.0f} m²), so the rooms come out large."),
+                    suggestion="Choose more flats per floor, or a bigger flat (for example 3BHK)."))
+    return [NormalizedFloor(level=0, rooms=[], use="parking"), flat], ApartmentSpec(
+        storeys=floors, flats_per_floor=n, lifts=lifts, stairs=stairs)
+
+
+def _not_built_yet(inp: RequirementsInput, findings: list[Finding]) -> None:
+    """Describable but not drawn yet: say so plainly, with what to do today. Never plan something else silently."""
+    b, plot = inp.building, inp.plot
+
+    def coming(message: str, instead: str) -> None:
+        findings.append(Finding(code=ErrorCode.UNSUPPORTED_FEATURE.value, severity="fail", category="program",
+                                message=message, suggestion=instead))
+
+    kind = HOUSE_TYPES[b.house_type]
+    if not kind.available:
+        coming(f"{kind.label} is not available yet. This version plans independent houses, duplexes and triplexes.",
+               kind.instead)
+    else:
+        if b.units_per_floor and b.units_per_floor > 1 and b.house_type != "apartment":
+            findings.append(Finding(code=ErrorCode.INPUT_CONFLICT.value, severity="fail", category="program",
+                                    message=f"{b.units_per_floor} flats on each floor make an apartment building.",
+                                    suggestion="Choose 'Apartment building' as the type, or one flat on each floor."))
+        uses = {f.use for f in inp.floors}
+        if any(f.use == "parking" and f.level != 0 for f in inp.floors):
+            coming("Only the ground floor can be a stilt parking floor.", "Use the ground floor for parking.")
+        del uses
+    if b.stair_type == "external":
+        coming("An outside staircase is not available yet.", FEATURES_COMING["external_stair"][1])
+
+
+def _expand_floor(level, rooms, unit, floors, inp, findings, assumptions, assume,
+                  stilt_fp_m2: float | None = None) -> NormalizedFloor:
+    """``stilt_fp_m2``: this is a stilt floor of that footprint area (parking fills what the core leaves)."""
     out: list[RoomInstance] = []
     counters: Counter[str] = Counter()
 
@@ -343,7 +762,8 @@ def _expand_floor(level, rooms, unit, floors, inp, findings, assumptions, assume
                 if req.count > 1:
                     label = f"{label} {i + 1}"
                 out.append(RoomInstance(id=rid, type=req.type, name=label, level=level,
-                                        spec=_spec_for(req, req.type, unit, findings, level)))
+                                        spec=_spec_for(req, req.type, unit, findings, level),
+                                        double_height=req.double_height))
 
     # common bathrooms; infer an attached bath for the master when 2+ baths and none attached
     n_common = sum(r.count for r in common_bath_reqs)
@@ -378,18 +798,38 @@ def _expand_floor(level, rooms, unit, floors, inp, findings, assumptions, assume
                                 suggestion="Add a common or attached bathroom."))
 
     # parking (ground only)
-    if level == 0 and (inp.building.parking or types_present.get("parking")):
+    if level == 0 and stilt_fp_m2 is not None:
+        spec = _spec_for(None, "parking", unit, findings, level).model_copy(update={
+            "required": True, "priority": "high", "max_aspect": 6.0,
+            "target_area_m2": max(CATALOG["parking"].target_area_m2, round(stilt_fp_m2 * STILT_PARKING_SHARE, 1))})
+        out.insert(0, RoomInstance(id="f0_park1", type="parking", name="Stilt Parking", level=0, spec=spec))
+        # the open floor continues behind the entrance core (the two open areas are drawn as one parking floor)
+        rear = spec.model_copy(update={"min_short_mm": 1200.0, "min_long_mm": 1200.0, "min_area_m2": 1.5,
+                                       "max_aspect": 20.0, "target_area_m2": round(max(3.0, stilt_fp_m2 * 0.25), 1)})
+        out.insert(1, RoomInstance(id="f0_park2", type="parking", name="Parking (behind core)", level=0, spec=rear))
+    elif level == 0 and (inp.building.parking or types_present.get("parking")):
         req = next((r for r in rooms if r.type == "parking"), None)
         required = inp.building.parking_required if inp.building.parking else (req.required if req else True)
         spec = _spec_for(req, "parking", unit, findings, level).model_copy(update={"required": required, "priority": "low" if not required else "medium"})
         out.insert(0, RoomInstance(id="f0_park1", type="parking", name="Car Parking", level=0, spec=spec))
 
-    # staircase on every floor of a multi-storey house
-    if floors > 1 and not any(r.type == "staircase" for r in out):
+    # staircase on every floor of a multi-storey house (a basement counts as a floor)
+    basement = inp.building.basement or any(f.level < 0 and f.rooms for f in inp.floors)
+    if level < 0:  # no windows below ground: rooms there are not asked to have them
+        out = [r.model_copy(update={"spec": r.spec.model_copy(update={"exterior": "none"})}) for r in out]
+    if (floors > 1 or basement) and not any(r.type == "staircase" for r in out):
         out.append(RoomInstance(id=new_id("staircase"), type="staircase", name="Staircase", level=level,
                                 provenance="inferred", spec=_spec_for(None, "staircase", unit, findings, level)))
-        assume(f"stair_f{level}", f"{floor_name(level)}: an internal dog-leg staircase is added "
+        where = ("in the entrance lobby, outside the home" if stair_core(inp, floors)
+                 else "inside the home")
+        assume(f"stair_f{level}", f"{floor_name(level)}: a dog-leg staircase is added {where} "
                                   "(same position on every floor).", f"floors.{level}.rooms")
+    if (floors > 1 or basement) and inp.building.lift:
+        out.append(RoomInstance(id=new_id("lift"), type="lift", name="Lift", level=level, provenance="inferred",
+                                spec=_spec_for(None, "lift", unit, findings, level)))
+        if level == 0:
+            assume("lift", "A lift (about 1.5 × 1.5 m inside) is placed beside the staircase on every floor.",
+                   "building.lift")
     stairs = [r for r in out if r.type == "staircase"]
     for extra in stairs[1:]:
         out.remove(extra)
@@ -403,11 +843,13 @@ def _expand_floor(level, rooms, unit, floors, inp, findings, assumptions, assume
         out.append(RoomInstance(id=new_id(hub_type), type=hub_type,
                                 name="Entrance Lobby" if level == 0 else "Lobby", level=level, provenance="inferred",
                                 spec=_spec_for(None, hub_type, unit, findings, level)))
-        assume(f"lobby_f{level}", f"{floor_name(level)}: a lobby is added so every room can be reached.",
-               f"floors.{level}.rooms")
+        if stilt_fp_m2 is None:
+            assume(f"lobby_f{level}", f"{floor_name(level)}: a lobby is added so every room can be reached.",
+                   f"floors.{level}.rooms")
 
     if len(out) > MAX_ROOMS_PER_FLOOR:
         findings.append(Finding(code=ErrorCode.UNSUPPORTED_FEATURE.value, severity="fail", category="program", level=level,
                                 message=f"{floor_name(level)} has {len(out)} rooms; at most {MAX_ROOMS_PER_FLOOR} are supported.",
                                 suggestion="Reduce the room count or add a floor."))
-    return NormalizedFloor(level=level, rooms=out)
+    use = "parking" if stilt_fp_m2 is not None else "basement" if level < 0 else "home"
+    return NormalizedFloor(level=level, rooms=out, use=use)

@@ -15,8 +15,9 @@ from itertools import combinations
 from shapely.ops import unary_union
 
 from app.core.errors import ErrorCode
-from app.domain.catalog import CATALOG
+from app.domain.catalog import CATALOG, HUB_TYPES, PASSAGE_MAX_WIDTH_MM, lobby_cap_m2
 from app.domain.findings import Finding, ValidationReport
+from app.domain.footprint import COMMON, may_enter, unit_of
 from app.domain.plan import BuildingPlan, FloorPlan, Opening, WallSegment
 from app.domain.units import TOL_MM, format_area, format_length_with_unit
 
@@ -28,6 +29,12 @@ MAX_RISER_MM = 190.0
 GLAZING_RATIO = 0.10
 WINDOW_HEIGHT_MM = 1200.0
 
+
+
+LIFT_HALLS = ("lobby", "passage", "living", "dining", "family_lounge")
+DOOR_FOLD_TOL_MM = 260.0  # a hinge this close to a corner: the open leaf rests against the wall (openings.py: 250)
+DOOR_WAY_CLEAR_MM = 750.0
+DOOR_PASSAGE_CLEAR_MM = 900.0  # a passage a door opens into (openings.py PASSAGE_CLEAR)
 
 def _usable(w: WallSegment, floor: FloorPlan) -> tuple[float, float]:
     lo, hi = w.start, w.end
@@ -96,6 +103,11 @@ def validate_plan(plan: BuildingPlan, required_rooms: dict[int, list[str]] | Non
                 f.append(Finding(code="STAIR_ALIGNED", severity="pass", category="multi_floor",
                                  message="Staircase occupies the same position on every floor."))
         for lower, upper in zip(floors, floors[1:]):
+            for v in [r for r in upper.rooms if r.type == "void"]:
+                below = lower.room(v.above) if v.above else None
+                if below is None or below.rect != v.rect:
+                    f.append(Finding(code="VOID_MISALIGNED", severity="fail", category="multi_floor", level=upper.level,
+                                     object_ids=[v.id], message=f"{v.name} is not exactly over the room it opens onto."))
             ratio = wall_alignment_ratio(lower, upper)
             f.append(Finding(code="WALL_ALIGNMENT", severity="info", category="multi_floor", level=upper.level,
                              message=(f"{ratio * 100:.0f}% of {upper.name} interior wall length sits on walls below. "
@@ -168,6 +180,8 @@ def _validate_floor(plan: BuildingPlan, floor: FloorPlan, n_floors: int,
 
     # dimensions
     dim_fail = 0
+    lobby_cap = lobby_cap_m2(fp.area / 1e6)
+    shared = plan.house_type == "apartment"  # an apartment's corridor and lobbies serve the whole floor
     for r in rooms:
         s = r.spec
         c = r.clear
@@ -189,6 +203,18 @@ def _validate_floor(plan: BuildingPlan, floor: FloorPlan, n_floors: int,
         if c.short_side > 0 and c.long_side / c.short_side > s.max_aspect * 1.02:
             f.append(Finding(code="ASPECT_RATIO", severity="warning", category="dimensions", level=lvl, object_ids=[r.id],
                              message=f"{label} is elongated (ratio {c.long_side / c.short_side:.1f}:1)."))
+        if r.type == "lobby" and r.clear_area_m2 > lobby_cap * 1.05 and not shared:
+            f.append(Finding(code="CIRCULATION_OVERSIZED", severity="warning", category="dimensions", level=lvl,
+                             object_ids=[r.id],
+                             message=(f"{floor.name}: the {label.lower()} is larger than needed "
+                                      f"({format_area(r.clear_area_m2, unit)}; about {format_area(lobby_cap, unit)} is enough) "
+                                      "— this arrangement could not use the space better."),
+                             suggestion="Add a room or an open terrace on this floor, or choose another option."))
+        if r.type == "passage" and c.short_side > PASSAGE_MAX_WIDTH_MM * 1.02:
+            f.append(Finding(code="CIRCULATION_OVERSIZED", severity="warning", category="dimensions", level=lvl,
+                             object_ids=[r.id],
+                             message=(f"{floor.name}: the {label.lower()} is {format_length_with_unit(c.short_side, unit)} "
+                                      "wide — wider than a corridor needs to be.")))
         if cat and cat.category not in ("open", "circulation") and r.clear_area_m2 > s.target_area_m2 * 1.35:
             f.append(Finding(code="ROOM_OVERSIZED", severity="info", category="dimensions", level=lvl, object_ids=[r.id],
                              message=(f"{label} is {r.clear_area_m2 / s.target_area_m2 * 100 - 100:.0f}% larger than "
@@ -213,10 +239,16 @@ def _validate_floor(plan: BuildingPlan, floor: FloorPlan, n_floors: int,
             op_fail += 1
             f.append(Finding(code=ErrorCode.OPENING_INVALID.value, severity="fail", category="openings", level=lvl,
                              object_ids=[o.id, *o.rooms], message=f"{o.kind.replace('_', ' ').title()} {o.id} does not fit its wall."))
-        if o.kind in ("window", "ventilator", "main_door"):
+        if o.kind in ("door", "opening") and w.kind == "party":
+            op_fail += 1
+            f.append(Finding(code="DOOR_THROUGH_PARTY_WALL", severity="fail", category="openings", level=lvl,
+                             object_ids=[o.id, *o.rooms],
+                             message=f"{o.kind.title()} {o.id} goes through a wall shared with another home."))
+        if o.kind in ("window", "ventilator", "main_door", "side_door"):
             others = [x for x in w.rooms]
             on_open = len(others) == 2 and any((floor.room(x).type == "terrace") for x in others)  # type: ignore[union-attr]
-            if w.kind != "exterior" or (len(w.rooms) != 1 and not on_open):
+            outer = ("exterior", "corridor") if o.kind in ("main_door", "side_door") else ("exterior",)
+            if w.kind not in outer or (len(w.rooms) != 1 and not on_open):
                 op_fail += 1
                 f.append(Finding(code=ErrorCode.OPENING_INVALID.value, severity="fail", category="openings", level=lvl,
                                  object_ids=[o.id], message=f"{o.kind} {o.id} is not on an exterior wall."))
@@ -239,16 +271,36 @@ def _validate_floor(plan: BuildingPlan, floor: FloorPlan, n_floors: int,
 
     # entrance
     if lvl == 0:
-        mains = [o for o in floor.openings if o.kind == "main_door"]
         road = plan.plot.road_side
-        good = [o for o in mains if walls.get(o.wall_id) and walls[o.wall_id].exterior_direction == road]
-        if not good:
-            f.append(Finding(code="NO_MAIN_ENTRANCE", severity="fail", category="circulation", level=lvl,
-                             message=f"No main entrance on the road ({road}) side.",
-                             suggestion="Place the living room or lobby on the road side."))
-        else:
-            f.append(Finding(code="MAIN_ENTRANCE_OK", severity="pass", category="circulation", level=lvl,
-                             message=f"Main entrance opens from the {road} road side."))
+        for e in plan.plot.footprint_spec().entrances:
+            kind = "main_door" if e.role == "main" else "side_door"
+            # a staircase's own entrance (an independent house whose stairs stand outside the home) may open
+            # from any side its lobby meets
+            any_side = e.role == "secondary" and e.unit == COMMON
+            good = [o for o in floor.openings if o.kind == kind and walls.get(o.wall_id)
+                    and (any_side or walls[o.wall_id].exterior_direction == e.direction)
+                    and unit_of(getattr(floor.room(o.rooms[0]), "unit", None)) == e.unit]
+            if any_side:
+                if good:
+                    side = walls[good[0].wall_id].exterior_direction
+                    f.append(Finding(code="STAIR_ENTRANCE_OK", severity="pass", category="circulation", level=lvl,
+                                     message=f"The staircase has its own entrance from the {side} side, outside the home."))
+                else:
+                    f.append(Finding(code="NO_STAIR_ENTRANCE", severity="fail", category="circulation", level=lvl,
+                                     message="The staircase lobby has no entrance from outside.",
+                                     suggestion="Place the staircase against an outside wall."))
+                continue
+            where = f"road ({road})" if e.direction == road else e.direction
+            if e.role == "main" and not good:
+                f.append(Finding(code="NO_MAIN_ENTRANCE", severity="fail", category="circulation", level=lvl,
+                                 message=f"No main entrance on the {where} side.",
+                                 suggestion="Place the living room or lobby on the road side."))
+            elif e.role == "main":
+                f.append(Finding(code="MAIN_ENTRANCE_OK", severity="pass", category="circulation", level=lvl,
+                                 message=f"Main entrance opens from the {where} side."))
+            elif not good:
+                f.append(Finding(code="NO_SECONDARY_ENTRANCE", severity="warning", category="circulation", level=lvl,
+                                 message=f"No second entrance could be placed on the {e.direction} side."))
 
     # connectivity
     op_ids = {o.id: o for o in floor.openings}
@@ -259,27 +311,49 @@ def _validate_floor(plan: BuildingPlan, floor: FloorPlan, n_floors: int,
             f.append(Finding(code=ErrorCode.OPENING_INVALID.value, severity="fail", category="circulation", level=lvl,
                              message=f"Access link {e.a}–{e.b} has no matching opening."))
             continue
+        ua, ub = unit_of(getattr(floor.room(e.a), "unit", None)), unit_of(getattr(floor.room(e.b), "unit", None))
+        ra, rb = floor.room(e.a), floor.room(e.b)
+        if ua != ub and COMMON in (ua, ub) and ra is not None and rb is not None and not (
+                may_enter(ra.unit, ra.type, rb.unit, rb.type, HUB_TYPES) or may_enter(rb.unit, rb.type, ra.unit, ra.type, HUB_TYPES)):
+            f.append(Finding(code="FLAT_ENTRY_INVALID", severity="fail", category="circulation", level=lvl,
+                             object_ids=[e.a, e.b],
+                             message="A home must be entered through its front door from the common lobby."))
+        if ua != ub and COMMON not in (ua, ub):
+            f.append(Finding(code="HOMES_CONNECTED", severity="fail", category="circulation", level=lvl,
+                             object_ids=[e.a, e.b], message="Two separate homes are connected by a door."))
         graph.setdefault(e.a, set()).add(e.b)
         graph.setdefault(e.b, set()).add(e.a)
     if lvl == 0:
         start = floor.entrance_room_id
     else:
         start = next((r.id for r in rooms if r.type == "staircase"), None)
+    starts = {start} if start else set()
+    if lvl != 0:  # upstairs every home is reached from its own staircase
+        starts |= {r.id for r in rooms if r.type == "staircase"}
+    if lvl == 0:  # every home on the floor is entered through its own door
+        starts |= {o.rooms[0] for o in floor.openings if o.kind in ("main_door", "side_door")}
     reach: set[str] = set()
-    if start:
-        dq = deque([start])
-        reach.add(start)
+    if starts:
+        dq = deque(sorted(starts))
+        reach |= starts
         while dq:
             cur = dq.popleft()
             for nb in graph.get(cur, ()):
                 if nb not in reach:
                     reach.add(nb)
                     dq.append(nb)
-    unreachable = [r for r in rooms if r.id not in reach and r.type != "parking"]
+    unreachable = [r for r in rooms if r.id not in reach and r.type not in ("parking", "void", "shaft")]
     for r in unreachable:
         f.append(Finding(code="ROOM_UNREACHABLE", severity="fail", category="circulation", level=lvl, object_ids=[r.id],
                          message=f"{r.name} cannot be reached from the {'entrance' if lvl == 0 else 'staircase'}.",
                          suggestion="Rearrange rooms so it shares a wall with a hall, dining or passage."))
+    for r in rooms:
+        # a lift's doors open onto a hall where people wait for it, never only into the staircase
+        halls = [n for n in graph.get(r.id, ()) if getattr(floor.room(n), "type", None) in LIFT_HALLS]
+        if r.type == "lift" and not halls:
+            f.append(Finding(code="LIFT_NO_HALL", severity="fail", category="circulation", level=lvl, object_ids=[r.id],
+                             message=f"{floor.name}: the lift does not open onto a lobby or hall.",
+                             suggestion="Place the lift beside the stair lobby so its doors open onto it."))
     if not unreachable and start:
         f.append(Finding(code="CONNECTIVITY_OK", severity="pass", category="circulation", level=lvl,
                          message=f"{floor.name}: every room is reachable through doors or openings."))
@@ -289,6 +363,27 @@ def _validate_floor(plan: BuildingPlan, floor: FloorPlan, n_floors: int,
             if nbs and nbs != {r.attached_to}:
                 f.append(Finding(code="ATTACHED_BATH_ACCESS", severity="warning", category="circulation", level=lvl,
                                  object_ids=[r.id], message=f"{r.name} is not entered only from its bedroom."))
+
+    # a door must not stand open across a hall: hinged at a corner its leaf folds against the wall, or the hall
+    # leaves room to walk past the open leaf
+    for o in floor.openings:
+        into = floor.room(o.swing_room) if o.swing_room else None
+        if o.kind not in ("door", "main_door", "side_door") or into is None or into.type not in HUB_TYPES:
+            continue
+        c = into.clear
+        lo, hi, depth = (c.x, c.x + c.w, c.h) if o.orientation == "h" else (c.y, c.y + c.h, c.w)
+        a = _along(o)
+        hinge_at = a - o.width / 2 if o.hinge != "end" else a + o.width / 2
+        rests = min(abs(hinge_at - lo), abs(hi - hinge_at)) <= DOOR_FOLD_TOL_MM
+        # a passage must leave the way past the open door wherever it is hung; another hall unless the leaf
+        # rests against a wall there
+        need = DOOR_PASSAGE_CLEAR_MM if into.type == "passage" else DOOR_WAY_CLEAR_MM
+        if (into.type == "passage" or not rests) and depth - o.width < need:
+            f.append(Finding(code="DOOR_BLOCKS_WAY", severity="warning", category="circulation", level=lvl,
+                             object_ids=[o.id, into.id],
+                             message=f"The door into the {into.name.lower()} stands open across it, leaving under "
+                                     f"{need / 10:.0f} cm to walk past.",
+                             suggestion="Widen the passage, or open the door into the room."))
 
     # daylight / ventilation (heuristics)
     windows: dict[str, float] = {}
@@ -314,9 +409,8 @@ def _validate_floor(plan: BuildingPlan, floor: FloorPlan, n_floors: int,
             f.append(Finding(code="LOW_GLAZING", severity="warning", category="daylight", level=lvl, object_ids=[r.id],
                              message=f"{r.name}: window area is below 1/10 of floor area (design heuristic)."))
 
-    # staircase
-    if floor.stair is not None:
-        s = floor.stair
+    # staircase(s)
+    for s in [x for x in [floor.stair, *floor.extra_stairs] if x is not None]:
         problems = []
         if s.flight_width + 1 < MIN_FLIGHT_MM:
             problems.append(f"flight width {s.flight_width:.0f} mm < {MIN_FLIGHT_MM:.0f} mm")
@@ -333,7 +427,7 @@ def _validate_floor(plan: BuildingPlan, floor: FloorPlan, n_floors: int,
                              object_ids=[s.room_id],
                              message=(f"Dog-leg stair: {s.risers} risers of {s.riser_mm:.0f} mm, treads {s.tread_mm:.0f} mm, "
                                       f"flights {s.flight_width:.0f} mm wide (design heuristics).")))
-    elif n_floors > 1:
+    if floor.stair is None and n_floors > 1:
         f.append(Finding(code="STAIR_MISSING", severity="fail", category="circulation", level=lvl,
                          message=f"{floor.name} has no staircase."))
     return f

@@ -1,5 +1,6 @@
 """DXF renderer (ezdxf). Units: millimetres ($INSUNITS = 4). Layers: PLOT, SETBACK,
-ROOMS, WALL_EXT, WALL_INT, DOOR, WINDOW, STAIR, ROOM_LABEL, DIMENSION, ANNOTATION.
+ROOMS, OPEN_PARKING, OPEN_TERRACE, WALL_EXT, WALL_INT, DOOR, WINDOW, STAIR, ROOM_LABEL, DIMENSION,
+ENTRANCE (main-entrance arrow and tag), ANNOTATION.
 Floors are placed side by side along +X. Consumes the shared drawing primitives."""
 from __future__ import annotations
 
@@ -20,8 +21,9 @@ from app.drawing.primitives import (
     dim_geometry,
 )
 
-LAYER_COLORS = {"PLOT": 8, "SETBACK": 9, "ROOMS": 254, "WALL_EXT": 7, "WALL_INT": 7, "DOOR": 2, "WINDOW": 5,
-                "STAIR": 3, "ROOM_LABEL": 7, "DIMENSION": 1, "ANNOTATION": 8}
+LAYER_COLORS = {"PLOT": 8, "SETBACK": 9, "ROOMS": 254, "OPEN_PARKING": 8, "OPEN_TERRACE": 4, "WALL_EXT": 7,
+                "WALL_INT": 7, "DOOR": 2, "WINDOW": 5, "STAIR": 3, "ROOM_LABEL": 7, "DIMENSION": 1, "ENTRANCE": 30,
+                "ANNOTATION": 8}
 
 
 def render_dxf(plan, levels: list[int] | None = None, opts: DrawOptions | None = None) -> bytes:
@@ -51,6 +53,10 @@ def render_dxf(plan, levels: list[int] | None = None, opts: DrawOptions | None =
                     continue
                 for ring in pr.rings:
                     msp.add_lwpolyline([P(q) for q in ring], close=True, dxfattribs={"layer": pr.layer})
+                if pr.style in ("open_parking", "open_terrace"):  # parking: diagonal hatch; terrace: dots
+                    hatch = msp.add_hatch(color=8 if pr.style == "open_parking" else 4, dxfattribs={"layer": pr.layer})
+                    hatch.set_pattern_fill("ANSI31" if pr.style == "open_parking" else "DOTS", scale=60.0)
+                    hatch.paths.add_polyline_path([P(q) for q in pr.rings[0]], is_closed=True, flags=1)
                 if pr.layer in ("WALL_EXT", "WALL_INT"):
                     hatch = msp.add_hatch(color=8 if pr.layer == "WALL_INT" else 250, dxfattribs={"layer": pr.layer})
                     hatch.paths.add_polyline_path([P(q) for q in pr.rings[0]], is_closed=True, flags=1)

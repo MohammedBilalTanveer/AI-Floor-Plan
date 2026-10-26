@@ -28,6 +28,22 @@ describe("PlanViewer", () => {
     expect(room.classList.contains("is-selected")).toBe(true);
   });
 
+  it("explains every symbol in a legend and names rooms on hover", () => {
+    const first = demo.candidate.plan.floors[0].rooms[0];
+    const { container } = render(<PlanViewer svg={svg} rooms={[{ id: first.id, name: first.name, detail: "12 × 10 ft" }]} />);
+    const key = screen.getByRole("button", { name: /How to read this plan/ });
+    expect(key).toHaveAttribute("aria-expanded", "false"); // collapsed so it never hides the drawing
+    fireEvent.click(key);
+    for (const label of ["Main entrance", "Door", "Open passage", "Car parking", "Open terrace", "Stairs"]) {
+      expect(screen.getByText(label)).toBeInTheDocument();
+    }
+    const room = container.querySelector(`[data-room-id="${first.id}"]`)!;
+    fireEvent.pointerMove(room, { clientX: 20, clientY: 20 });
+    expect(screen.getByRole("tooltip")).toHaveTextContent(first.name);
+    fireEvent.pointerLeave(container.querySelector(".plan-viewer")!);
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+  });
+
   it("hides layers through CSS classes, never by mutating geometry", () => {
     const { container } = render(<PlanViewer svg={svg} hiddenLayers={["DIMENSION"]} />);
     expect(container.querySelector(".plan-viewer")!.className).toContain("hide-DIMENSION");

@@ -14,11 +14,16 @@ export type RoomType = (typeof ROOM_TYPES)[number];
 
 export interface Setbacks { front: number; rear: number; left: number; right: number }
 
+export type HouseType = "independent" | "duplex" | "triplex" | "stilt" | "flats_per_floor" | "twin" | "apartment";
+export type FloorUse = "home" | "parking" | "flat";
+
 export interface PlotInput {
   width: number | null;
   length: number | null;
   unit: Unit | null;
-  shape: "rectangle";
+  shape: "rectangle" | "irregular";
+  /** irregular plots: corner points in the plot unit (x along the road, y away from it) */
+  outline?: [number, number][] | null;
   facing: Direction | null;
   road_sides: Direction[];
   stated_area: number | null;
@@ -36,14 +41,22 @@ export interface RoomRequirement {
   priority: Priority;
   required: boolean;
   label: string | null;
+  double_height?: boolean;
 }
 
-export interface FloorRequirements { level: number; rooms: RoomRequirement[] }
+/** level 0 = ground, -1 = basement; ``same_as`` repeats the rooms of another level */
+export interface FloorRequirements { level: number; rooms: RoomRequirement[]; use?: FloorUse; same_as?: number | null }
 
 export interface RequirementsInput {
   project_name: string | null;
   plot: PlotInput;
-  building: { floors: number | null; building_type: "residential"; parking: boolean | null; parking_required: boolean };
+  building: {
+    floors: number | null; building_type: "residential"; parking: boolean | null; parking_required: boolean;
+    house_type?: HouseType; units_per_floor?: number | null; stair_type?: "internal" | "external";
+    /** corner plots: a side door on the other road (null/undefined = yes) */
+    side_entrance?: boolean | null;
+    lift?: boolean | null; basement?: boolean;
+  };
   floors: FloorRequirements[];
   preferences: {
     vastu_enabled: boolean;
@@ -91,6 +104,8 @@ export interface ParseResponse {
   extracted_fields: string[];
   filled_fields: string[];
   conflicts: FieldConflict[];
+  /** values you had typed that the description replaced (form_value = yours) */
+  overridden?: FieldConflict[];
   notes: string[];
 }
 
@@ -111,20 +126,85 @@ export interface RoomGeometry {
   is_open: boolean;
   provenance: "user" | "inferred";
   spec: { min_short_mm: number; min_long_mm: number; min_area_m2: number; target_area_m2: number; max_aspect: number; exterior: string; required: boolean; priority: Priority };
+  /** dwelling the room belongs to when a floor holds several homes; null = the one home */
+  unit?: string | null;
+}
+
+/** A wall's solid material (world mm): ``rect`` is exactly what the 2D sheet draws and what the 3D model extrudes. */
+export interface WallSegment {
+  id: string;
+  kind: "exterior" | "interior" | "party" | "retaining" | "corridor";
+  orientation: "h" | "v";
+  /** y of a horizontal wall's reference line, x of a vertical one */
+  line: number;
+  start: number;
+  end: number;
+  thickness: number;
+  rect: Rect;
+  rooms: string[];
+  exterior_direction: Direction | null;
+}
+
+export interface Opening {
+  id: string;
+  kind: "main_door" | "side_door" | "door" | "opening" | "window" | "ventilator";
+  wall_id: string;
+  orientation: "h" | "v";
+  rooms: string[];
+  /** on the wall's reference line (world mm) */
+  center: [number, number];
+  width: number;
+  swing_room?: string | null;
+  hinge?: "start" | "end" | null;
+  /** +1: the leaf swings toward +y (horizontal wall) / +x (vertical wall) */
+  swing_sign?: -1 | 1 | null;
+  sill_mm?: number | null;
+  head_mm?: number | null;
+}
+
+/** A dog-leg stair in its clear well: flight 1 rises from ``start_end`` on ``first_flight_side``, turns on the
+ * landing at the far end, and flight 2 comes back on the other side. */
+export interface StairGeometry {
+  room_id: string;
+  rect: Rect;
+  axis: "x" | "y";
+  flight_width: number;
+  landing_depth: number;
+  risers: number;
+  riser_mm: number;
+  tread_mm: number;
+  treads_per_flight: number;
+  start_end: "low" | "high";
+  first_flight_side: "low" | "high";
+  connects: number[];
+  goes_up: boolean;
+  goes_down: boolean;
 }
 
 export interface FloorPlan {
   level: number;
   name: string;
   rooms: RoomGeometry[];
-  walls: any[];
-  openings: { id: string; kind: string; rooms: string[]; width: number }[];
-  stair: any | null;
+  walls: WallSegment[];
+  openings: Opening[];
+  stair: StairGeometry | null;
+  extra_stairs?: StairGeometry[];
   access: { a: string; b: string; opening_id: string }[];
   entrance_room_id: string | null;
+  /** identical storeys this sheet stands for (an apartment's typical floor) */
+  repeats?: number;
+}
+
+/** Area statement of an apartment building (concept figures) */
+export interface ApartmentSummary {
+  storeys: number; typical_floors: number; flats_per_floor: number; total_flats: number; lifts: number; stairs: number;
+  plate_m2: number; common_m2: number; total_carpet_m2: number; efficiency: number;
+  flats: { unit: string; row: "front" | "rear"; carpet_m2: number; bedrooms: number }[];
 }
 
 export interface BuildingPlan {
+  /** duplex, triplex, ... ("independent" for a plain house) */
+  house_type?: string;
   id: string;
   title: string;
   created_at: string;
@@ -132,20 +212,31 @@ export interface BuildingPlan {
     width_x_mm: number; depth_y_mm: number; frontage_mm: number; depth_mm: number;
     road_side: Direction; facing: Direction; road_sides: Direction[]; footprint: Rect;
     setbacks_mm: Record<string, number> | null; footprint_provisional: boolean; original_unit: Unit;
+    /** irregular plots: the corners (world mm) */
+    outline_mm?: [number, number][] | null;
   };
-  wall_spec: { exterior_mm: number; interior_mm: number; floor_to_floor_mm: number };
+  wall_spec: {
+    exterior_mm: number; interior_mm: number; party_mm?: number; floor_to_floor_mm: number;
+    /** newer plans; older ones fall back to 150 / 2100 / 450 mm */
+    slab_mm?: number; door_head_mm?: number; plinth_mm?: number;
+  };
   floors: FloorPlan[];
   display_unit: Unit;
   dimension_convention: string;
   generator: { name: string; version: string; family: string; mirrored: boolean; tree_signatures: Record<string, string> };
   assumptions: string[];
   rule_versions: Record<string, string>;
+  apartment?: ApartmentSummary | null;
 }
 
 export interface VastuOutcome {
   rule_id: string; title: string; room_ids: string[]; level: number | null;
   outcome: "met" | "partly_met" | "not_met" | "not_evaluated";
   preferred_zones: string[]; acceptable_zones: string[]; actual_zone: string | null; weight: number; explanation: string;
+  /** 0..1 credit, % of the room inside its preferred zones, and the room's name (newer plans) */
+  credit?: number | null; share_pct?: number | null; room_name?: string | null;
+  /** zones Vastu advises against for this room (newer plans) */
+  avoid_zones?: string[];
 }
 
 export interface VastuReport {

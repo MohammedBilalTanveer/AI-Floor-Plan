@@ -1,0 +1,622 @@
+{
+  "models": {
+    "aircon": {
+      "source": "exterior_aircon_unit",
+      "file": "/3d/models/aircon.glb",
+      "min": [
+        -0.893,
+        -0.32,
+        -0.216
+      ],
+      "max": [
+        0.907,
+        0.608,
+        0.158
+      ],
+      "bytes": 485612
+    },
+    "armchair": {
+      "source": "modern_arm_chair_01",
+      "file": "/3d/models/armchair.glb",
+      "min": [
+        -0.407,
+        0,
+        -0.575
+      ],
+      "max": [
+        0.414,
+        1.023,
+        0.411
+      ],
+      "bytes": 181052
+    },
+    "bedside": {
+      "source": "side_table_01",
+      "file": "/3d/models/bedside.glb",
+      "min": [
+        -0.275,
+        -0.002,
+        -0.225
+      ],
+      "max": [
+        0.275,
+        0.548,
+        0.225
+      ],
+      "bytes": 96964
+    },
+    "bookshelf": {
+      "source": "wooden_display_shelves_01",
+      "file": "/3d/models/bookshelf.glb",
+      "min": [
+        -0.186,
+        0,
+        -0.539
+      ],
+      "max": [
+        0.186,
+        1.557,
+        0.539
+      ],
+      "bytes": 93224
+    },
+    "coffee_table": {
+      "source": "modern_coffee_table_01",
+      "file": "/3d/models/coffee_table.glb",
+      "min": [
+        -0.3,
+        0,
+        -0.601
+      ],
+      "max": [
+        0.3,
+        0.39,
+        0.601
+      ],
+      "bytes": 93632
+    },
+    "console": {
+      "source": "modern_wooden_cabinet",
+      "file": "/3d/models/console.glb",
+      "min": [
+        -1.22,
+        0,
+        -0.27
+      ],
+      "max": [
+        1.22,
+        0.68,
+        0.25
+      ],
+      "bytes": 406932
+    },
+    "cushions": {
+      "source": "throw_pillows_01",
+      "file": "/3d/models/cushions.glb",
+      "min": [
+        -0.464,
+        -0.002,
+        -0.176
+      ],
+      "max": [
+        0.477,
+        0.448,
+        0.276
+      ],
+      "bytes": 237212
+    },
+    "dining_chair": {
+      "source": "dining_chair_02",
+      "file": "/3d/models/dining_chair.glb",
+      "min": [
+        -0.217,
+        0.001,
+        -0.331
+      ],
+      "max": [
+        0.217,
+        0.975,
+        0.245
+      ],
+      "bytes": 248516
+    },
+    "diya": {
+      "source": "brass_diya_lantern",
+      "file": "/3d/models/diya.glb",
+      "min": [
+        -0.056,
+        0,
+        -0.068
+      ],
+      "max": [
+        0.067,
+        0.381,
+        0.055
+      ],
+      "bytes": 216748
+    },
+    "fan": {
+      "source": "ceiling_fan",
+      "file": "/3d/models/fan.glb",
+      "min": [
+        -0.732,
+        -0.516,
+        -0.731
+      ],
+      "max": [
+        0.731,
+        0,
+        0.732
+      ],
+      "bytes": 213400
+    },
+    "frame": {
+      "source": "hanging_picture_frame_02",
+      "file": "/3d/models/frame.glb",
+      "min": [
+        -0.376,
+        -0.279,
+        0.002
+      ],
+      "max": [
+        0.376,
+        0.221,
+        0.035
+      ],
+      "bytes": 109788
+    },
+    "pendant": {
+      "source": "modern_ceiling_lamp_01",
+      "file": "/3d/models/pendant.glb",
+      "min": [
+        -0.216,
+        0.221,
+        -0.214
+      ],
+      "max": [
+        0.216,
+        1.173,
+        0.217
+      ],
+      "bytes": 98856
+    },
+    "plant_large": {
+      "source": "potted_plant_02",
+      "file": "/3d/models/plant_large.glb",
+      "min": [
+        -0.397,
+        0,
+        -0.42
+      ],
+      "max": [
+        0.304,
+        0.841,
+        0.237
+      ],
+      "bytes": 710100
+    },
+    "plant_small": {
+      "source": "potted_plant_04",
+      "file": "/3d/models/plant_small.glb",
+      "min": [
+        -0.084,
+        0,
+        -0.084
+      ],
+      "max": [
+        0.084,
+        0.268,
+        0.101
+      ],
+      "bytes": 201616
+    },
+    "planter": {
+      "source": "planter_box_01",
+      "file": "/3d/models/planter.glb",
+      "min": [
+        -0.457,
+        0,
+        -0.207
+      ],
+      "max": [
+        0.456,
+        0.425,
+        0.207
+      ],
+      "bytes": 153996
+    },
+    "sofa": {
+      "source": "Sofa_01",
+      "file": "/3d/models/sofa.glb",
+      "min": [
+        -0.778,
+        -0.001,
+        -0.361
+      ],
+      "max": [
+        0.793,
+        0.796,
+        0.297
+      ],
+      "bytes": 110372
+    },
+    "terrace_set": {
+      "source": "outdoor_table_chair_set_01",
+      "file": "/3d/models/terrace_set.glb",
+      "min": [
+        -0.426,
+        -0.006,
+        -0.811
+      ],
+      "max": [
+        0.316,
+        0.853,
+        0.906
+      ],
+      "bytes": 257568
+    },
+    "vase": {
+      "source": "ceramic_vase_01",
+      "file": "/3d/models/vase.glb",
+      "min": [
+        -0.102,
+        0.001,
+        -0.102
+      ],
+      "max": [
+        0.102,
+        0.401,
+        0.102
+      ],
+      "bytes": 108628
+    }
+  },
+  "textures": {
+    "asphalt": {
+      "source": "asphalt_02",
+      "size": [
+        3,
+        3
+      ],
+      "maps": {
+        "diff": "/3d/textures/asphalt_diff.webp",
+        "nor": "/3d/textures/asphalt_nor.webp",
+        "rough": "/3d/textures/asphalt_rough.webp"
+      },
+      "mean": [
+        0.1044,
+        0.102,
+        0.0913
+      ],
+      "tint": false
+    },
+    "bath_floor": {
+      "source": "anti_skid_tiles",
+      "size": [
+        1.8,
+        1.8
+      ],
+      "maps": {
+        "diff": "/3d/textures/bath_floor_diff.webp",
+        "nor": "/3d/textures/bath_floor_nor.webp",
+        "rough": "/3d/textures/bath_floor_rough.webp"
+      },
+      "mean": [
+        0.2372,
+        0.1475,
+        0.0888
+      ],
+      "tint": false
+    },
+    "bath_wall": {
+      "source": "long_white_tiles",
+      "size": [
+        1.27,
+        1.27
+      ],
+      "maps": {
+        "diff": "/3d/textures/bath_wall_diff.webp",
+        "nor": "/3d/textures/bath_wall_nor.webp",
+        "rough": "/3d/textures/bath_wall_rough.webp"
+      },
+      "mean": [
+        0.6131,
+        0.568,
+        0.4696
+      ],
+      "tint": false
+    },
+    "brick": {
+      "source": "red_brick_03",
+      "size": [
+        1,
+        1
+      ],
+      "maps": {
+        "diff": "/3d/textures/brick_diff.webp",
+        "nor": "/3d/textures/brick_nor.webp",
+        "rough": "/3d/textures/brick_rough.webp"
+      },
+      "mean": [
+        0.1493,
+        0.092,
+        0.0761
+      ],
+      "tint": false
+    },
+    "concrete": {
+      "source": "concrete_floor_02",
+      "size": [
+        2,
+        2
+      ],
+      "maps": {
+        "diff": "/3d/textures/concrete_diff.webp",
+        "nor": "/3d/textures/concrete_nor.webp",
+        "rough": "/3d/textures/concrete_rough.webp"
+      },
+      "mean": [
+        0.1914,
+        0.1595,
+        0.1075
+      ],
+      "tint": false
+    },
+    "cotton": {
+      "source": "cotton_jersey",
+      "size": [
+        0.26,
+        0.26
+      ],
+      "maps": {
+        "diff": "/3d/textures/cotton_diff.webp",
+        "nor": "/3d/textures/cotton_nor.webp",
+        "rough": "/3d/textures/cotton_rough.webp"
+      },
+      "mean": [
+        0.5393,
+        0.4071,
+        0.337
+      ],
+      "tint": true
+    },
+    "granite_dark": {
+      "source": "granite_tile_03",
+      "size": [
+        1.8,
+        1.8
+      ],
+      "maps": {
+        "diff": "/3d/textures/granite_dark_diff.webp",
+        "nor": "/3d/textures/granite_dark_nor.webp",
+        "rough": "/3d/textures/granite_dark_rough.webp"
+      },
+      "mean": [
+        0.1264,
+        0.1027,
+        0.0835
+      ],
+      "tint": false
+    },
+    "granite_grey": {
+      "source": "granite_tile",
+      "size": [
+        2.3,
+        2.3
+      ],
+      "maps": {
+        "diff": "/3d/textures/granite_grey_diff.webp",
+        "nor": "/3d/textures/granite_grey_nor.webp",
+        "rough": "/3d/textures/granite_grey_rough.webp"
+      },
+      "mean": [
+        0.076,
+        0.0769,
+        0.0774
+      ],
+      "tint": false
+    },
+    "grass": {
+      "source": "leafy_grass",
+      "size": [
+        2,
+        2
+      ],
+      "maps": {
+        "diff": "/3d/textures/grass_diff.webp",
+        "nor": "/3d/textures/grass_nor.webp",
+        "rough": "/3d/textures/grass_rough.webp"
+      },
+      "mean": [
+        0.3114,
+        0.2295,
+        0.1011
+      ],
+      "tint": false
+    },
+    "laminate": {
+      "source": "laminate_floor_02",
+      "size": [
+        1.7,
+        1.7
+      ],
+      "maps": {
+        "diff": "/3d/textures/laminate_diff.webp",
+        "nor": "/3d/textures/laminate_nor.webp",
+        "rough": "/3d/textures/laminate_rough.webp"
+      },
+      "mean": [
+        0.3294,
+        0.2176,
+        0.1262
+      ],
+      "tint": false
+    },
+    "linen": {
+      "source": "rough_linen",
+      "size": [
+        0.27,
+        0.27
+      ],
+      "maps": {
+        "diff": "/3d/textures/linen_diff.webp",
+        "nor": "/3d/textures/linen_nor.webp",
+        "rough": "/3d/textures/linen_rough.webp"
+      },
+      "mean": [
+        0.2847,
+        0.4082,
+        0.6141
+      ],
+      "tint": true
+    },
+    "oak": {
+      "source": "oak_veneer_01",
+      "size": [
+        1.83,
+        1.83
+      ],
+      "maps": {
+        "diff": "/3d/textures/oak_diff.webp",
+        "nor": "/3d/textures/oak_nor.webp",
+        "rough": "/3d/textures/oak_rough.webp"
+      },
+      "mean": [
+        0.3583,
+        0.2099,
+        0.0971
+      ],
+      "tint": false
+    },
+    "pavers": {
+      "source": "concrete_pavers_02",
+      "size": [
+        2,
+        2
+      ],
+      "maps": {
+        "diff": "/3d/textures/pavers_diff.webp",
+        "nor": "/3d/textures/pavers_nor.webp",
+        "rough": "/3d/textures/pavers_rough.webp"
+      },
+      "mean": [
+        0.1692,
+        0.1178,
+        0.0808
+      ],
+      "tint": false
+    },
+    "plaster": {
+      "source": "plastered_wall_04",
+      "size": [
+        3.2,
+        3.2
+      ],
+      "maps": {
+        "diff": "/3d/textures/plaster_diff.webp",
+        "nor": "/3d/textures/plaster_nor.webp",
+        "rough": "/3d/textures/plaster_rough.webp"
+      },
+      "mean": [
+        0.2668,
+        0.2555,
+        0.2446
+      ],
+      "tint": true
+    },
+    "teak": {
+      "source": "teak_veneer",
+      "size": [
+        1,
+        1
+      ],
+      "maps": {
+        "diff": "/3d/textures/teak_diff.webp",
+        "nor": "/3d/textures/teak_nor.webp",
+        "rough": "/3d/textures/teak_rough.webp"
+      },
+      "mean": [
+        0.4317,
+        0.2233,
+        0.0949
+      ],
+      "tint": false
+    },
+    "terracotta": {
+      "source": "terracotta_floor_tiles",
+      "size": [
+        2.08,
+        2.08
+      ],
+      "maps": {
+        "diff": "/3d/textures/terracotta_diff.webp",
+        "nor": "/3d/textures/terracotta_nor.webp",
+        "rough": "/3d/textures/terracotta_rough.webp"
+      },
+      "mean": [
+        0.0746,
+        0.0202,
+        0.0103
+      ],
+      "tint": false
+    },
+    "vitrified": {
+      "source": "generated",
+      "size": [
+        1.2,
+        1.2
+      ],
+      "maps": {
+        "diff": "/3d/textures/vitrified_diff.webp",
+        "nor": "/3d/textures/vitrified_nor.webp",
+        "rough": "/3d/textures/vitrified_rough.webp"
+      },
+      "mean": [
+        0.714,
+        0.714,
+        0.714
+      ],
+      "tint": true
+    },
+    "walnut": {
+      "source": "walnut_veneer",
+      "size": [
+        1.8,
+        1.8
+      ],
+      "maps": {
+        "diff": "/3d/textures/walnut_diff.webp",
+        "nor": "/3d/textures/walnut_nor.webp",
+        "rough": "/3d/textures/walnut_rough.webp"
+      },
+      "mean": [
+        0.255,
+        0.1426,
+        0.0818
+      ],
+      "tint": false
+    }
+  },
+  "skies": {
+    "day": {
+      "source": "kloofendal_48d_partly_cloudy_puresky",
+      "hdr": "/3d/hdri/day.hdr",
+      "background": "/3d/hdri/day_bg.webp",
+      "sun": [
+        0.553,
+        0.743,
+        0.3769
+      ]
+    },
+    "evening": {
+      "source": "qwantani_dusk_2_puresky",
+      "hdr": "/3d/hdri/evening.hdr",
+      "background": "/3d/hdri/evening_bg.webp",
+      "sun": [
+        0.8244,
+        0.2101,
+        0.5256
+      ]
+    }
+  }
+}

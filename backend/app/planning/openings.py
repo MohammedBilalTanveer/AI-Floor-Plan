@@ -5,17 +5,27 @@ floor) or the staircase (upper floors): hubs are linked with wide openings,
 every other room gets one door from its most appropriate reachable neighbour
 (attached baths only from their bedroom). Positions avoid other openings on
 the same wall line and overlapping door swings.
+
+A door is hung as a builder hangs it: hinged at a corner of the room it opens
+into, so the open leaf rests against the wall beside it. A door opens into a
+passage only where the passage is wide enough to walk past the open door
+(PASSAGE_CLEAR); into a lobby or other hall it must rest against a wall there
+or leave the way clear. Failing that it opens into the other room.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
 
 from app.domain.catalog import ACCESS_FROM, CATALOG, HUB_TYPES
+from app.domain.footprint import COMMON, may_enter, unit_of
 from app.domain.geometry import Rect
 from app.domain.plan import AccessEdge, Opening, WallSegment
 from app.domain.units import TOL_MM
 
 MIN_GAP = 100.0  # clear gap between neighbouring openings on one wall line
+FOLD_TOL = 250.0  # a hinge this close to a corner lets the open leaf rest against the wall there
+WAY_CLEAR = 750.0  # what an open leaf must leave clear across a hall it does not rest against
+PASSAGE_CLEAR = 900.0  # a passage a door opens into: the open leaf plus this much to walk past it
 WINDOW_RULES: dict[str, tuple[float, float, str]] = {
     # type: (preferred width, minimum width, kind)
     "living": (1800, 900, "window"),
@@ -39,6 +49,7 @@ class RoomInfo:
     cell: Rect
     clear: Rect
     attached_to: str | None
+    unit: str | None = None
 
 
 class OpeningPlanner:
@@ -63,7 +74,8 @@ class OpeningPlanner:
         return lo, hi
 
     def links(self, a: str, b: str) -> list[WallSegment]:
-        return [w for w in self.walls if len(w.rooms) == 2 and a in w.rooms and b in w.rooms]
+        """Walls a door between a and b could go through (never a party wall between two dwellings)."""
+        return [w for w in self.walls if len(w.rooms) == 2 and a in w.rooms and b in w.rooms and w.kind != "party"]
 
     def _face_offset(self, w: WallSegment, room_id: str) -> tuple[float, int]:
         """Distance from the wall reference line to the wall face inside ``room_id`` and side sign."""
@@ -96,8 +108,26 @@ class OpeningPlanner:
                 return True
         return False
 
+    def _hinge(self, w: WallSegment, c: float, wd: float, room_id: str) -> tuple[str | None, bool]:
+        """The hinge side that lets the open leaf rest against a wall of ``room_id`` (the end of the opening at a
+        corner of that room), and whether the open leaf stands across the room where people walk (a hall too
+        narrow to pass the leaf, the leaf not folded against a wall)."""
+        clear = self.rooms[room_id].clear
+        lo, hi = (clear.x, clear.x1) if w.orientation == "h" else (clear.y, clear.y1)
+        depth = clear.h if w.orientation == "h" else clear.w  # how far the room reaches away from the wall
+        at_lo, at_hi = abs(c - wd / 2 - lo) <= FOLD_TOL, abs(hi - (c + wd / 2)) <= FOLD_TOL
+        hinge = "start" if at_lo else "end" if at_hi else None
+        kind = self.rooms[room_id].type
+        if kind == "passage":  # people walk along it: the open door must leave the way past it, wherever it is hung
+            blocks = depth - wd < PASSAGE_CLEAR
+        else:
+            blocks = hinge is None and kind in HUB_TYPES and depth - wd < WAY_CLEAR
+        return hinge, blocks
+
     def place(self, w: WallSegment, kind: str, width: float, prefer: str = "start",
-              swing_room: str | None = None, corner_gap: float = 100.0, min_width: float | None = None) -> Opening | None:
+              swing_room: str | None = None, corner_gap: float = 100.0, min_width: float | None = None,
+              strict: bool = True) -> Opening | None:
+        """With ``strict``, a door that would swing open across a hall is not placed (see ``_hinge``)."""
         lo, hi = self.usable(w)
         widths = [width]
         if min_width is not None and min_width < width:
@@ -106,9 +136,17 @@ class OpeningPlanner:
             if hi - lo < wd + 2 * 50 - TOL_MM:
                 continue
             gap = corner_gap if hi - lo >= wd + 2 * corner_gap else 50.0
-            pos = {"start": lo + gap + wd / 2, "end": hi - gap - wd / 2, "center": (lo + hi) / 2}
+            pos = {"start": lo + gap + wd / 2, "end": hi - gap - wd / 2, "center": (lo + hi) / 2,
+                   # flush to a corner (a jamb's width from it), where a leaf folds back against the wall
+                   "start_flush": lo + 50 + wd / 2, "end_flush": hi - 50 - wd / 2}
             order = {"start": ["start", "end", "center"], "end": ["end", "start", "center"],
-                     "center": ["center", "start", "end"]}[prefer]
+                     "center": ["center", "start", "end"],
+                     "start_flush": ["start_flush", "end_flush", "start", "end", "center"],
+                     "end_flush": ["end_flush", "start_flush", "end", "start", "center"]}[prefer]
+            if swing_room is not None:
+                # a door: first where its leaf folds back against a wall, in the usual order of preference
+                order = order + ["start_flush", "end_flush"]
+                order = sorted(order, key=lambda k: self._hinge(w, pos[k], wd, swing_room)[0] is None)
             for key in order:
                 c = pos[key]
                 if c - wd / 2 < lo + 50 - TOL_MM or c + wd / 2 > hi - 50 + TOL_MM:
@@ -116,7 +154,11 @@ class OpeningPlanner:
                 if self._collides(w, c, wd):
                     continue
                 swing_sq = None
+                fold: str | None = None
                 if swing_room is not None:
+                    fold, blocks = self._hinge(w, c, wd, swing_room)
+                    if strict and blocks:
+                        continue
                     swing_sq = self._swing_rect(w, c, wd, swing_room)
                     clear = self.rooms[swing_room].clear
                     if not clear.contains(swing_sq, tol=5.0):
@@ -127,7 +169,7 @@ class OpeningPlanner:
                 hinge = None
                 sign = None
                 if swing_room is not None:
-                    hinge = "start" if key in ("start", "center") else "end"
+                    hinge = fold or ("start" if key.startswith("start") or key == "center" else "end")
                     sign = self._face_offset(w, swing_room)[1]
                     self.swings.setdefault(swing_room, []).append(swing_sq)  # type: ignore[arg-type]
                 center = (c, w.line) if w.orientation == "h" else (w.line, c)
@@ -144,45 +186,76 @@ class OpeningPlanner:
         return None
 
     # ------------------------------------------------------------ doors
-    def plan_doors(self, start: str | None, entrance: tuple[str, str] | None, vastu: bool) -> None:
-        """``entrance`` = (room_id, world direction of road) for the ground floor."""
+    def plan_doors(self, starts: list[str] | str | None, entrances: list[tuple[str, str, str]], vastu: bool) -> None:
+        """``starts``: where people arrive on an upper floor (its staircases); ``entrances`` = (room_id, world
+        direction, door kind) on the ground floor, main entrance first."""
+        starts = [starts] if isinstance(starts, str) else list(starts or [])
         reachable: set[str] = set()
-        if entrance is not None:
-            rid, road = entrance
-            ext = [w for w in self.walls if w.rooms == [rid] and w.exterior_direction == road]
+        for rid, direction, kind in entrances:
+            # a flat planned on its own: its front door is on the corridor side
+            ext = [w for w in self.walls if w.rooms == [rid] and w.exterior_direction == direction
+                   and w.kind in ("exterior", "corridor")]
             ext.sort(key=lambda w: -(w.end - w.start))
-            for w in ext:
-                prefer = "end" if vastu else "center"
-                if self.place(w, "main_door", 1000.0, prefer=prefer, swing_room=rid, corner_gap=450.0):
-                    break
+            prefer = "end" if vastu else "center"
+            # hung so it does not stand open across the hall it opens into; failing that, as it fits
+            if not any(self.place(w, kind, 1000.0, prefer=prefer, swing_room=rid, corner_gap=450.0) for w in ext):
+                any(self.place(w, kind, 1000.0, prefer=prefer, swing_room=rid, corner_gap=450.0, strict=False) for w in ext)
             reachable.add(rid)
-        if start is not None:
-            reachable.add(start)
+        reachable |= set(starts)
         # parking is reached from the road
         reachable |= {r.id for r in self.rooms.values() if r.type == "parking"}
 
         def link(a: str, b: str, kind: str, width: float, swing: str | None, min_width: float | None = None) -> bool:
             cands = sorted(self.links(a, b), key=lambda w: -(self.usable(w)[1] - self.usable(w)[0]))
-            for w in cands:
-                prefer = "center" if kind == "opening" else "start"
-                op = self.place(w, kind, width, prefer=prefer, swing_room=swing, min_width=min_width)
-                if op is not None:
-                    self.access.append(AccessEdge(a=a, b=b, opening_id=op.id))
-                    return True
+            prefer = "center" if kind == "opening" else "start"
+            stair = next((x for x in (a, b) if self.rooms[x].type == "staircase"), None)
+            # a door opens into ``swing``; where it would stand open across a hall there, into the other room (a
+            # door opening onto a staircase or into a lift is never hung that way); the last resort as before
+            other = a if swing == b else b
+            tries = [(swing, True)]
+            if swing is not None and self.rooms[other].type not in ("staircase", "lift"):
+                tries.append((other, True))
+            tries.append((swing, False))
+            for sw, strict in tries:
+                for w in cands:
+                    if stair is not None and kind == "opening":
+                        # into a staircase: flush against the stair's nearer side wall, so the opening stands in front
+                        # of the first step (the stair is laid out from where its opening is)
+                        lo, hi = self.usable(w)
+                        c = self.rooms[stair].clear
+                        s_lo, s_hi = (c.x, c.x1) if w.orientation == "h" else (c.y, c.y1)
+                        prefer = "start_flush" if lo - s_lo <= s_hi - hi else "end_flush"
+                    op = self.place(w, kind, width, prefer=prefer, swing_room=sw, min_width=min_width, strict=strict)
+                    if op is not None:
+                        self.access.append(AccessEdge(a=a, b=b, opening_id=op.id))
+                        return True
+                if swing is None:
+                    break
             return False
 
-        # 1) open network: hubs (+ staircase as a leaf on ground, as the start upstairs)
+        def may(a: str, b: str) -> bool:
+            ra, rb = self.rooms[a], self.rooms[b]
+            return may_enter(ra.unit, ra.type, rb.unit, rb.type, HUB_TYPES)
+
+        # 1) open network: hubs (+ staircase as a leaf on ground, as the start upstairs); a home's front door
+        # from a common lobby is a real door, once per home
+        entered: set[str] = set()
         changed = True
         while changed:
             changed = False
             for a in sorted(reachable):
                 ta = self.rooms[a].type
-                if ta not in HUB_TYPES and not (ta == "staircase" and a == start):
+                if ta not in HUB_TYPES and not (ta == "staircase" and a in starts):
                     continue
                 for b, rb in self.rooms.items():
-                    if b in reachable or not self.links(a, b):
+                    if b in reachable or not self.links(a, b) or not may(a, b):
                         continue
-                    if rb.type in HUB_TYPES or rb.type == "staircase":
+                    if unit_of(rb.unit) != unit_of(self.rooms[a].unit):
+                        if unit_of(rb.unit) not in entered and link(a, b, "door", 1000.0, b, min_width=900.0):
+                            entered.add(unit_of(rb.unit))
+                            reachable.add(b)
+                            changed = True
+                    elif rb.type in HUB_TYPES or rb.type == "staircase":
                         if link(a, b, "opening", 1200.0 if rb.type in HUB_TYPES else 1000.0, None, min_width=900.0):
                             reachable.add(b)
                             changed = True
@@ -200,12 +273,16 @@ class OpeningPlanner:
                     order = list(ACCESS_FROM.get(r.type, ()))
                     if r.type == "terrace":
                         order.append("bedroom")
+                    if r.type == "lift" and unit_of(r.unit) == COMMON:  # a building's lift opens onto its lobby
+                        order = ["lobby"] + [t for t in order if t != "lobby"]
                     allowed = [x for t in order for x in sorted(self.rooms) if self.rooms[x].type == t]
                 for p in allowed:
-                    if p not in reachable or not self.links(r.id, p):
+                    if p not in reachable or not self.links(r.id, p) or not may(p, r.id):
                         continue
                     width = CATALOG[r.type].door_width_mm
-                    if link(p, r.id, "door", width, r.id, min_width=min(width, 750.0)):
+                    # a lift has its own sliding doors: drawn as an opening, no swing into the car
+                    kind, swing = ("opening", None) if r.type == "lift" else ("door", r.id)
+                    if link(p, r.id, kind, width, swing, min_width=min(width, 750.0)):
                         reachable.add(r.id)
                         changed = True
                         break

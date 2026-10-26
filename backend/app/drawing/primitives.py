@@ -13,15 +13,19 @@ from typing import Literal
 from shapely.geometry import MultiPolygon, Polygon, box
 from shapely.ops import unary_union
 
+from app.domain.footprint import COMMON
 from app.domain.geometry import Rect
-from app.domain.plan import BuildingPlan, FloorPlan, Opening, WallSegment
+from app.domain.plan import BuildingPlan, FloorPlan, Opening, StairGeometry, WallSegment
 from app.domain.units import TOL_MM, format_area, format_length
 
 Point = tuple[float, float]
 Anchor = Literal["start", "middle", "end"]
 
-LAYERS = ("PLOT", "SETBACK", "ROOMS", "WALL_EXT", "WALL_INT", "DOOR", "WINDOW", "STAIR",
-          "ROOM_LABEL", "DIMENSION", "ANNOTATION")
+LAYERS = ("PLOT", "SETBACK", "ROOMS", "OPEN_PARKING", "OPEN_TERRACE", "WALL_EXT", "WALL_INT", "DOOR", "WINDOW",
+          "STAIR", "ROOM_LABEL", "DIMENSION", "ENTRANCE", "ANNOTATION")
+ZONE_NAMES = (("SW", "S", "SE"), ("W", "C", "E"), ("NW", "N", "NE"))  # rows south -> north, cols west -> east
+# outward unit vector of an exterior wall facing each direction (world frame: x east, y north)
+OUTWARD = {"south": (0.0, -1.0), "north": (0.0, 1.0), "east": (1.0, 0.0), "west": (-1.0, 0.0)}
 
 
 @dataclass
@@ -150,13 +154,22 @@ def build_drawing(plan: BuildingPlan, floor: FloorPlan, opts: DrawOptions | None
     walls = {w.id: w for w in floor.walls}
 
     # ---------------------------------------------------------------- site
-    P.append(PolygonP("PLOT", [_rect_ring(plot.rect)], "plot"))
-    if opts.setbacks and (plot.setbacks_mm and any(v > TOL_MM for v in plot.setbacks_mm.values())):
+    if plot.outline_mm:  # irregular plot: its real outline; the dashed rectangle is where the house goes
+        P.append(PolygonP("PLOT", [[*plot.outline_mm, plot.outline_mm[0]]], "plot"))
+    else:
+        P.append(PolygonP("PLOT", [_rect_ring(plot.rect)], "plot"))
+    if opts.setbacks and (plot.outline_mm or (plot.setbacks_mm and any(v > TOL_MM for v in plot.setbacks_mm.values()))):
         P.append(PolygonP("SETBACK", [_rect_ring(fp)], "setback"))
     if opts.zone_grid:
+        # Vastu zones are taken over the house (building footprint), labelled so anyone can read them
         for i in (1, 2):
-            P.append(LineP("ANNOTATION", (W * i / 3, 0), (W * i / 3, H), "zone"))
-            P.append(LineP("ANNOTATION", (0, H * i / 3), (W, H * i / 3), "zone"))
+            P.append(LineP("ANNOTATION", (fp.x + fp.w * i / 3, fp.y), (fp.x + fp.w * i / 3, fp.y1), "zone"))
+            P.append(LineP("ANNOTATION", (fp.x, fp.y + fp.h * i / 3), (fp.x1, fp.y + fp.h * i / 3), "zone"))
+        zh = base * 1.15
+        for row in range(3):
+            for col in range(3):
+                zx, zy = fp.x + fp.w * (col + 0.5) / 3, fp.y + fp.h * (row + 0.5) / 3
+                P.append(TextP("ANNOTATION", (zx, zy + fp.h / 6 - zh * 1.2), ZONE_NAMES[row][col], zh, "zone_text"))
 
     # road
     road_off = 1300.0
@@ -180,7 +193,7 @@ def build_drawing(plan: BuildingPlan, floor: FloorPlan, opts: DrawOptions | None
     # ---------------------------------------------------------------- walls
     cuts = [c for o in floor.openings if (c := _opening_cut(o, walls)) is not None]
     cut_union = unary_union([c.to_shapely() for c in cuts]) if cuts else None
-    ext = unary_union([w.rect.to_shapely() for w in floor.walls if w.kind == "exterior"])
+    ext = unary_union([w.rect.to_shapely() for w in floor.walls if w.kind != "interior"])
     inter = unary_union([w.rect.to_shapely() for w in floor.walls if w.kind == "interior"])
     if not inter.is_empty and not ext.is_empty:
         inter = inter.difference(ext)
@@ -191,10 +204,26 @@ def build_drawing(plan: BuildingPlan, floor: FloorPlan, opts: DrawOptions | None
         P.append(PolygonP("WALL_EXT", rings, "wall_ext"))
     for rings in _poly_rings(inter):
         P.append(PolygonP("WALL_INT", rings, "wall_int"))
-    # open edges (parking / terrace) shown dashed
+    # open spaces: car parking and open terraces look clearly different (users mistook an upper-floor
+    # terrace drawn with the parking hatch for "parking on the first floor")
+    below = plan.floor(floor.level - 1) if floor.level > 0 else None
+    parking_below = [r.rect for r in below.rooms if r.type == "parking"] if below else []
     for r in floor.rooms:
-        if r.is_open:
-            P.append(PolygonP("ROOMS", [_rect_ring(r.rect)], "open_edge"))
+        if not r.is_open:
+            continue
+        if r.type == "parking":
+            P.append(PolygonP("OPEN_PARKING", [_rect_ring(r.rect)], "open_parking"))
+            for bay in car_bays(r.rect, plot.road_side):
+                _car_prims(P, bay, plot.road_side)
+        else:
+            P.append(PolygonP("OPEN_TERRACE", [_rect_ring(r.rect)], "open_terrace"))
+    for r in floor.rooms:
+        if r.type == "lift":  # the car in its shaft, the counterweight behind it, the landing doors
+            _lift_prims(P, r.clear, next((o for o in floor.openings if o.kind == "opening" and r.id in o.rooms), None))
+        elif r.type in ("void", "shaft"):  # services duct and void over a double-height room: the crossed box
+            c = r.clear
+            P.append(LineP("STAIR", (c.x, c.y), (c.x1, c.y1), "stair_line"))
+            P.append(LineP("STAIR", (c.x, c.y1), (c.x1, c.y), "stair_line"))
 
     # ---------------------------------------------------------------- openings
     for o in floor.openings:
@@ -227,8 +256,12 @@ def build_drawing(plan: BuildingPlan, floor: FloorPlan, opts: DrawOptions | None
         free_al = a1 if o.hinge == "start" else a0
         leaf_end = pt(hinge_al, face + sign * o.width)
         hinge = pt(hinge_al, face)
-        style = "door_main" if o.kind == "main_door" else "door"
-        P.append(LineP("DOOR", hinge, leaf_end, style, obj_id=o.id))
+        # the main door is drawn as every door is (a thin leaf and its swing); the arrow outside marks it
+        P.append(LineP("DOOR", hinge, leaf_end, "door", obj_id=o.id))
+        if o.kind in ("main_door", "side_door") and w.exterior_direction:
+            # the main entrance, and a side door on a corner plot's other road when one is asked for
+            label = "MAIN ENTRANCE" if o.kind == "main_door" else "SIDE ENTRANCE"
+            _entrance_prims(P, along, lo_face, hi_face, o.orientation, w.exterior_direction, base, label)
         v1 = (leaf_end[0] - hinge[0], leaf_end[1] - hinge[1])
         free = pt(free_al, face)
         v2 = (free[0] - hinge[0], free[1] - hinge[1])
@@ -242,10 +275,20 @@ def build_drawing(plan: BuildingPlan, floor: FloorPlan, opts: DrawOptions | None
         P.append(ArcP("DOOR", hinge, o.width, s % 360, e % 360, "swing", obj_id=o.id))
 
     # ---------------------------------------------------------------- stair
-    if floor.stair is not None:
-        _stair_prims(P, floor, base)
+    names = {f.level: f.name for f in plan.floors}
+    for s in [x for x in [floor.stair, *floor.extra_stairs] if x is not None]:
+        _stair_prims(P, s, base, names.get(floor.level + 1), names.get(floor.level - 1))
 
     # ---------------------------------------------------------------- labels
+    # an apartment's flats are named in the hall their front door opens into
+    flat_hall: dict[str, str] = {}
+    if plan.house_type == "apartment":
+        for o in floor.openings:
+            pair = [floor.room(x) for x in o.rooms] if o.kind == "door" and len(o.rooms) == 2 else []
+            if len(pair) == 2 and all(pair) and (pair[0].unit == COMMON) != (pair[1].unit == COMMON):  # type: ignore[union-attr]
+                home = pair[1] if pair[0].unit == COMMON else pair[0]  # type: ignore[union-attr]
+                flat_hall.setdefault(home.unit or "", home.id)  # type: ignore[union-attr]
+    named = {rid: unit for unit, rid in flat_hall.items()}
     if opts.labels:
         for r in floor.rooms:
             c = r.clear
@@ -256,6 +299,22 @@ def build_drawing(plan: BuildingPlan, floor: FloorPlan, opts: DrawOptions | None
             dim_h = _fit_text(dims, h * 0.78, c.w * 0.92, 75.0)
             area_txt = format_area(r.clear_area_m2, unit)
             lines = [(r.name.upper(), name_h, "label")]
+            if r.id in named:
+                lines.insert(0, (named[r.id].upper(), name_h, "label_note"))
+            if r.type == "terrace":
+                over = any(r.rect.intersection_area(pk) > 0.25 * r.rect.area for pk in parking_below)
+                note = "open to sky · above car parking" if over else "open to sky"
+                lines.append((note, _fit_text(note, h * 0.78, c.w * 0.92, 75.0), "label_note"))
+            if r.type == "void":
+                note = "open to the room below"
+                lines.append((note, _fit_text(note, h * 0.78, c.w * 0.92, 75.0), "label_note"))
+            above = plan.floor(floor.level + 1)
+            if above is not None and any(v.above == r.id for v in above.rooms if v.type == "void"):
+                note = "double height"
+                lines.append((note, _fit_text(note, h * 0.78, c.w * 0.92, 75.0), "label_note"))
+            if r.type == "parking" and len(car_bays(r.rect, plot.road_side)) > 1:
+                note = f"about {len(car_bays(r.rect, plot.road_side))} cars · bays indicative"
+                lines.append((note, _fit_text(note, h * 0.78, c.w * 0.92, 75.0), "label_note"))
             if r.type != "staircase" or c.h > 4 * h:
                 lines += [(dims, dim_h, "label_sub"), (area_txt, dim_h * 0.92, "label_sub")]
             total = sum(x[1] * 1.35 for x in lines)
@@ -285,9 +344,127 @@ def build_drawing(plan: BuildingPlan, floor: FloorPlan, opts: DrawOptions | None
     return d
 
 
-def _stair_prims(P: list, floor: FloorPlan, base: float) -> None:
-    s = floor.stair
-    assert s is not None
+CAR_BAY_MM = (2700.0, 5000.0)  # width along the road, depth
+
+
+def car_bays(area: Rect, road_side: str) -> list[Rect]:
+    """Indicative car spaces in a parking area: side by side along the road, one row behind another when deep
+    enough (driveways and turning are not checked). At least one bay, filling the area."""
+    along_x = road_side in ("south", "north")
+    span, depth = (area.w, area.h) if along_x else (area.h, area.w)
+    n = max(1, int(span // CAR_BAY_MM[0]))
+    m = max(1, int(depth // CAR_BAY_MM[1]))
+    if n * m == 1:
+        return [area]
+    bw, bd = span / n, depth / m
+    out = []
+    for i in range(n):
+        for j in range(m):
+            out.append(Rect(x=area.x + i * bw, y=area.y + j * bd, w=bw, h=bd) if along_x else
+                       Rect(x=area.x + j * bd, y=area.y + i * bw, w=bd, h=bw))
+    return out
+
+
+def _car_prims(P: list, r: Rect, road_side: str) -> None:
+    """A parked-car outline (long side along the bay's long side) and a car-entry arrow from the road."""
+    long_x = r.w >= r.h
+    L, Wd = (r.w, r.h) if long_x else (r.h, r.w)
+    cl, cw = min(4300.0, L * 0.8), min(1800.0, Wd * 0.62)
+    cx, cy = r.center
+    ch = cl * 0.12  # chamfer at the car's corners
+
+    def pt(a: float, b: float) -> Point:  # a along the car, b across it
+        return (cx + a, cy + b) if long_x else (cx + b, cy + a)
+
+    body = [(-cl / 2 + ch, -cw / 2), (cl / 2 - ch, -cw / 2), (cl / 2, -cw / 2 + ch), (cl / 2, cw / 2 - ch),
+            (cl / 2 - ch, cw / 2), (-cl / 2 + ch, cw / 2), (-cl / 2, cw / 2 - ch), (-cl / 2, -cw / 2 + ch)]
+    P.append(PolylineP("OPEN_PARKING", [pt(a, b) for a, b in body], "car", closed=True))
+    for a in (cl * 0.18, -cl * 0.26):  # windscreen and rear window
+        P.append(LineP("OPEN_PARKING", pt(a, -cw * 0.38), pt(a, cw * 0.38), "car"))
+    # entry arrow just inside the road-side edge, pointing into the bay
+    ox, oy = OUTWARD.get(road_side, (0.0, -1.0))
+    if road_side == "south":
+        ex, ey = cx, r.y
+    elif road_side == "north":
+        ex, ey = cx, r.y1
+    elif road_side == "east":
+        ex, ey = r.x1, cy
+    else:
+        ex, ey = r.x, cy
+    size = min(700.0, min(r.w, r.h) * 0.25)
+    tip = (ex - ox * size * 1.6, ey - oy * size * 1.6)
+    back = (ex - ox * size * 0.4, ey - oy * size * 0.4)
+    nx, ny = -oy, ox
+    P.append(PolygonP("OPEN_PARKING", [[tip, (back[0] + nx * size * 0.55, back[1] + ny * size * 0.55),
+                                        (back[0] - nx * size * 0.55, back[1] - ny * size * 0.55)]], "car_entry"))
+
+
+LIFT_GAP_MM = 90.0  # running clearance round the car
+LIFT_WEIGHT_MM = 200.0  # counterweight frame behind the car
+
+
+def _lift_prims(P: list, c: Rect, door: Opening | None) -> None:
+    """A lift as drawn on architects' plans: the car (crossed) in its shaft with running clearance, the
+    counterweight against the wall opposite the door, and two sliding landing-door panels in the doorway."""
+    if door is None:
+        side = "s"
+    elif door.orientation == "h":
+        side = "s" if abs(door.center[1] - c.y) <= abs(door.center[1] - c.y1) else "n"
+    else:
+        side = "w" if abs(door.center[0] - c.x) <= abs(door.center[0] - c.x1) else "e"
+    g, cw = LIFT_GAP_MM, LIFT_WEIGHT_MM
+    x0, y0, x1, y1 = c.x + g, c.y + g, c.x1 - g, c.y1 - g
+    # the counterweight takes a band along the back wall; the car the rest
+    if side == "s":
+        weight, y1 = (x0 + (x1 - x0) * 0.2, y1 - cw + g, x1 - (x1 - x0) * 0.2, y1), y1 - cw
+    elif side == "n":
+        weight, y0 = (x0 + (x1 - x0) * 0.2, y0, x1 - (x1 - x0) * 0.2, y0 + cw - g), y0 + cw
+    elif side == "w":
+        weight, x1 = (x1 - cw + g, y0 + (y1 - y0) * 0.2, x1, y1 - (y1 - y0) * 0.2), x1 - cw
+    else:
+        weight, x0 = (x0, y0 + (y1 - y0) * 0.2, x0 + cw - g, y1 - (y1 - y0) * 0.2), x0 + cw
+    for a, b in (((x0, y0), (x1, y0)), ((x1, y0), (x1, y1)), ((x1, y1), (x0, y1)), ((x0, y1), (x0, y0)),
+                 ((x0, y0), (x1, y1)), ((x0, y1), (x1, y0))):
+        P.append(LineP("STAIR", a, b, "stair_line"))
+    wx0, wy0, wx1, wy1 = weight
+    for a, b in (((wx0, wy0), (wx1, wy0)), ((wx1, wy0), (wx1, wy1)), ((wx1, wy1), (wx0, wy1)), ((wx0, wy1), (wx0, wy0))):
+        P.append(LineP("STAIR", a, b, "stair_line"))
+    if door is None:
+        return
+    # landing doors: two panels sliding to either side, drawn just inside the shaft's door wall
+    along = door.center[0] if door.orientation == "h" else door.center[1]
+    half = door.width / 2
+    face = {"s": c.y, "n": c.y1, "w": c.x, "e": c.x1}[side]
+    inward = 1 if side in ("s", "w") else -1
+    for k, (a0, a1) in enumerate(((along - half, along + 40), (along - 40, along + half))):
+        off = face + inward * (30 + k * 45)
+        a, b = ((a0, off), (a1, off)) if door.orientation == "h" else ((off, a0), (off, a1))
+        P.append(LineP("DOOR", a, b, "door", obj_id=door.id))
+
+
+def _entrance_prims(P: list, along: float, lo_face: float, hi_face: float, orientation: str, direction: str,
+                    base: float, label: str = "MAIN ENTRANCE") -> None:
+    """An entrance: a bold arrow from outside pointing in, and a tag (MAIN / SIDE ENTRANCE) beside it."""
+    ox, oy = OUTWARD[direction]
+    outer = hi_face if (ox > 0 or oy > 0) else lo_face
+
+    def at(a: float, out: float) -> Point:  # a along the wall, out = distance outside the wall face
+        return (a, outer + oy * out) if orientation == "h" else (outer + ox * out, a)
+
+    shaft_w, head_w, head_l, length = 160.0, 520.0, 420.0, 1150.0
+    tip, start = 70.0, 70.0 + length
+    ring = [at(along, tip), at(along + head_w / 2, tip + head_l), at(along + shaft_w / 2, tip + head_l),
+            at(along + shaft_w / 2, start), at(along - shaft_w / 2, start), at(along - shaft_w / 2, tip + head_l),
+            at(along - head_w / 2, tip + head_l)]
+    P.append(PolygonP("ENTRANCE", [ring], "entrance_arrow"))
+    th = base * 0.72
+    half = len(label) * 0.58 * th / 2
+    rot = 0.0 if orientation == "h" else 90.0
+    P.append(TextP("ENTRANCE", at(along + head_w / 2 + 220 + half, tip + length * 0.55), label, th, "entrance_text",
+                   rotation=rot))
+
+
+def _stair_prims(P: list, s: StairGeometry, base: float, up_to: str | None = None, down_to: str | None = None) -> None:
     c = s.rect
     along_lo, along_hi = (c.y, c.y1) if s.axis == "y" else (c.x, c.x1)
     cross_lo, cross_hi = (c.x, c.x1) if s.axis == "y" else (c.y, c.y1)
@@ -305,11 +482,20 @@ def _stair_prims(P: list, floor: FloorPlan, base: float) -> None:
     else:
         flight_lo, flight_hi = along_lo + s.landing_depth, along_hi
         land = (along_lo, along_lo + s.landing_depth)
-    # outline of flights + landing line
+    # the flights start after the floor landing at the foot (the treads run back from the turning landing)
+    run = s.treads_per_flight * s.tread_mm
+    if landing_at_hi:
+        flight_lo = max(flight_lo, flight_hi - run)
+    else:
+        flight_hi = min(flight_hi, flight_lo + run)
+    # outline of flights + landing lines (the turning landing, and the floor landing at the foot when there is one)
     for lo, hi in (f1, f2):
         P.append(PolygonP("STAIR", [[pt(flight_lo, lo), pt(flight_hi, lo), pt(flight_hi, hi), pt(flight_lo, hi)]], "stair_outline"))
     edge = land[0] if landing_at_hi else land[1]
     P.append(LineP("STAIR", pt(edge, cross_lo), pt(edge, cross_hi), "stair_line"))
+    foot = flight_lo if landing_at_hi else flight_hi
+    if abs(foot - (along_lo if landing_at_hi else along_hi)) > 1:
+        P.append(LineP("STAIR", pt(foot, cross_lo), pt(foot, cross_hi), "stair_line"))
     # treads
     n = s.treads_per_flight
     for lo, hi in (f1, f2):
@@ -331,9 +517,17 @@ def _stair_prims(P: list, floor: FloorPlan, base: float) -> None:
     hl = base * 0.9
     P.append(PolygonP("STAIR", [[tail, (tail[0] - hl * math.cos(ang - 0.4), tail[1] - hl * math.sin(ang - 0.4)),
                                  (tail[0] - hl * math.cos(ang + 0.4), tail[1] - hl * math.sin(ang + 0.4))]], "stair_head"))
-    label = "UP" if s.goes_up and not s.goes_down else "DN" if s.goes_down and not s.goes_up else "UP / DN"
-    P.append(TextP("STAIR", pt(start_al + (-1 if not landing_at_hi else 1) * base * 1.6, m1), label, base * 0.85,
-                   "stair_text"))
+    if s.goes_up and not s.goes_down:
+        label, note = "UP", f"to {up_to}" if up_to else ""
+    elif s.goes_down and not s.goes_up:
+        label, note = "DN", f"to {down_to}" if down_to else ""
+    else:
+        label, note = "UP / DN", ""
+    pos = pt(start_al + (-1 if not landing_at_hi else 1) * base * 1.6, m1)
+    P.append(TextP("STAIR", pos, label, base * 0.85, "stair_text"))
+    if note:
+        nh = _fit_text(note, base * 0.5, max(s.flight_width * 1.9, 600.0), 70.0)
+        P.append(TextP("STAIR", (pos[0], pos[1] - base * 0.85), note, nh, "stair_note"))
     del gap_mid
 
 
@@ -371,7 +565,9 @@ def _dimension_prims(P: list, plan: BuildingPlan, floor: FloorPlan, base: float)
         if b - a > 300:
             P.append(DimP("DIMENSION", (W, b), (W, a), o1, _fmt(b - a, unit), th * 0.9))
 
-    # setbacks
+    # setbacks (an irregular plot's offsets to its bounding box are not setbacks, so they are not dimensioned)
+    if plan.plot.outline_mm:
+        return
     sb = {"south": fp.y, "north": H - fp.y1, "west": fp.x, "east": W - fp.x1}
     for side, val in sb.items():
         if val <= 50:

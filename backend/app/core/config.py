@@ -29,7 +29,7 @@ class Settings(BaseSettings):
     ollama_timeout_seconds: float = 60.0
 
     generation_timeout_seconds: float = 120.0
-    max_candidates: int = 6
+    max_candidates: int = 4
     max_layout_trees: int = 240
     solver_time_limit_seconds: float = 10.0
     solver_deterministic_time_per_tree: float = 0.2

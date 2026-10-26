@@ -1,5 +1,6 @@
 import { CircleAlert } from "lucide-react";
 import { ROOM_LABELS } from "../../lib/format";
+import { HOUSE_TYPES } from "../../lib/houseTypes";
 import { floorName } from "../../lib/requirements";
 import type { RequirementsInput, RequirementsValidation } from "../../lib/types";
 import { Alert, Badge, SEVERITY_META, Skeleton, cx } from "../../components/ui";
@@ -35,7 +36,8 @@ export function ReviewStep({ req, validation, loading, error, goto, toggleAssump
           <Row k="Setbacks">{p.setbacks_known && p.setbacks ? `F ${p.setbacks.front} · R ${p.setbacks.rear} · L ${p.setbacks.left} · R ${p.setbacks.right} ${p.unit ?? ""}` : "Unknown — provisional footprint"}</Row>
         </Summary>
         <Summary title="Building & preferences" onEdit={() => goto(1)}>
-          <Row k="Floors">{req.building.floors ?? <Missing />}</Row>
+          <Row k="Type">{HOUSE_TYPES[req.building.house_type ?? "independent"].label}</Row>
+          <Row k="Floors">{req.building.floors ?? <Missing />}{req.building.lift ? " · with lift" : ""}</Row>
           <Row k="Parking">{req.building.parking ? (req.building.parking_required ? "Required" : "If it fits") : "No"}</Row>
           <Row k="Vastu">{req.preferences.vastu_enabled ? `Yes (${req.preferences.vastu_strength})` : "No"}</Row>
         </Summary>

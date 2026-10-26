@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, session } from "./api";
 import { clearDraft } from "./requirements";
 import type { AuthResult, User } from "./types";
@@ -19,8 +19,11 @@ const AuthCtx = createContext<AuthState | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<Status>("loading");
   const [user, setUser] = useState<User | null>(null);
+  // set by any sign-in: the page-load session restore (which can take a retry) must not undo it afterwards
+  const signedIn = useRef(false);
 
   const accept = useCallback((r: AuthResult) => {
+    signedIn.current = true;
     session.set(r.access_token);
     setUser(r.user);
     setStatus("authenticated");
@@ -36,7 +39,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let alive = true;
     session.refresh().then((r) => {
-      if (!alive) return;
+      if (!alive || signedIn.current) return;
       if (r) accept(r);
       else drop();
     });

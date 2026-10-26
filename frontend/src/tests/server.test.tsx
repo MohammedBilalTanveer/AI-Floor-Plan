@@ -81,11 +81,15 @@ describe("API requests", () => {
 
 describe("ServerWakeGate", () => {
   it("shows the waking screen, then continues to the page by itself", async () => {
-    mockBackend(6);
+    // asleep until the waiting screen has been seen, and no giving up meanwhile: on a busy machine the test
+    // may only look after a few hundred milliseconds
+    Object.assign(WAKE, { giveUpMs: 10_000 });
+    mockBackend(Infinity);
     render(<ServerWakeGate><p>Landing page</p></ServerWakeGate>);
     expect(await screen.findByRole("alertdialog")).toBeInTheDocument();
     expect(screen.getByText(/Starting the server/)).toBeInTheDocument();
-    expect(await screen.findByText("Server is awake")).toBeInTheDocument();
+    mockBackend(0);
+    expect(await screen.findByText("Server is awake", {}, { timeout: 3000 })).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument(), { timeout: 3000 });
     expect(screen.getByText("Landing page")).toBeInTheDocument();
   });
@@ -104,6 +108,7 @@ describe("ServerWakeGate", () => {
     expect(await screen.findByText(/didn’t wake up/, {}, { timeout: 3000 })).toBeInTheDocument();
     mockBackend(0);
     fireEvent.click(screen.getByRole("button", { name: /Try again/ }));
-    expect(await screen.findByText("Server is awake")).toBeInTheDocument();
+    // several polls at test speed: allow for a busy machine, as the other waits here do
+    expect(await screen.findByText("Server is awake", {}, { timeout: 3000 })).toBeInTheDocument();
   });
 });

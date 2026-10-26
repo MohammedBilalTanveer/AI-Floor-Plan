@@ -6,6 +6,16 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), "");
   return {
     plugins: [react()],
+    // one copy of three and react-three-fiber however a module reaches them, and the photo renderer (loaded only when
+    // a photo is taken) bundled at start-up: discovered later, Vite re-bundles the 3D libraries while a page is open,
+    // and that page then mixes two copies of react-three-fiber ("Hooks can only be used within the Canvas")
+    resolve: { dedupe: ["react", "react-dom", "three", "@react-three/fiber"] },
+    optimizeDeps: {
+      include: [
+        "three-gpu-pathtracer", "three-mesh-bvh", "three/examples/jsm/exporters/GLTFExporter.js", "three/examples/jsm/geometries/RoundedBoxGeometry.js",
+        "three/examples/jsm/libs/meshopt_decoder.module.js", "three/examples/jsm/loaders/GLTFLoader.js", "three/examples/jsm/loaders/RGBELoader.js",
+      ],
+    },
     server: {
       port: 5173,
       proxy: {

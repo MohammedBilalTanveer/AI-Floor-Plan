@@ -38,11 +38,16 @@ CSS = """
 .plot{fill:none;stroke:#5B6470;stroke-width:28;stroke-dasharray:420 120 60 120}
 .setback{fill:none;stroke:#9AA4AD;stroke-width:16;stroke-dasharray:160 110}
 .room{stroke:none}
-.open_edge{fill:url(#hatch);stroke:#8B949C;stroke-width:14;stroke-dasharray:120 90}
+.open_parking{fill:url(#hatch);stroke:#8B949C;stroke-width:14;stroke-dasharray:120 90}
+.car{fill:none;stroke:#6B7280;stroke-width:22;stroke-linejoin:round}
+.car_entry{fill:#6B7280;stroke:none}
+.open_terrace{fill:url(#dots);stroke:#5B9BC4;stroke-width:14;stroke-dasharray:60 70}
 .wall_ext{fill:#2B2F33;stroke:#1B1E21;stroke-width:6}
 .wall_int{fill:#4A5056;stroke:#2B2F33;stroke-width:5}
 .door{stroke:#30363C;stroke-width:16;fill:none}
-.door_main{stroke:#0F766E;stroke-width:26;fill:none}
+.door_main{stroke:#C2410C;stroke-width:28;fill:none}
+.entrance_arrow{fill:#C2410C;stroke:#FFFFFF;stroke-width:14}
+.entrance_text{fill:#C2410C;font-weight:800;letter-spacing:.08em}
 .swing{stroke:#6B7280;stroke-width:9;fill:none;stroke-dasharray:50 40}
 .jamb{stroke:#30363C;stroke-width:10}
 .window_frame{fill:#FFFFFF;stroke:#2A7FA8;stroke-width:10}
@@ -55,6 +60,8 @@ CSS = """
 .label{fill:#1F2328;font-weight:600;letter-spacing:.02em}
 .label_sub{fill:#4B535C;font-weight:400}
 .stair_text{fill:#0F766E;font-weight:700}
+.stair_note{fill:#0F766E;font-weight:500}
+.label_note{fill:#2F6F95;font-weight:500;font-style:italic}
 .road{stroke:#8B949C;stroke-width:22;stroke-dasharray:500 200}
 .road_text{fill:#6B7280;font-weight:600;letter-spacing:.12em}
 .dim line,.dim_setback line{stroke:#6B7280;stroke-width:8}
@@ -64,6 +71,7 @@ CSS = """
 .north_arrow{fill:#1F2328}
 .north_text{fill:#1F2328;font-weight:700}
 .zone{stroke:#C08A2B;stroke-width:10;stroke-dasharray:80 80}
+.zone_text{fill:#B7791F;fill-opacity:.55;font-weight:800}
 text{font-family:Inter,'Segoe UI',Arial,sans-serif;text-anchor:middle;dominant-baseline:central}
 """.strip()
 
@@ -140,7 +148,10 @@ def _render_drawing(d: Drawing, ox: float = 0.0) -> str:
 def _defs() -> str:
     return ('<defs><pattern id="hatch" width="220" height="220" patternUnits="userSpaceOnUse" '
             'patternTransform="rotate(45)"><rect width="220" height="220" fill="#F1F3EF"/>'
-            '<line x1="0" y1="0" x2="0" y2="220" stroke="#CBD2C8" stroke-width="18"/></pattern></defs>')
+            '<line x1="0" y1="0" x2="0" y2="220" stroke="#CBD2C8" stroke-width="18"/></pattern>'
+            '<pattern id="dots" width="260" height="260" patternUnits="userSpaceOnUse">'
+            '<rect width="260" height="260" fill="#EEF6FB"/><circle cx="65" cy="65" r="22" fill="#A9CFE6"/>'
+            '<circle cx="195" cy="195" r="22" fill="#A9CFE6"/></pattern></defs>')
 
 
 def render_floor_svg(plan: BuildingPlan, level: int, opts: DrawOptions | None = None, *, title: bool = False) -> str:

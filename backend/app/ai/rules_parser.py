@@ -2,8 +2,10 @@
 
 Handles the common phrasings of residential briefs: "30x40 ft", "1200 sq ft",
 "east facing", "road on the north", "G+1", "2BHK", "two bathrooms", per-floor
-sections ("ground floor should have ..."), parking "if feasible", Vastu and
-setbacks. Anything it cannot read is left missing so the clarification flow
+sections ("ground floor should have ..."), parking "if feasible", Vastu,
+setbacks, and house types / building features (duplex, stilt "S+2", twin,
+flats per floor, apartments, basement, lift, outside stair, double height,
+irregular plots). Anything it cannot read is left missing so the clarification flow
 asks for it; it never invents a measurement.
 """
 from __future__ import annotations
@@ -12,7 +14,8 @@ import re
 
 from app.ai.base import ParseResult
 
-WORDS = {"one": 1, "single": 1, "a": 1, "an": 1, "two": 2, "double": 2, "three": 3, "four": 4, "five": 5, "six": 6}
+WORDS = {"one": 1, "single": 1, "a": 1, "an": 1, "two": 2, "double": 2, "three": 3, "four": 4, "five": 5, "six": 6,
+         "seven": 7, "eight": 8}
 UNIT_FT = r"(?:ft|feet|foot|')"
 UNIT_M = r"(?:m|mtr|mtrs|meters?|metres?)"
 DIR = r"(north|south|east|west)"
@@ -37,11 +40,114 @@ ROOM_PATTERNS = [
 ]
 
 
+# House types, first match wins. "2BHK flat/apartment" alone is a single flat, not an apartment building.
+HOUSE_TYPE_PATTERNS = [
+    ("twin", r"\btwin\s+(?:house|houses|bungalows?|villas?|homes?)\b|semi[\s-]?detached"
+             r"|two\s+(?:houses|homes|villas|bungalows)\s+(?:side\s+by\s+side|sharing)"),
+    ("apartment", r"apartment\s+(?:building|block|complex|tower|project)|residential\s+(?:building|tower|complex)"
+                  r"|\btower\b|housing\s+society"),
+    ("flats_per_floor", r"(?:separate|independent|different)\s+(?:flats?|portions?|units?|houses?|homes?)\s+"
+                        r"(?:on|for|in)\s+(?:each|every)\s+floor"
+                        r"|each\s+floor\s+(?:as\s+|is\s+|will\s+be\s+)?(?:a\s+)?(?:separate|independent)\s+"
+                        r"(?:flat|unit|portion|house|home)"
+                        r"|builder\s+floors?|rental\s+(?:floor|portion|unit|flat)s?|floor[\s-]?wise\s+(?:flats|units)"),
+    ("stilt", r"\bstilts?\b|\bs\s*\+\s*\d{1,2}\b"),
+    ("triplex", r"\btriplex\b"),
+    ("duplex", r"\bduplex\b"),
+    ("independent", r"independent\s+(?:house|home|bungalow|villa)|\bbungalow\b|\bvilla\b"),
+]
+UNITS_PER_FLOOR = re.compile(r"(\d{1,2}|one|two|three|four|five|six|seven|eight)\s*(?:flats?|units?|apartments?|homes?)\s+"
+                             r"(?:per|on\s+each|on\s+every|in\s+each|in\s+every)\s+floor")
+IRREGULAR_PLOT = re.compile(r"(?:l[\s-]?shaped|irregular|odd[\s-]?shaped|trapezoid(?:al)?|triangular|pentagon(?:al)?"
+                            r"|non[\s-]?rectangular)\s+(?:plot|site|land|piece)")
+OUTSIDE_STAIR = re.compile(r"(?:external|outside|outdoor|exterior|separate|independent)\s+(?:stair\s*case|staircase|stairs?)"
+                           r"|stairs?\s+(?:from|on)\s+(?:the\s+)?outside")
+
+
+def _wanted(text: str, word: str) -> bool:
+    """The word is asked for and not negated ("no lift", "without a basement")."""
+    return bool(re.search(rf"\b{word}s?\b", text)) and not re.search(rf"(?:no|without|don'?t\s+need)\s+(?:a\s+|an\s+)?{word}", text)
+
+
+def _house(text: str, data: dict, fields: list[str], notes: list[str]) -> None:
+    """House type and building features. Only what the text says; nothing is inferred beyond the floor count."""
+    b, plot = data["building"], data["plot"]
+    kind = next((k for k, pat in HOUSE_TYPE_PATTERNS if re.search(pat, text)), None)
+    upf = UNITS_PER_FLOOR.search(text)
+    if upf:
+        b["units_per_floor"] = _n(upf.group(1))
+        fields.append("building.units_per_floor")
+        if kind in (None, "independent", "flats_per_floor"):
+            # several flats on each floor make an apartment building; one per floor is builder floors
+            kind = "apartment" if (b["units_per_floor"] or 1) > 1 else "flats_per_floor"
+    if kind is None and re.search(r"\b(?:apartment|flat)\b", text):
+        notes.append("Read as a single flat: it is planned as a one-floor home. "
+                     "For a whole building, say e.g. 'apartment building with 4 flats per floor'.")
+    if kind:
+        b["house_type"] = kind
+        fields.append("building.house_type")
+    s = re.search(r"\bs(?:tilts?)?\s*\+\s*(\d{1,2})\b", text)
+    if kind == "stilt" and s and "floors" not in b:
+        b["floors"] = int(s.group(1)) + 1  # the stilt floor counts as a storey
+        fields.append("building.floors")
+        notes.append(f"'S+{s.group(1)}' read as a stilt parking floor plus {s.group(1)} floor(s) above.")
+    if kind == "triplex" and "floors" not in b:
+        b["floors"] = 3
+        fields.append("building.floors")
+    if _wanted(text, "basement") or _wanted(text, "cellar"):
+        b["basement"] = True
+        fields.append("building.basement")
+    if _wanted(text, "lift") or _wanted(text, "elevator"):
+        b["lift"] = True
+        fields.append("building.lift")
+    if re.search(r"side\s+(?:door|entrance|entry|gate)", text):
+        b["side_entrance"] = not re.search(r"(?:no|without)\s+(?:a\s+)?side\s+(?:door|entrance|entry|gate)", text)
+        fields.append("building.side_entrance")
+    if OUTSIDE_STAIR.search(text):
+        b["stair_type"] = "external"
+        fields.append("building.stair_type")
+    if IRREGULAR_PLOT.search(text):
+        plot["shape"] = "irregular"
+        fields.append("plot.shape")
+    if re.search(r"double[\s-]?height|mezzanine", text):
+        living = next((r for f in data["floors"] for r in f["rooms"] if r["type"] in ("living", "family_lounge")), None)
+        if living is not None:
+            living["double_height"] = True
+            if "mezzanine" in text:
+                notes.append("'Mezzanine' read as a double-height living room.")
+        else:
+            notes.append("A double-height space was mentioned but no living room was found to apply it to.")
+
+
 def _n(tok: str) -> int:
     return int(tok) if tok.isdigit() else WORDS.get(tok, 1)
 
 
+# A floor named after its rooms ("3bhk on ground, 2 bedrooms on the first floor", "2 bedrooms upstairs").
+TRAILING_FLOORS = [
+    (r"ground(?:\s+(?:floor|level))?|downstairs", 0),
+    (r"(?:first|1st|upper)\s+floor|upstairs", 1),
+    (r"(?:second|2nd|top)\s+floor", 2),
+]
+FLOOR_NAMES = ["ground floor", "first floor", "second floor"]
+ROOM_WORD = re.compile(r"bhk|bed|bath|toilet|kitchen|living|hall|dining|pooja|puja|study|lounge|store|utility")
+
+
+def _lead_floor_names(text: str) -> str:
+    """Move a trailing floor name to the front of its clause, so the rooms that follow belong to it."""
+    out = []
+    for clause in re.split(r"([.;,\n])", text):
+        for pat, lvl in TRAILING_FLOORS:
+            m = re.match(rf"^(\s*)(.*?\S)\s+(?:(?:on|in|at|for)\s+(?:the\s+)?)?(?:{pat})\s*$", clause)
+            if m and ROOM_WORD.search(m.group(2)) and not any(re.search(fp, m.group(2)) for fp, _ in FLOOR_MARKERS):
+                clause = f"{m.group(1)}{FLOOR_NAMES[lvl]} {m.group(2)}"
+                break
+        out.append(clause)
+    return "".join(out)
+
+
 def _segments(text: str) -> list[tuple[int | None, str]]:
+    text = _lead_floor_names(text)
     marks = []
     for pat, lvl in FLOOR_MARKERS:
         for m in re.finditer(pat, text):
@@ -140,6 +246,13 @@ def parse_rules(prompt: str) -> ParseResult:
         fields.append("plot.facing")
     roads = re.findall(r"road\s+(?:is\s+)?(?:on\s+|towards\s+|to\s+)?(?:the\s+)?" + DIR, text)
     roads += re.findall(DIR + r"(?:\s+side)?\s+road", text)
+    # lists of roads: "roads on east and north", "east and north roads" (corner plots)
+    d = r"(?:north|south|east|west)"
+    for m in re.finditer(rf"roads?\s+(?:are\s+|is\s+)?(?:on|towards|to|at|along)\s+(?:the\s+|both\s+)?"
+                         rf"({d}(?:\s*(?:,|and|&)\s*(?:the\s+)?{d})+)", text):
+        roads += re.findall(DIR, m.group(1))
+    for m in re.finditer(rf"((?:{d}\s*(?:,|and|&)\s*)+{d})\s+(?:side\s+)?roads?", text):
+        roads += re.findall(DIR, m.group(1))
     if roads:
         data["plot"]["road_sides"] = list(dict.fromkeys(roads))
         fields.append("plot.road_sides")
@@ -161,7 +274,7 @@ def parse_rules(prompt: str) -> ParseResult:
 
     # ---------------------------------------------------------------- floors
     floors = None
-    g = re.search(r"\bg\s*\+\s*(\d)\b", text)
+    g = re.search(r"\bg\s*\+\s*(\d{1,2})\b", text)
     if g:
         floors = int(g.group(1)) + 1
     m = re.search(NUM + r"[\s-]*(?:floors?|stor(?:e)?y|stories|storeys|storied|level)\b", text)
@@ -198,6 +311,9 @@ def parse_rules(prompt: str) -> ParseResult:
     for lvl in sorted(by_level):
         data["floors"].append({"level": lvl, "rooms": by_level[lvl]})
         fields.append(f"floors.{lvl}.rooms")
+
+    # ---------------------------------------------------------------- house type, building features
+    _house(text, data, fields, notes)
 
     # ---------------------------------------------------------------- parking
     if re.search(r"\b(parking|car\s*porch|garage|car\s*park)\b", text):

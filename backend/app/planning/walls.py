@@ -7,12 +7,17 @@ Rules
 * A boundary between an enclosed room and an open space (parking, terrace) is
   an exterior-grade wall centred on it.
 * Open spaces get no wall on the footprint edge.
+* A footprint side shared with a neighbour (``party``) or against earth
+  (``retaining``) gets a wall of that kind, also behind open spaces.
+* A boundary between rooms of different dwelling units is a party wall.
 Walls are split per room pair so every wall knows the rooms it separates.
 """
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Mapping
 
+from app.domain.footprint import COMMON, unit_of
 from app.domain.geometry import Rect
 from app.domain.plan import WallSegment, WallSpec
 from app.domain.units import TOL_MM
@@ -25,7 +30,11 @@ def _key(v: float) -> float:
 
 
 def build_walls(level: int, cells: dict[str, Rect], room_types: dict[str, str], fp: Rect,
-                spec: WallSpec) -> list[WallSegment]:
+                spec: WallSpec, sides: Mapping[str, str] | None = None,
+                units: Mapping[str, str | None] | None = None) -> list[WallSegment]:
+    """``sides``: kind of each footprint side by world direction (missing = open); ``units``: room -> unit."""
+    sides = sides or {}
+    units = units or {}
     walls: list[WallSegment] = []
     n = 0
     for orient in ("h", "v"):
@@ -60,24 +69,28 @@ def build_walls(level: int, cells: dict[str, Rect], room_types: dict[str, str], 
             for a, b, line, low, high in segs:
                 if low is None or high is None:
                     rid = low or high
-                    if room_types[rid] in OPEN_TYPES:
-                        continue
-                    t = spec.exterior_mm
                     if high is not None:  # footprint low boundary (south / west)
-                        p0, p1 = line, line + t
                         direction = "south" if orient == "h" else "west"
                     else:
-                        p0, p1 = line - t, line
                         direction = "north" if orient == "h" else "east"
+                    side = sides.get(direction, "open")
+                    if room_types[rid] in OPEN_TYPES and side == "open":
+                        continue
+                    t = spec.party_mm if side == "party" else spec.exterior_mm
+                    p0, p1 = (line, line + t) if high is not None else (line - t, line)
                     s0, s1 = a, b
-                    kind, rooms = "exterior", [rid]
+                    kind, rooms = ("exterior" if side == "open" else side), [rid]
                 else:
                     lo_open = room_types[low] in OPEN_TYPES
                     hi_open = room_types[high] in OPEN_TYPES
                     if lo_open and hi_open:
                         continue
-                    t = spec.exterior_mm if (lo_open or hi_open) else spec.interior_mm
-                    kind = "exterior" if (lo_open or hi_open) else "interior"
+                    ul, uh = unit_of(units.get(low)), unit_of(units.get(high))
+                    if ul != uh and COMMON not in (ul, uh):  # between two homes (not a home and the common parts)
+                        t, kind = spec.party_mm, "party"
+                    else:
+                        t = spec.exterior_mm if (lo_open or hi_open) else spec.interior_mm
+                        kind = "exterior" if (lo_open or hi_open) else "interior"
                     p0, p1 = line - t / 2, line + t / 2
                     lo_lim, hi_lim = (fp.x, fp.x1) if orient == "h" else (fp.y, fp.y1)
                     s0, s1 = max(lo_lim, a - t / 2), min(hi_lim, b + t / 2)
@@ -115,7 +128,9 @@ def clear_rects(cells: dict[str, Rect], walls: list[WallSegment]) -> dict[str, R
     return out
 
 
-def exterior_sides(cell: Rect, fp: Rect) -> list[str]:
+def exterior_sides(cell: Rect, fp: Rect, sides: Mapping[str, str] | None = None) -> list[str]:
+    """World sides where the cell meets an OPEN footprint side (party / retaining sides give no daylight)."""
+    sides = sides or {}
     out = []
     if abs(cell.y - fp.y) <= TOL_MM:
         out.append("south")
@@ -125,4 +140,4 @@ def exterior_sides(cell: Rect, fp: Rect) -> list[str]:
         out.append("west")
     if abs(cell.x1 - fp.x1) <= TOL_MM:
         out.append("east")
-    return out
+    return [d for d in out if sides.get(d, "open") == "open"]

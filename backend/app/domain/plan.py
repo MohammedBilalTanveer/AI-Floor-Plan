@@ -19,6 +19,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from app.domain.footprint import FootprintSpec
 from app.domain.geometry import Rect
 from app.domain.orientation import Direction, Zone
 from app.domain.units import Unit
@@ -33,9 +34,14 @@ DIMENSION_CONVENTION = (
 
 
 class WallSpec(BaseModel):
+    """Wall thicknesses and the heights every view uses (the 2D sheets, the 3D model and its export)."""
     exterior_mm: float = 230.0
     interior_mm: float = 115.0
+    party_mm: float = 230.0  # wall shared with a neighbouring dwelling
     floor_to_floor_mm: float = 3000.0
+    slab_mm: float = 150.0  # floor slab thickness, included in floor_to_floor_mm
+    door_head_mm: float = 2100.0  # top of doors and open passages, above the finished floor
+    plinth_mm: float = 450.0  # ground floor level above the ground outside
 
 
 class RoomSpecSnapshot(BaseModel):
@@ -66,11 +72,13 @@ class RoomGeometry(BaseModel):
     is_open: bool = False
     provenance: Literal["user", "inferred"] = "user"
     spec: RoomSpecSnapshot
+    unit: str | None = None  # dwelling the room belongs to; None = the one home
+    above: str | None = None  # a void: the room on the floor below that it is open to
 
 
 class WallSegment(BaseModel):
     id: str
-    kind: Literal["exterior", "interior"]
+    kind: Literal["exterior", "interior", "party", "retaining", "corridor"]
     orientation: Literal["h", "v"]
     line: float  # y for horizontal walls, x for vertical walls (reference line)
     start: float  # along-axis start of the room boundary this wall serves
@@ -83,7 +91,7 @@ class WallSegment(BaseModel):
 
 class Opening(BaseModel):
     id: str
-    kind: Literal["main_door", "door", "opening", "window", "ventilator"]
+    kind: Literal["main_door", "side_door", "door", "opening", "window", "ventilator"]
     wall_id: str
     orientation: Literal["h", "v"]
     rooms: list[str]  # [room] for exterior openings, [a, b] for interior
@@ -127,8 +135,10 @@ class FloorPlan(BaseModel):
     walls: list[WallSegment] = Field(default_factory=list)
     openings: list[Opening] = Field(default_factory=list)
     stair: StairGeometry | None = None
+    extra_stairs: list[StairGeometry] = Field(default_factory=list)  # one per home on twin floors
     access: list[AccessEdge] = Field(default_factory=list)
     entrance_room_id: str | None = None
+    repeats: int = 1  # identical storeys this sheet stands for (an apartment's typical floor)
 
     def room(self, room_id: str) -> RoomGeometry | None:
         return next((r for r in self.rooms if r.id == room_id), None)
@@ -147,10 +157,20 @@ class PlotGeometry(BaseModel):
     footprint_provisional: bool = False
     original_unit: Unit
     north_rotation_deg: float = 0.0
+    # sides that are not open to the outside and extra entrances; None = four open sides, one road entrance
+    context: FootprintSpec | None = None
+    # irregular plots: the plot's corners (world mm); None = the rectangle 0..width_x x 0..depth_y
+    outline_mm: list[tuple[float, float]] | None = None
 
     @property
     def rect(self) -> Rect:
         return Rect(x=0, y=0, w=self.width_x_mm, h=self.depth_y_mm)
+
+    def footprint_spec(self, level: int = 0) -> FootprintSpec:
+        spec = self.context or FootprintSpec.default(self.road_side)
+        if level < 0:  # below ground every side is against earth
+            spec = spec.model_copy(update={"sides": {d: "retaining" for d in ("north", "south", "east", "west")}})
+        return spec
 
 
 class GeneratorInfo(BaseModel):
@@ -163,11 +183,34 @@ class GeneratorInfo(BaseModel):
     solver: dict[int, dict] = Field(default_factory=dict)
 
 
+class ApartmentFlat(BaseModel):
+    unit: str  # "Flat 1"
+    row: Literal["front", "rear"]  # on the road side of the corridor, or behind it
+    carpet_m2: float  # the flat's rooms, clear of walls
+    bedrooms: int
+
+
+class ApartmentSummary(BaseModel):
+    """Area statement of an apartment building (concept figures)."""
+    storeys: int  # including the stilt floor
+    typical_floors: int
+    flats_per_floor: int
+    total_flats: int
+    lifts: int
+    stairs: int
+    plate_m2: float  # built-up area of one floor (the footprint)
+    common_m2: float  # corridor and core on a typical floor
+    flats: list[ApartmentFlat]
+    total_carpet_m2: float
+    efficiency: float  # flats' carpet area / floor plate
+
+
 class BuildingPlan(BaseModel):
     id: str
     schema_version: str = PLAN_SCHEMA_VERSION
     created_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
     title: str = "Concept floor plan"
+    house_type: str = "independent"  # duplex, triplex, ... (labels on the sheet)
     plot: PlotGeometry
     wall_spec: WallSpec = Field(default_factory=WallSpec)
     floors: list[FloorPlan]
@@ -179,6 +222,7 @@ class BuildingPlan(BaseModel):
     rule_versions: dict[str, str] = Field(default_factory=dict)
     preferences: dict = Field(default_factory=dict)
     required_rooms: dict[int, list[str]] = Field(default_factory=dict)
+    apartment: ApartmentSummary | None = None
 
     def floor(self, level: int) -> FloorPlan | None:
         return next((f for f in self.floors if f.level == level), None)

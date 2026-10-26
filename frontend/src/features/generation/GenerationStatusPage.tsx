@@ -71,7 +71,10 @@ function Page({ children }: { children: React.ReactNode }) {
 
 function headline(job: Job): string {
   switch (job.state) {
-    case "completed": return `${job.result?.candidates?.length ?? 0} valid options`;
+    case "completed": {
+      const n = job.result?.candidates?.length ?? 0;
+      return n === 1 ? "1 plan that fits" : `The ${n} best plans`;
+    }
     case "needs_clarification": return "We need a few answers";
     case "failed": return job.error?.code === "NO_FEASIBLE_LAYOUT" ? "No valid layout found" : "Generation failed";
     case "cancelled": return "Cancelled";
@@ -85,7 +88,10 @@ function body(job: Job) {
     return (
       <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="text-sm text-muted">Every option below passed all hard constraints. Scores rank soft preferences only.</p>
+          <p className="max-w-2xl text-sm text-muted">
+            We tried hundreds of arrangements and kept the best few that are clearly different from each other. Every
+            plan passed all the hard checks (sizes, doors, stairs); the score ranks your preferences only.
+          </p>
           <Link to={`/jobs/${job.id}/compare`} className={buttonCls("secondary", "sm")}><Columns3 className="h-4 w-4" /> Compare side by side</Link>
         </div>
         {job.result.dropped_rooms && job.result.dropped_rooms.length > 0 && (
@@ -135,7 +141,7 @@ function CandidateCard({ c, jobId }: { c: CandidateSummary; jobId: string }) {
             <h3 className="font-display text-lg">{c.label}</h3>
             {c.rank === 1 && <Badge tone="accent">Top ranked</Badge>}
           </div>
-          <p className="text-xs text-muted">{c.validation_counts.warning ?? 0} warnings · {c.vastu.enabled ? `Vastu ${c.vastu.met}/${c.vastu.total} met` : "Vastu off"}</p>
+          <p className="text-xs text-muted">{c.validation_counts.warning ?? 0} {(c.validation_counts.warning ?? 0) === 1 ? "warning" : "warnings"} · {c.vastu.enabled ? `Vastu ${c.vastu.met}/${c.vastu.total} met` : "Vastu off"}</p>
         </div>
         <div className="text-right">
           <p className="font-display text-2xl leading-none">{Math.round(c.score.total)}</p>

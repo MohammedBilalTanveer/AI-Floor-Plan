@@ -1,0 +1,716 @@
+// The live 3D view of a plan revision. The model is rebuilt from the canonical plan whenever the revision
+// changes (never from a drawing), and the header always says which revision it shows.
+
+import { Canvas } from "@react-three/fiber";
+import { EffectComposer, N8AO } from "@react-three/postprocessing";
+import {
+  ArrowUpDown, Box as BoxIcon, Camera, ChevronsDown, ChevronsUp, Download, Eye, Footprints, LogOut, Map as MapIcon,
+  MapPin, Maximize2, Minimize2, Moon, Palette, RotateCcw, Scissors, Sofa, SquareDashed, Sun as SunIcon, X,
+} from "lucide-react";
+import { Component, type ReactNode, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { NeutralToneMapping } from "three";
+import type * as THREE from "three";
+import { cx, Segmented, Select, Spinner } from "../../components/ui";
+import type { BuildingPlan, Unit } from "../../lib/types";
+import { buildModel } from "./build";
+import { clockLabel, DEFAULT_HOUR, daylight, HOURS, TIMES } from "./daylight";
+import { disposeScene, exportGlb, exportScene } from "./exportGlb";
+import { applyLighting, disposeMaterials, makeMaterials, type Preset, PRESETS } from "./materials";
+import { mergeParts } from "./mesh";
+import { Minimap } from "./Minimap";
+import type { Layer, RoomInfo } from "./model";
+import { liftArrival, liftLanding, outsideSpot, roomSpot, sideCompass, type Side, type Spot, stairArrival, type View } from "./navigation";
+import { type PhotoProgress, PhotoRenderer, SnapshotNow } from "./Photo";
+import { type CameraPose, LAYER_TOGGLE, type Mode, type Quality, Scene, type Teleport, type Toggles, type WalkInput } from "./Scene";
+import { ActionButtons, Joystick, useTouchUI } from "./TouchControls";
+
+export interface Live3DViewProps {
+  plan: BuildingPlan;
+  /** the plan revision (version) on screen; the 3D view says which one it shows */
+  revision: number;
+  /** the floor in focus (the 2D sheet's floor) */
+  level: number;
+  onLevel?: (level: number) => void;
+  selectedRoom: string | null;
+  onSelectRoom: (roomId: string | null, level: number) => void;
+  unit: Unit;
+  /** file name for exports */
+  title: string;
+}
+
+const MODES: { value: Mode; label: string; icon: ReactNode; hint: string }[] = [
+  { value: "exterior", label: "Exterior", icon: <BoxIcon className="h-3.5 w-3.5" />, hint: "Drag to orbit · right-drag to pan · scroll to zoom · Go to: any side" },
+  { value: "top", label: "Top", icon: <SquareDashed className="h-3.5 w-3.5" />, hint: "Plan view of the floor in focus, north up · drag to pan · scroll to zoom" },
+  { value: "interior", label: "Interior", icon: <Sofa className="h-3.5 w-3.5" />, hint: "Standing in a room · drag to look around · scroll to zoom · Go to: another room" },
+  { value: "cutaway", label: "Cutaway", icon: <Scissors className="h-3.5 w-3.5" />, hint: "Floors above hidden, walls cut at 1.2 m · drag to orbit" },
+  { value: "walk", label: "Walk", icon: <Footprints className="h-3.5 w-3.5" />, hint: "Drag to look around · W A S D or the joystick to walk · ← → to turn · E for the lift or stairs · Shift to run" },
+];
+
+const SIDES: Side[] = ["front", "back", "left", "right"];
+const SIDE_NAMES: Record<Side, string> = { front: "Front · road side", back: "Back", left: "Left side", right: "Right side" };
+const HIDDEN_ROOMS = new Set(["void", "shaft", "lift"]);
+const QUALITIES: { value: Quality; label: string }[] = [{ value: "low", label: "Low" }, { value: "standard", label: "Standard" }, { value: "high", label: "High" }];
+/** samples per pixel for a photo at each quality */
+const PHOTO_SAMPLES: Record<Quality, number> = { low: 48, standard: 96, high: 200 };
+
+function storeyName(s: number): string {
+  return s < 0 ? "Basement" : s === 0 ? "Ground floor" : `Floor ${s}`;
+}
+
+const TOGGLE_LABELS: [keyof Toggles, string][] = [
+  ["roof", "Roof"], ["ceilings", "Ceilings"], ["extWalls", "Outside walls"], ["intWalls", "Inside walls"], ["doors", "Doors"],
+  ["windows", "Windows"], ["furniture", "Furniture"], ["labels", "Room labels"], ["site", "Plot & road"],
+];
+
+const DEFAULT_TOGGLES: Toggles = { roof: true, ceilings: true, extWalls: true, intWalls: true, doors: true, windows: true, furniture: true, labels: true, site: true };
+const PREFS = "planwright.viewer3d.v1";
+
+interface Prefs { toggles: Toggles; preset: Preset; hour: number; quality: Quality; minimap: boolean }
+
+/** Phones and small touch screens start on low quality; everything else on standard. */
+function defaultQuality(): Quality {
+  try {
+    return window.matchMedia("(pointer: coarse)").matches && window.innerWidth < 900 ? "low" : "standard";
+  } catch {
+    return "standard";
+  }
+}
+
+function loadPrefs(): Prefs {
+  const base: Prefs = { toggles: DEFAULT_TOGGLES, preset: "plaster", hour: DEFAULT_HOUR, quality: defaultQuality(), minimap: true };
+  try {
+    const raw = localStorage.getItem(PREFS);
+    if (!raw) return base;
+    const p = JSON.parse(raw) as Partial<Prefs> & { lighting?: string; high?: boolean };
+    // earlier settings: a day / evening switch and a high-quality flag
+    const hour = typeof p.hour === "number" ? p.hour : p.lighting === "evening" ? 17.75 : base.hour;
+    const quality = p.quality ?? (typeof p.high === "boolean" ? (p.high ? "high" : "standard") : base.quality);
+    const preset = PRESETS.some((x) => x.value === p.preset) ? p.preset! : base.preset;
+    return { ...base, ...p, preset, hour, quality, toggles: { ...DEFAULT_TOGGLES, ...(p.toggles ?? {}) } };
+  } catch {
+    return base;
+  }
+}
+
+/** WebGL can be off (old devices, some remote desktops, test runners): the 2D plan stays usable. */
+export function webglAvailable(): boolean {
+  try {
+    const c = document.createElement("canvas");
+    return !!(window.WebGLRenderingContext && (c.getContext("webgl2") || c.getContext("webgl")));
+  } catch {
+    return false;
+  }
+}
+
+class ViewerBoundary extends Component<{ children: ReactNode; onRetry: () => void; revision: number }, { error: string | null }> {
+  state = { error: null as string | null };
+
+  static getDerivedStateFromError(e: Error) {
+    return { error: e.message || "The 3D view stopped." };
+  }
+
+  componentDidUpdate(prev: { revision: number }) {
+    if (prev.revision !== this.props.revision && this.state.error) this.setState({ error: null });
+  }
+
+  render() {
+    if (this.state.error) {
+      return (
+        <Notice title="The 3D view could not be built">
+          {this.state.error} The 2D plan is unaffected.
+          <button type="button" className="mt-3 block rounded-md border border-line px-3 py-1.5 text-xs font-medium hover:bg-sunken"
+            onClick={() => { this.setState({ error: null }); this.props.onRetry(); }}>Try again</button>
+        </Notice>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+function Notice({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div className="flex h-full items-center justify-center bg-sunken/50 p-6 text-center">
+      <div className="max-w-sm text-sm">
+        <p className="font-semibold text-ink">{title}</p>
+        <div className="mt-1 text-muted">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+export default function Live3DView(props: Live3DViewProps) {
+  const [supported] = useState(webglAvailable);
+  const [attempt, setAttempt] = useState(0);
+  if (!supported) {
+    return (
+      <Notice title="3D needs WebGL">
+        This browser or device has WebGL switched off, so the live 3D view cannot run here. The 2D plan, checks and
+        exports all work. Try a current Chrome, Edge, Firefox or Safari with hardware acceleration on.
+      </Notice>
+    );
+  }
+  return (
+    <ViewerBoundary key={attempt} onRetry={() => setAttempt((a) => a + 1)} revision={props.revision}>
+      <Viewer {...props} />
+    </ViewerBoundary>
+  );
+}
+
+/** A photo being made, or made. */
+type PhotoState =
+  | { phase: "tracing"; progress: PhotoProgress; finishNow: boolean }
+  | { phase: "snapshot"; note: string }
+  | { phase: "done"; jpeg: string; note: string | null };
+
+const toolBtn = "flex items-center gap-1 rounded-md border border-line px-2 py-1 text-xs font-medium hover:bg-sunken";
+
+function Viewer({ plan, revision, level, onLevel, selectedRoom, onSelectRoom, unit, title }: Live3DViewProps) {
+  const [prefs, setPrefs] = useState<Prefs>(loadPrefs);
+  const [mode, setMode] = useState<Mode>("exterior");
+  const [focus, setFocus] = useState(level);
+  const [resetKey, setResetKey] = useState(0);
+  const [lost, setLost] = useState(false);
+  const [menu, setMenu] = useState<"go" | "show" | "time" | null>(null);
+  // the side of the building framed outside (null: the usual three-quarter view from the road)
+  const [view, setView] = useState<View | null>(null);
+  // the room the interior camera stands in: set on entering the view and by "Go to", never by clicking around
+  const [inside, setInside] = useState<string | null>(selectedRoom);
+  const [teleport, setTeleport] = useState<Teleport | null>(null);
+  const [walkRoom, setWalkRoom] = useState<RoomInfo | null>(null);
+  const [walkHint, setWalkHint] = useState(false);
+  const jumps = useRef(0);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
+  const [photo, setPhoto] = useState<PhotoState | null>(null);
+  const [full, setFull] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const walk = useRef<WalkInput>({ forward: 0, turn: 0, strafe: 0 });
+  const [running, setRunning] = useState(false);
+  const touchUI = useTouchUI();
+  const [liftOpen, setLiftOpen] = useState(false);
+  const pose = useRef<CameraPose>({ x: 0, z: 0, yaw: 0 });
+
+  useEffect(() => {
+    try { localStorage.setItem(PREFS, JSON.stringify(prefs)); } catch { /* a convenience only */ }
+  }, [prefs]);
+  useEffect(() => {
+    const sync = () => setFull(document.fullscreenElement === box.current && !!box.current);
+    document.addEventListener("fullscreenchange", sync);
+    return () => document.removeEventListener("fullscreenchange", sync);
+  }, []);
+
+  // the 2D sheet's floor and the 3D focus follow each other (a repeated floor maps to its first storey)
+  const levelOf = useRef(new Map<number, number>());
+  useEffect(() => {
+    // keep a chosen storey of a repeated typical floor when the 2D sheet shows that floor
+    setFocus((f) => (levelOf.current.get(f) === level ? f : level));
+  }, [level]);
+
+  // the model follows the plan revision; while a new one builds, the old one stays on screen
+  const shown = useDeferredValue({ plan, revision });
+  const updating = shown.revision !== revision || shown.plan !== plan;
+  const cutting = mode === "cutaway" || mode === "top";
+  const model = useMemo(
+    () => buildModel(shown.plan, { cut: cutting ? { storey: focus, height: mode === "top" ? 1.4 : 1.2 } : null }),
+    [shown.plan, cutting, focus, mode],
+  );
+  // furniture models draw themselves (see Scene); their boxes stand in where models are not drawn
+  // (the street round the plot is drawn by the scene, a neighbour at a time, so one in the way can be hidden)
+  const merged = useMemo(() => mergeParts(model.parts.filter((x) => !x.model && x.layer !== "context")), [model]);
+  const fallback = useMemo(() => mergeParts(model.parts.filter((x) => x.model)), [model]);
+  useEffect(() => () => [...merged, ...fallback].forEach((m) => m.geometry.dispose()), [merged, fallback]);
+  const materials = useMemo(() => makeMaterials(prefs.preset), [prefs.preset]);
+  useEffect(() => () => disposeMaterials(materials), [materials]);
+  const light = useMemo(() => daylight(prefs.hour), [prefs.hour]);
+  useEffect(() => applyLighting(materials, light.lamps), [materials, light.lamps]);
+
+  const storeys = model.storeys;
+  levelOf.current = new Map(storeys.map((s) => [s.storey, s.level]));
+  const focusStorey = storeys.some((s) => s.storey === focus) ? focus : storeys[0].storey;
+  const setStorey = (s: number) => {
+    setFocus(s);
+    const st = storeys.find((x) => x.storey === s);
+    if (st && onLevel) onLevel(st.level);
+  };
+  const toggle = (k: keyof Toggles) => setPrefs((p) => ({ ...p, toggles: { ...p.toggles, [k]: !p.toggles[k] } }));
+  const layerOn = (layer: Layer) => {
+    const t = LAYER_TOGGLE[layer];
+    return t ? prefs.toggles[t] : true;
+  };
+  const openMenu = (m: "go" | "show" | "time") => setMenu((cur) => (cur === m ? null : m));
+
+  const download = async () => {
+    setExporting(true);
+    setExportError(null);
+    let scene: THREE.Scene | null = null;
+    try {
+      scene = exportScene(model, materials, layerOn);
+      const glb = await exportGlb(scene);
+      const url = URL.createObjectURL(new Blob([glb], { type: "model/gltf-binary" }));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${title.replace(/[^\w.-]+/g, "_")}_v${shown.revision}.glb`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+    } catch (e) {
+      setExportError(e instanceof Error ? e.message : "The 3D export failed.");
+    } finally {
+      if (scene) disposeScene(scene);
+      setExporting(false);
+    }
+  };
+
+  const takePhoto = () => {
+    setMenu(null);
+    setPhoto({ phase: "tracing", progress: { samples: 0, target: PHOTO_SAMPLES[prefs.quality] }, finishNow: false });
+  };
+  const savePhoto = (jpeg: string) => {
+    const a = document.createElement("a");
+    a.href = jpeg;
+    a.download = `${title.replace(/[^\w.-]+/g, "_")}_v${shown.revision}_photo.jpg`;
+    a.click();
+  };
+  const toggleFull = () => {
+    if (document.fullscreenElement) void document.exitFullscreen?.();
+    else void box.current?.requestFullscreen?.().catch(() => undefined);
+  };
+
+  const changeMode = (m: Mode) => {
+    if (m === "interior") setInside(selectedRoom);
+    if (m === "exterior") setView(null);
+    if (m === "walk") setWalkHint(true);
+    setMode(m);
+  };
+  useEffect(() => {
+    if (!walkHint) return;
+    const t = setTimeout(() => setWalkHint(false), 7000);
+    return () => clearTimeout(t);
+  }, [walkHint]);
+
+  // "Go to": a side of the building or a room; walking, it moves the walker there
+  const walkTo = (storey: number, spot: Spot) => {
+    if (storey !== focusStorey) setStorey(storey);
+    jumps.current += 1;
+    setTeleport({ ...spot, storey, n: jumps.current });
+  };
+  const goSide = (side: View) => {
+    setMenu(null);
+    if (mode === "walk" && side !== "above") {
+      const ground = storeys.some((s) => s.storey === 0) ? 0 : storeys[0].storey;
+      walkTo(ground, outsideSpot(model, shown.plan.plot.road_side, side));
+      return;
+    }
+    setMode("exterior");
+    setView(side);
+    setResetKey((k) => k + 1);
+  };
+  const goRoom = (room: RoomInfo) => {
+    setMenu(null);
+    if (mode === "walk") {
+      walkTo(room.storey, roomSpot(model, room));
+      return;
+    }
+    if (room.storey !== focusStorey) setStorey(room.storey);
+    setInside(room.id);
+    onSelectRoom(room.id, room.level);
+    setMode("interior");
+    setResetKey((k) => k + 1);
+  };
+  const goRooms = model.rooms.filter((r) => r.storey === focusStorey && !HIDDEN_ROOMS.has(r.type));
+  const byUnit = new Map<string, RoomInfo[]>();
+  for (const r of goRooms) byUnit.set(r.unit ?? "", [...(byUnit.get(r.unit ?? "") ?? []), r]);
+  // on the stairs, walking: up or down a floor
+  const stairUp = walkRoom?.type === "staircase" ? storeys.find((s) => s.storey === focusStorey + 1) : undefined;
+  const stairDown = walkRoom?.type === "staircase" ? storeys.find((s) => s.storey === focusStorey - 1) : undefined;
+  const climb = (to: number) => {
+    const spot = walkRoom && stairArrival(model, walkRoom, to);
+    if (spot) walkTo(to, spot);
+  };
+  // at the lift: its hall on this floor, and every floor it serves
+  const landing = mode === "walk" ? liftLanding(model, focusStorey) : null;
+  const atLift = !!landing && walkRoom?.id === landing.hall.id;
+  const liftFloors = storeys.filter((s) => liftLanding(model, s.storey));
+  const ride = (to: number) => {
+    const spot = liftArrival(model, to);
+    setLiftOpen(false);
+    if (spot) walkTo(to, spot);
+  };
+  // what E (the action button) does here: the lift (up a floor, back to the lowest from the top), else the stairs
+  const nextLift = liftFloors.find((s) => s.storey > focusStorey) ?? liftFloors.find((s) => s.storey !== focusStorey);
+  const action = atLift && nextLift ? { label: `Lift to ${storeyName(nextLift.storey)}`, run: () => ride(nextLift.storey) }
+    : stairUp ? { label: `Up to ${storeyName(stairUp.storey)}`, run: () => climb(stairUp.storey) }
+      : stairDown ? { label: `Down to ${storeyName(stairDown.storey)}`, run: () => climb(stairDown.storey) } : null;
+  const actionRef = useRef(action);
+  actionRef.current = action;
+  useEffect(() => {
+    if (mode !== "walk") return;
+    const key = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (e.code !== "KeyE" || e.repeat || (t && ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName))) return;
+      actionRef.current?.run();
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [mode]);
+  useEffect(() => { walk.current.run = running ? 1 : 0; }, [running]);
+  useEffect(() => { if (!atLift) setLiftOpen(false); }, [atLift]);
+
+  // walking: the controls of this device (keyboard on a laptop or desktop, the on-screen ones on a phone or tablet)
+  const hint = mode === "walk"
+    ? touchUI ? "Drag to look around · joystick to walk · Run to go faster · E for the lift or stairs"
+      : "Drag to look around · W A S D or arrow keys to walk · ← → to turn · E for the lift or stairs · Shift to run"
+    : MODES.find((m) => m.value === mode)!.hint;
+  const tracing = photo?.phase === "tracing";
+  const busy = photo !== null && photo.phase !== "done";
+  const night = light.lamps > 0.5;
+  const minimapRoom = mode === "walk" ? walkRoom?.id ?? null : mode === "interior" ? inside : selectedRoom;
+
+  return (
+    <div ref={box} className="relative flex h-full flex-col overflow-hidden rounded-xl border border-line bg-surface">
+      {/* toolbar: what to look at · how it looks · what to take away */}
+      <div className="flex flex-wrap items-center gap-2 border-b border-line p-2">
+        <Segmented ariaLabel="3D view" size="sm" value={mode} onChange={changeMode}
+          options={MODES.map((m) => ({ value: m.value, label: <span className="flex items-center gap-1">{m.icon}<span className="hidden md:inline">{m.label}</span></span> }))} />
+        {storeys.length > 1 && (
+          <Select aria-label="Floor in focus" value={String(focusStorey)} onChange={(e) => setStorey(Number(e.target.value))} className="!w-auto !py-1 text-xs">
+            {storeys.map((s) => <option key={s.storey} value={s.storey}>{storeyName(s.storey)}</option>)}
+          </Select>
+        )}
+        <div className="relative">
+          <button type="button" aria-expanded={menu === "go"} onClick={() => openMenu("go")} className={toolBtn}>
+            <MapPin className="h-3.5 w-3.5" /> Go to
+          </button>
+          {menu === "go" && (
+            <div className="absolute left-0 top-full z-20 mt-1 max-h-[60vh] w-64 overflow-y-auto rounded-lg border border-line bg-surface p-2 text-xs shadow-lg"
+              role="menu" aria-label="Go to">
+              <p className="px-1.5 pb-1 pt-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted">Outside</p>
+              {SIDES.map((s) => (
+                <button key={s} type="button" role="menuitem" onClick={() => goSide(s)}
+                  className="flex w-full items-center justify-between rounded px-1.5 py-1 text-left hover:bg-sunken">
+                  <span>{SIDE_NAMES[s]}</span>
+                  <span className="capitalize text-muted">{sideCompass(shown.plan.plot.road_side, s)}</span>
+                </button>
+              ))}
+              {mode !== "walk" && (
+                <button type="button" role="menuitem" onClick={() => goSide("above")}
+                  className="flex w-full items-center rounded px-1.5 py-1 text-left hover:bg-sunken">From above</button>
+              )}
+              <p className="mt-1.5 border-t border-line px-1.5 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-wide text-muted">
+                Rooms · {storeyName(focusStorey)}
+              </p>
+              {[...byUnit.entries()].map(([u, rooms]) => (
+                <div key={u || "home"}>
+                  {byUnit.size > 1 && u && <p className="px-1.5 pt-1 text-[10px] text-muted">{u === "common" ? "Common areas" : u}</p>}
+                  {rooms.map((r) => (
+                    <button key={r.id} type="button" role="menuitem" onClick={() => goRoom(r)}
+                      className={cx("flex w-full items-center rounded px-1.5 py-1 text-left hover:bg-sunken", r.id === selectedRoom && "font-semibold text-accent")}>
+                      {r.name}
+                    </button>
+                  ))}
+                </div>
+              ))}
+              {storeys.length > 1 && <p className="px-1.5 pt-1.5 text-[10px] text-muted">Rooms on other floors: choose the floor first.</p>}
+            </div>
+          )}
+        </div>
+
+        <span className="mx-0.5 hidden h-5 w-px bg-line md:block" aria-hidden />
+        {/* on a phone, the style and the time of day are in the Show menu (the toolbar stays one or two rows) */}
+        <label className="hidden items-center gap-1 text-xs md:flex" title={PRESETS.find((x) => x.value === prefs.preset)?.hint}>
+          <Palette className="h-3.5 w-3.5 text-muted" aria-hidden />
+          <Select aria-label="Style" value={prefs.preset} onChange={(e) => setPrefs((p) => ({ ...p, preset: e.target.value as Preset }))} className="!w-auto !py-1 text-xs">
+            {PRESETS.map((x) => <option key={x.value} value={x.value}>{x.label}</option>)}
+          </Select>
+        </label>
+        <div className="relative hidden md:block">
+          <button type="button" aria-expanded={menu === "time"} onClick={() => openMenu("time")} className={toolBtn} title="Time of day"
+            aria-label={`Time of day, ${clockLabel(prefs.hour)}`}>
+            {night ? <Moon className="h-3.5 w-3.5" /> : <SunIcon className="h-3.5 w-3.5" />} {clockLabel(prefs.hour)}
+          </button>
+          {menu === "time" && (
+            <div className="absolute left-0 top-full z-20 mt-1 w-72 rounded-lg border border-line bg-surface p-3 text-xs shadow-lg" role="group" aria-label="Time of day">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold">Time of day</span>
+                <span className="tabular-nums text-muted">{clockLabel(prefs.hour)}</span>
+              </div>
+              <input type="range" aria-label="Time of day" min={HOURS[0]} max={HOURS[1]} step={0.25} value={prefs.hour}
+                onChange={(e) => setPrefs((p) => ({ ...p, hour: Number(e.target.value) }))}
+                className="mt-2 w-full accent-[rgb(15_118_110)]" />
+              <div className="mt-2 flex flex-wrap gap-1">
+                {TIMES.map((t) => (
+                  <button key={t.label} type="button" onClick={() => setPrefs((p) => ({ ...p, hour: t.hour }))}
+                    className={cx("rounded border px-2 py-0.5", Math.abs(prefs.hour - t.hour) < 0.01 ? "border-accent bg-accent text-white" : "border-line hover:bg-sunken")}>
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+              <p className="mt-2 text-[11px] leading-snug text-muted">
+                The sun moves over the plot as it really would: morning sun from the east, noon from the south, evening from
+                the west. From sunset the lamps, the cove lights and the lit windows come on.
+              </p>
+            </div>
+          )}
+        </div>
+        <div className="relative">
+          <button type="button" aria-expanded={menu === "show"} onClick={() => openMenu("show")} className={toolBtn}>
+            <Eye className="h-3.5 w-3.5" /> Show
+          </button>
+          {menu === "show" && (
+            <div className="absolute left-0 top-full z-20 mt-1 max-h-[65vh] w-64 overflow-y-auto rounded-lg border border-line bg-surface p-2 text-xs shadow-lg"
+              role="group" aria-label="What to show">
+              <div className="space-y-2 border-b border-line px-1.5 pb-2 md:hidden">
+                <label className="block">
+                  <span className="text-muted">Style</span>
+                  <Select aria-label="Style (menu)" value={prefs.preset} onChange={(e) => setPrefs((p) => ({ ...p, preset: e.target.value as Preset }))} className="mt-1 !py-1 text-xs">
+                    {PRESETS.map((x) => <option key={x.value} value={x.value}>{x.label}</option>)}
+                  </Select>
+                </label>
+                <label className="block">
+                  <span className="flex justify-between text-muted"><span>Time of day</span><span className="tabular-nums">{clockLabel(prefs.hour)}</span></span>
+                  <input type="range" aria-label="Time of day (menu)" min={HOURS[0]} max={HOURS[1]} step={0.25} value={prefs.hour}
+                    onChange={(e) => setPrefs((p) => ({ ...p, hour: Number(e.target.value) }))} className="mt-1 w-full accent-[rgb(15_118_110)]" />
+                </label>
+                <div className="flex flex-wrap gap-1">
+                  {TIMES.map((t) => (
+                    <button key={t.label} type="button" onClick={() => setPrefs((p) => ({ ...p, hour: t.hour }))}
+                      className={cx("rounded border px-2 py-0.5", Math.abs(prefs.hour - t.hour) < 0.01 ? "border-accent bg-accent text-white" : "border-line")}>
+                      {t.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              {TOGGLE_LABELS.map(([k, label]) => (
+                <label key={k} className="flex items-center gap-2 rounded px-1.5 py-1 hover:bg-sunken">
+                  <input type="checkbox" checked={prefs.toggles[k]} onChange={() => toggle(k)} className="accent-[rgb(15_118_110)]" /> {label}
+                </label>
+              ))}
+              <label className="flex items-center gap-2 rounded px-1.5 py-1 hover:bg-sunken">
+                <input type="checkbox" checked={prefs.minimap} onChange={() => setPrefs((p) => ({ ...p, minimap: !p.minimap }))} className="accent-[rgb(15_118_110)]" /> Minimap
+              </label>
+              <hr className="my-1.5 border-line" />
+              <div className="px-1.5 py-1">
+                <span className="text-muted">Quality</span>
+                <div className="mt-1">
+                  <Segmented ariaLabel="Quality" size="sm" value={prefs.quality} onChange={(v) => setPrefs((p) => ({ ...p, quality: v }))} options={QUALITIES} />
+                </div>
+                <p className="mt-1 text-[10px] leading-snug text-muted">Low suits phones; High sharpens shadows and edges on a fast computer.</p>
+              </div>
+            </div>
+          )}
+        </div>
+
+        <div className="ml-auto flex items-center gap-1">
+          <button type="button" onClick={takePhoto} disabled={busy || lost}
+            title="Render a near-photo still of this view (path traced: light bounces round the rooms)"
+            className="flex items-center gap-1 rounded-md bg-accent px-2.5 py-1 text-xs font-semibold text-white shadow-sm hover:bg-accent/90 disabled:opacity-50">
+            <Camera className="h-3.5 w-3.5" /> Photo
+          </button>
+          <button type="button" onClick={toggleFull} aria-label={full ? "Leave full screen" : "Full screen"} title={full ? "Leave full screen" : "Full screen"}
+            className="rounded-md border border-line p-1.5 hover:bg-sunken">
+            {full ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+          </button>
+          <button type="button" onClick={() => setResetKey((k) => k + 1)} aria-label="Reset camera" title="Reset camera"
+            className="rounded-md border border-line p-1.5 hover:bg-sunken"><RotateCcw className="h-3.5 w-3.5" /></button>
+          <button type="button" onClick={download} disabled={exporting} title="Download the 3D model (GLB) of what is shown" className={cx(toolBtn, "disabled:opacity-50")}>
+            {exporting ? <Spinner className="h-3.5 w-3.5" /> : <Download className="h-3.5 w-3.5" />} GLB
+          </button>
+        </div>
+      </div>
+
+      {/* canvas */}
+      <div className="relative min-h-0 flex-1 touch-none" onPointerDown={() => { if (menu) setMenu(null); }}>
+        {lost ? (
+          <Notice title="The 3D view lost its graphics context">
+            The browser reset the graphics card connection (often after sleep or with many tabs open).
+            <button type="button" className="mt-3 block w-full rounded-md border border-line px-3 py-1.5 text-xs font-medium hover:bg-sunken"
+              onClick={() => setLost(false)}>Restart the 3D view</button>
+          </Notice>
+        ) : (
+          <Canvas shadows="soft" dpr={prefs.quality === "high" ? [1, 2] : prefs.quality === "standard" ? [1, 1.5] : [1, 1]}
+            gl={{ antialias: prefs.quality !== "low", preserveDrawingBuffer: true }}
+            aria-label={`3D model of ${title}, version ${shown.revision}`}
+            onCreated={({ gl }) => {
+              // Khronos PBR Neutral: true colours for plaster, timber and the sky photo, only highlights rolled off
+              gl.toneMapping = NeutralToneMapping;
+              gl.domElement.addEventListener("webglcontextlost", (e) => { e.preventDefault(); setLost(true); });
+            }}
+            onPointerMissed={() => mode !== "walk" && mode !== "interior" && onSelectRoom(null, storeys.find((s) => s.storey === focusStorey)?.level ?? 0)}>
+            <Scene plan={shown.plan} model={model} merged={merged} fallback={fallback} materials={materials} mode={mode} daylight={light}
+              toggles={prefs.toggles} focus={focusStorey} selected={selectedRoom} inside={inside} unit={unit} quality={prefs.quality} resetKey={resetKey}
+              walk={walk} view={view} teleport={teleport} onWalkRoom={setWalkRoom} photo={busy} pose={pose} onWalkStorey={setStorey}
+              onPick={(id, storey) => {
+                // inside, a click on a wall or the sky keeps the room selected
+                if (!id && (mode === "interior" || mode === "walk")) return;
+                onSelectRoom(id, storeys.find((s) => s.storey === storey)?.level ?? 0);
+              }} />
+            {/* contact shadows in corners and under furniture: what makes a real-time room read as real (not on low, nor while a
+                photo is traced: the path tracer draws the frame itself) */}
+            {!busy && prefs.quality !== "low" && (
+              <EffectComposer multisampling={prefs.quality === "high" ? 4 : 0}>
+                <N8AO aoRadius={0.6} intensity={2.2} distanceFalloff={0.5} halfRes={prefs.quality !== "high"} quality={prefs.quality === "high" ? "high" : "performance"} />
+              </EffectComposer>
+            )}
+            {tracing && (
+              <PhotoRenderer target={photo.progress.target} finishNow={photo.finishNow} own={Object.values(materials)}
+                onProgress={(progress) => setPhoto((p) => (p?.phase === "tracing" ? { ...p, progress } : p))}
+                onDone={(jpeg) => setPhoto({ phase: "done", jpeg, note: null })}
+                onError={(msg) => setPhoto({ phase: "snapshot", note: `Path tracing is not available on this device (${msg}); this is the live view instead.` })} />
+            )}
+            {photo?.phase === "snapshot" && (
+              <SnapshotNow onDone={(jpeg) => setPhoto((p) => ({ phase: "done", jpeg, note: p?.phase === "snapshot" ? p.note : null }))} />
+            )}
+          </Canvas>
+        )}
+
+        {/* the minimap: where you are and which way you look */}
+        {prefs.minimap && !lost && !busy && mode !== "top" && (
+          <div className={cx("pointer-events-none absolute right-3 hidden sm:block", mode === "walk" ? "top-14" : "top-3")}>
+            <Minimap model={model} storey={focusStorey} pose={pose} current={minimapRoom} roadSide={shown.plan.plot.road_side} onRoom={goRoom} />
+          </div>
+        )}
+        {!prefs.minimap && !lost && !busy && mode !== "top" && (
+          <button type="button" onClick={() => setPrefs((p) => ({ ...p, minimap: true }))} aria-label="Show the minimap" title="Show the minimap"
+            className={cx("absolute right-3 hidden rounded-md border border-line bg-surface/90 p-1.5 shadow sm:block", mode === "walk" ? "top-14" : "top-3")}>
+            <MapIcon className="h-3.5 w-3.5" />
+          </button>
+        )}
+
+        {mode === "walk" && !lost && !busy && (
+          <>
+            {walkHint && (
+              <div role="note" className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-lg border border-line bg-surface/95 px-4 py-2 text-center text-sm shadow">
+                <span className="font-medium">Drag to look around</span>
+                {touchUI ? (
+                  <span className="block text-xs text-muted">Joystick to walk · Run to go faster · E at the lift or the stairs</span>
+                ) : (
+                  <span className="block text-xs text-muted">W A S D or arrow keys to walk · ← → to turn · Shift to run · E at the lift</span>
+                )}
+                <span className="block text-xs text-muted">Walk up the stairs to the next floor · Go to: any room or side</span>
+              </div>
+            )}
+            {walkRoom && (
+              <div className="pointer-events-none absolute left-3 top-3 rounded-md bg-ink/75 px-2 py-1 text-[11px] font-medium text-white">
+                {walkRoom.name} · {storeyName(walkRoom.storey)}
+              </div>
+            )}
+            {atLift && (
+              <div className={cx("absolute left-1/2 flex max-w-[calc(100%-1.5rem)] -translate-x-1/2 flex-col items-center gap-1.5", touchUI ? "bottom-36" : "bottom-3")}>
+                {liftOpen && (
+                  <div role="menu" aria-label="Lift" className="flex flex-wrap justify-center gap-1 rounded-lg border border-line bg-surface/95 p-1.5 shadow-lg">
+                    {liftFloors.map((s) => (
+                      <button key={s.storey} type="button" role="menuitem" disabled={s.storey === focusStorey} onClick={() => ride(s.storey)}
+                        className={cx("rounded-md px-2.5 py-1 text-xs font-medium", s.storey === focusStorey ? "bg-accent text-white" : "hover:bg-sunken")}>
+                        {storeyName(s.storey)}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <button type="button" onClick={() => setLiftOpen((v) => !v)} aria-expanded={liftOpen}
+                  className="flex items-center gap-1 rounded-md border border-line bg-surface/95 px-3 py-1.5 text-xs font-medium shadow hover:bg-sunken">
+                  <ArrowUpDown className="h-4 w-4" /> Take the lift
+                </button>
+              </div>
+            )}
+            {!atLift && !touchUI && (stairUp || stairDown) && (
+              <div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 gap-2">
+                {stairUp && (
+                  <button type="button" onClick={() => climb(stairUp.storey)}
+                    className="flex items-center gap-1 rounded-md border border-line bg-surface/95 px-3 py-1.5 text-xs font-medium shadow hover:bg-sunken">
+                    <ChevronsUp className="h-4 w-4" /> Up to {storeyName(stairUp.storey)}
+                  </button>
+                )}
+                {stairDown && (
+                  <button type="button" onClick={() => climb(stairDown.storey)}
+                    className="flex items-center gap-1 rounded-md border border-line bg-surface/95 px-3 py-1.5 text-xs font-medium shadow hover:bg-sunken">
+                    <ChevronsDown className="h-4 w-4" /> Down to {storeyName(stairDown.storey)}
+                  </button>
+                )}
+              </div>
+            )}
+            {/* phones and tablets: a joystick, the action button (E) and run; laptops and desktops use the keyboard */}
+            {touchUI && (
+              <>
+                <div className="absolute bottom-3 left-3" aria-label="Walk controls">
+                  <Joystick walk={walk} />
+                </div>
+                <div className="absolute bottom-3 right-3">
+                  <ActionButtons action={action?.label ?? null} onAction={() => action?.run()} running={running} onRun={() => setRunning((v) => !v)} />
+                </div>
+              </>
+            )}
+            {!touchUI && action && (
+              <div className="pointer-events-none absolute bottom-3 right-3 rounded-md bg-ink/75 px-2 py-1 text-[11px] font-medium text-white">
+                Press <kbd className="rounded bg-white/20 px-1">E</kbd>: {action.label}
+              </div>
+            )}
+            <button type="button" onClick={() => changeMode("exterior")}
+              className="absolute right-3 top-3 flex items-center gap-1 rounded-md border border-line bg-surface/95 px-2.5 py-1.5 text-xs font-medium shadow">
+              <LogOut className="h-3.5 w-3.5" /> Exit walkthrough
+            </button>
+          </>
+        )}
+
+        {/* a photo in the making: the view is held still until it is done */}
+        {busy && (
+          <div className="absolute inset-0 z-10 flex items-end justify-center bg-transparent p-4" role="status" aria-live="polite">
+            <div className="w-full max-w-sm rounded-lg border border-line bg-surface/95 p-3 text-xs shadow-lg">
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-1.5 font-semibold"><Spinner className="h-3.5 w-3.5" /> Rendering the photo…</span>
+                {tracing && <span className="tabular-nums text-muted">{photo.progress.samples} / {photo.progress.target}</span>}
+              </div>
+              {tracing && (
+                <>
+                  <div className="mt-2 h-1.5 overflow-hidden rounded bg-sunken">
+                    <div className="h-full bg-accent transition-[width]" style={{ width: `${Math.min(100, (100 * photo.progress.samples) / photo.progress.target)}%` }} />
+                  </div>
+                  <p className="mt-1.5 text-[11px] text-muted">
+                    {photo.progress.samples === 0
+                      ? "Preparing the renderer: the first photo takes up to a minute while the graphics card gets ready."
+                      : "The picture sharpens as light is traced. Save now keeps it as it is."}
+                  </p>
+                  <div className="mt-2 flex justify-end gap-1.5">
+                    <button type="button" onClick={() => setPhoto(null)} className="rounded-md border border-line px-2.5 py-1 font-medium hover:bg-sunken">Cancel</button>
+                    <button type="button" onClick={() => setPhoto((p) => (p?.phase === "tracing" ? { ...p, finishNow: true } : p))}
+                      className="rounded-md bg-accent px-2.5 py-1 font-semibold text-white hover:bg-accent/90">Save now</button>
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        )}
+        {photo?.phase === "done" && (
+          <div className="absolute inset-0 z-20 flex items-center justify-center bg-ink/60 p-4" role="dialog" aria-modal="true" aria-label="Photo">
+            <div className="flex max-h-full w-full max-w-4xl flex-col overflow-hidden rounded-xl border border-line bg-surface shadow-pop">
+              <div className="flex items-center justify-between border-b border-line px-3 py-2 text-sm">
+                <span className="font-semibold">Photo · {clockLabel(prefs.hour)} · {PRESETS.find((x) => x.value === prefs.preset)?.label}</span>
+                <button type="button" onClick={() => setPhoto(null)} aria-label="Close the photo" className="rounded p-1 hover:bg-sunken"><X className="h-4 w-4" /></button>
+              </div>
+              <img src={photo.jpeg} alt={`Rendered photo of ${title}`} className="min-h-0 flex-1 object-contain" />
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-3 py-2 text-xs">
+                <span className="text-muted">{photo.note ?? "Concept visualisation: materials and furniture are indicative."}</span>
+                <span className="flex gap-1.5">
+                  <button type="button" onClick={() => setPhoto(null)} className="rounded-md border border-line px-2.5 py-1 font-medium hover:bg-sunken">Close</button>
+                  <button type="button" onClick={() => savePhoto(photo.jpeg)}
+                    className="flex items-center gap-1 rounded-md bg-accent px-2.5 py-1 font-semibold text-white hover:bg-accent/90">
+                    <Download className="h-3.5 w-3.5" /> Download JPG
+                  </button>
+                </span>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* status */}
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-line px-3 py-1.5 text-[11px] text-muted">
+        <span className="flex items-center gap-1.5">
+          <span className={cx("h-1.5 w-1.5 rounded-full", updating ? "bg-warn" : "bg-accent")} />
+          3D · version {shown.revision} · {updating ? "updating…" : "matches the plan"}
+          {exportError && <span className="text-bad">· export failed: {exportError}</span>}
+        </span>
+        <span className="hidden sm:inline">{hint}</span>
+        <span>Concept visualisation, not a construction model</span>
+      </div>
+    </div>
+  );
+}

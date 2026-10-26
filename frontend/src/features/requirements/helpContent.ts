@@ -1,6 +1,7 @@
 // Plain-language help for every step and setting of the plan wizard, shown in the side panel opened by the
 // "i" buttons. Numbers match the planning engine's defaults (backend/app/domain/catalog.py).
 import type { HelpBlock, HelpTopic } from "../../components/help/Help";
+import { HOUSE_TYPES } from "../../lib/houseTypes";
 
 const t = (topic: HelpTopic) => topic;
 const p = (text: string): HelpBlock => ({ kind: "p", text });
@@ -10,16 +11,34 @@ const example = (text: string): HelpBlock => ({ kind: "example", text });
 const tip = (text: string): HelpBlock => ({ kind: "tip", text });
 
 export const HELP_GROUPS: { title: string; topics: string[] }[] = [
-  { title: "Getting started", topics: ["overview", "describe"] },
+  { title: "Getting started", topics: ["quick-plan", "overview", "describe"] },
   { title: "1 · Plot", topics: ["step-plot", "units", "plot-size", "facing", "road-sides", "stated-area", "setbacks", "plot-shape", "project-name"] },
-  { title: "2 · Building", topics: ["step-building", "floors", "parking", "parking-if-fits", "building-type"] },
-  { title: "3 · Rooms", topics: ["step-rooms", "room-types", "presets", "room-count", "attached-bath", "master", "optional-room", "target-area", "priority"] },
+  { title: "2 · Building", topics: ["step-building", "floors", "lift", "basement", "parking", "parking-if-fits", "building-type"] },
+  { title: "3 · Rooms", topics: ["step-rooms", "room-types", "presets", "room-count", "attached-bath", "master", "double-height", "optional-room", "target-area", "priority"] },
   { title: "4 · Preferences", topics: ["step-preferences", "vastu", "vastu-strength", "ventilation", "circulation", "privacy"] },
   { title: "5 · Review", topics: ["step-review", "labels", "after-generate"] },
 ];
 
 export const HELP_TOPICS: Record<string, HelpTopic> = {
   // ------------------------------------------------------------------ getting started
+  "quick-plan": t({
+    id: "quick-plan", group: "Getting started", title: "The quick plan page",
+    summary: "Six short answers on one page are enough for a first set of plans.",
+    why: "Most homes only need the plot size, the road side, the number of floors, the rooms, parking and Vastu. Everything else has a sensible default you can change later.",
+    blocks: [
+      list([
+        "**Plot size** and **road side** — where the house sits and where you walk in.",
+        "**Floors** and **rooms** — pick a layout such as 2BHK for each floor. Upper floors start with 2 bedrooms and a lounge.",
+        "**Parking** — “If it fits” drops it when the plot is too small, and tells you.",
+        "**Vastu** — rooms are placed in their preferred directions when the plot allows.",
+        "**Setbacks** (optional) — if you leave them out, the whole plot is used for now and the plan says so.",
+      ]),
+      p("Or type your requirements in **Describe it in your own words** and press **Extract** — the answers fill themselves in."),
+      p("Need a pooja room, study, room sizes or other preferences? Use **Advanced (5 steps)**. It opens the same answers, so nothing is lost."),
+      tip("You get the 3–4 best plans. Each one passes the same size, door, access and staircase checks."),
+    ],
+    related: ["describe", "after-generate", "overview"],
+  }),
   overview: t({
     id: "overview", group: "Getting started", title: "How this form works",
     summary: "Five short steps describe your plot and the home you want. Then the planner draws several floor plans for you.",
@@ -39,15 +58,17 @@ export const HELP_TOPICS: Record<string, HelpTopic> = {
   }),
   describe: t({
     id: "describe", group: "Getting started", title: "Describe it in your own words",
-    summary: "Type your requirements as a sentence and the form fills itself in.",
+    summary: "Type your requirements as a sentence, press Extract, and the form fills itself in.",
     why: "Many people already know what they want in one line (“30×40 east-facing 2BHK with parking”). This saves typing — but you still check every value before generating.",
     blocks: [
       p("An AI reads your sentence and fills the matching fields. It only **reads**; it never draws the plan and never invents numbers you didn't write."),
       list([
-        "Values it filled are marked **from your description**.",
-        "Fields the AI missed but the offline parser found are marked **filled by offline parser — check**.",
-        "If the sentence disagrees with what you already typed, you choose which one to keep.",
+        "Everything it reads is filled in straight away and listed under **Filled in the form**.",
+        "Values it filled are marked **from your description**; fields the AI missed but the offline parser found are marked **filled by offline parser — check**.",
+        "If it changes something you had typed yourself, it is listed under **Changed from what you typed** with a **Keep mine** button.",
+        "Pressing Extract again with a new description replaces the earlier extracted values.",
       ]),
+      p("Floors can be named before or after their rooms: “ground floor 3BHK” and “3BHK on ground” both work."),
       example("“30x40 ft east facing G+1, 3BHK, parking if possible, Vastu”"),
     ],
     related: ["labels", "overview"],
@@ -112,10 +133,18 @@ export const HELP_TOPICS: Record<string, HelpTopic> = {
     related: ["road-sides", "vastu", "plot-size"],
   }),
   "road-sides": t({
-    id: "road-sides", group: "1 · Plot", title: "Other road sides (corner plots)",
-    summary: "Tick any extra sides that also touch a road.",
-    why: "Corner plots are recorded so the plan's report is accurate. Right now the entrance and parking are still planned on the main facing side.",
-    blocks: [p("Leave this empty if the road is only on one side — that's the usual case.")],
+    id: "road-sides", group: "1 · Plot", title: "Corner plots and side doors",
+    summary: "Tick any extra sides that also touch a road. The main entrance faces the road you chose above; the other road can get a side door.",
+    why: "On a corner plot a second door from the side road is handy for a kitchen, a utility area or visitors, and many owners expect one.",
+    blocks: [
+      list([
+        "The **side door** goes into a hall, kitchen, utility or passage that meets the side road. If none does in an option, that option says so.",
+        "Turn **Side door on the other road** off if you don't want one.",
+        "With Vastu on and no main side chosen, the main entrance faces the road Vastu prefers (east, then north, west, south).",
+        "Car parking stays on the main road side.",
+      ]),
+      p("Leave this empty if the road is only on one side — that's the usual case."),
+    ],
     related: ["facing"],
   }),
   "stated-area": t({
@@ -145,10 +174,18 @@ export const HELP_TOPICS: Record<string, HelpTopic> = {
     related: ["step-review", "plot-size"],
   }),
   "plot-shape": t({
-    id: "plot-shape", group: "1 · Plot", title: "Plot shape",
-    summary: "This version plans rectangular plots only.",
-    why: "Rectangular plots are by far the most common and let the planner guarantee exact, gap-free layouts. Irregular plots are on the roadmap.",
-    blocks: [p("If your plot is slightly irregular, use the largest rectangle that fits inside it.")],
+    id: "plot-shape", group: "1 · Plot", title: "Plot shape (rectangle or irregular)",
+    summary: "Most plots are rectangles. For an L-shaped, trapezoid or other odd plot, enter its corner points.",
+    why: "An odd plot still holds a rectangular house. The planner finds the largest rectangle that fits inside it (after setbacks) and keeps the rest as open space, so you don't have to work that out yourself.",
+    blocks: [
+      list([
+        "Go round the plot corner by corner, starting where the road meets the left side.",
+        "**Across** is measured along the road from the left; **Back** is the distance from the road.",
+        "The preview shows the shape with the road along the bottom, so you can check it at a glance.",
+      ]),
+      p("The drawing shows your real plot outline; the dashed rectangle inside it is where the house is planned."),
+      tip("The road must run along one straight side. L-shaped houses that follow an L-shaped plot are not planned yet."),
+    ],
   }),
   "project-name": t({
     id: "project-name", group: "1 · Plot", title: "Project name",
@@ -162,23 +199,50 @@ export const HELP_TOPICS: Record<string, HelpTopic> = {
     id: "step-building", group: "2 · Building", title: "Step 2 — The building",
     summary: "Choose how many floors and whether you want a car parking space.",
     why: "More floors give more room on a small plot but need a staircase on every floor, and parking takes a large part of the ground floor. Both change what fits.",
-    blocks: [list(["**Floors** — ground only, G+1 or G+2.", "**Parking** — one car space on the road side of the ground floor."])],
-    related: ["floors", "parking"],
+    blocks: [list(["**Floors** — ground only up to G+5, with an optional lift from G+2.", "**Parking** — one car space on the road side of the ground floor."])],
+    related: ["floors", "lift", "parking"],
   }),
   floors: t({
     id: "floors", group: "2 · Building", title: "Number of floors",
-    summary: "“G” is the ground floor. “G + 1” means ground plus one upper floor; “G + 2” adds two upper floors.",
+    summary: "“G” is the ground floor. “G + 1” means ground plus one upper floor; “G + 5” adds five upper floors.",
     why: "On smaller plots, going up is how you fit more bedrooms. The planner designs every floor and makes sure the staircase lines up on all of them.",
     blocks: [
       table(["Option", "Floors", "Good for"], [
         ["Ground only", "1", "Bungalows, 1–3BHK on larger plots"],
         ["G + 1", "2", "Duplex homes, bedrooms upstairs"],
         ["G + 2", "3", "Small plots that need more rooms"],
+        ["G + 3 to G + 5", "4–6", "Narrow city plots, rental floors above the family home"],
       ]),
+      p("Floors with exactly the same rooms get exactly the same layout, so walls, bathrooms and the staircase line up and plumbing stacks."),
       p("With more than one floor, a **staircase** (two flights with a landing) is added automatically at the same spot on every floor. It needs roughly the space of a small room."),
+      p("**Where the staircase goes.** In an **independent house** (and a stilt house) it stands *outside* the homes, in a small lobby of its own with its own entrance from outside; each floor's home is entered through its own door off its landing, so nobody walks through another floor's home. Only a **duplex** or **triplex**, one home over two or three floors, has its staircase *inside*, opening from the hall. On a plot too tight for a separate stair lobby, the plan puts the staircase inside and says so."),
       tip("You choose the rooms for each upper floor in the Rooms step."),
     ],
     related: ["step-rooms", "room-types"],
+  }),
+  basement: t({
+    id: "basement", group: "2 · Building", title: "Basement",
+    summary: "A floor below ground, reached by the same staircase (and lift).",
+    why: "A basement adds space without using more of the plot: a home theatre, stores, a laundry or a toilet.",
+    blocks: [
+      list([
+        "Its walls hold back the earth, so it has **no windows**. Bedrooms or a study there need a lightwell or mechanical ventilation (not drawn); the plan says so.",
+        "Spare space becomes **open storage**.",
+        "**No basement parking**: a car ramp is not planned. Choose stilt parking instead.",
+      ]),
+      tip("Basements need waterproofing and structural design; have an engineer review them."),
+    ],
+    related: ["floors"],
+  }),
+  lift: t({
+    id: "lift", group: "2 · Building", title: "Lift",
+    summary: "A small home lift placed right beside the staircase, at the same spot on every floor.",
+    why: "From about G+2 upwards, climbing stairs every day gets hard for elders and for carrying things. A lift next to the stairs keeps both in one compact core.",
+    blocks: [
+      p("The lift shaft is planned at about **1.5 × 1.5 m inside**, which fits common home lifts. It stands beside the stair lobby on every floor and its doors open onto that lobby, so you wait for the lift where the stairs begin. On the plan it is drawn as architects do: the car (crossed) in its shaft, the counterweight against the back wall, and sliding doors in the doorway."),
+      tip("Lift sizes and pits vary by make; confirm the exact shaft size with the lift supplier."),
+    ],
+    related: ["floors"],
   }),
   parking: t({
     id: "parking", group: "2 · Building", title: "Car parking",
@@ -203,10 +267,15 @@ export const HELP_TOPICS: Record<string, HelpTopic> = {
     related: ["parking", "optional-room"],
   }),
   "building-type": t({
-    id: "building-type", group: "2 · Building", title: "Building type",
-    summary: "This version designs independent residential houses.",
-    why: "House rules (room sizes, staircases, privacy) differ from shops or apartment blocks, so the planner is tuned for homes.",
-    blocks: [p("Commercial buildings, apartment blocks and stilt (all-parking) ground floors aren't supported yet.")],
+    id: "building-type", group: "2 · Building", title: "Type of house",
+    summary: "Houses of every kind, builder floors, twin houses and apartment buildings (as a concept) are planned today.",
+    why: "Each type is laid out differently: a stilt house keeps the ground floor for cars, flats need their own front doors, twin houses share a wall. The planner only draws a type once it handles it properly.",
+    blocks: [
+      table(["Type", "What it is", "Today"], Object.values(HOUSE_TYPES).map((h) => [h.label, h.summary, h.available ? "Planned" : "Coming soon"])),
+      p("If your description mentions a type or feature that isn't available yet (a basement, a lift, an outside staircase, an irregular plot), the form says so and offers a one-click way to plan without it. Nothing is swapped silently."),
+      p("An **apartment building** has several flats on each floor around a common corridor, staircase and lifts, over stilt parking. You choose the rooms of one flat; every flat on every floor is planned from them, and one typical floor plan stands for all the floors. The staircases and lifts follow the height (a second, fire-escape staircase above 15 m; lifts from G+4). It is a concept: the structural grid, fire approval, FAR / height rules and parking counts are not checked."),
+      tip("Commercial buildings are not planned."),
+    ],
   }),
 
   // ------------------------------------------------------------------ rooms
@@ -216,7 +285,7 @@ export const HELP_TOPICS: Record<string, HelpTopic> = {
     why: "The planner arranges exactly the rooms you ask for — no more, no less — plus small connecting spaces (lobby, passage) only when they're needed to reach every room.",
     blocks: [
       list([
-        "Switch floors with the tabs at the top (only shown for G+1 and G+2).",
+        "Switch floors with the tabs at the top (shown when the house has more than one floor).",
         "Every floor needs at least one room.",
         "Tick **Attached bath** on a bedroom for an en-suite; add a separate **Bathroom** for a common one.",
         "Sizes are optional — sensible defaults are used.",
@@ -255,6 +324,20 @@ export const HELP_TOPICS: Record<string, HelpTopic> = {
       tip("A preset replaces the rooms on the current floor only."),
     ],
     related: ["room-types", "room-count"],
+  }),
+  "double-height": t({
+    id: "double-height", group: "3 · Rooms", title: "Double-height room",
+    summary: "A living room, lounge or dining that is open to the floor above, with a tall ceiling.",
+    why: "A double-height hall makes a home feel larger and brighter. It uses up floor area upstairs, so the planner reserves that space for you.",
+    blocks: [
+      list([
+        "The floor above gets a **void** exactly over the room, drawn as a large crossed area marked “open to the room below”.",
+        "The room below is labelled **double height**.",
+        "It needs a floor above, and only halls (living, lounge, dining) can be double height.",
+      ]),
+      tip("Railings around the void and the tall windows are left to your architect."),
+    ],
+    related: ["room-types"],
   }),
   "room-count": t({
     id: "room-count", group: "3 · Rooms", title: "Room count",
@@ -327,17 +410,18 @@ export const HELP_TOPICS: Record<string, HelpTopic> = {
     summary: "Prefers traditional Vastu directions for rooms, such as kitchen in the south-east and master bedroom in the south-west.",
     why: "Many families in India want their home to follow Vastu Shastra. The planner can take it into account — without ever breaking a safety or size rule for it.",
     blocks: [
-      p("The plot is divided into a **3 × 3 grid** of directions (north-east, east, south-east, …). Rooms score higher when they sit in their preferred zone."),
-      table(["Room", "Preferred zone", "Also fine"], [
-        ["Main entrance", "North, east, north-east", "North-west, south-east"],
-        ["Pooja", "North-east", "North, east"],
-        ["Kitchen", "South-east", "North-west"],
-        ["Master bedroom", "South-west", "South, west"],
-        ["Other bedrooms", "South, west, north-west", "North, east"],
-        ["Living room", "North, east, north-east", "North-west"],
-        ["Bathrooms", "North-west, west", "South, south-east, north"],
-        ["Staircase", "South, west, south-west", "South-east, north-west"],
+      p("The **house** is divided into a **3 × 3 grid** of directions (north-east, east, south-east, …). A room counts as met when most of it lies in its preferred zone; partly when some of it does."),
+      table(["Room", "Preferred zone", "Also fine", "Avoided"], [
+        ["Main entrance", "North, east, north-east", "North-west, south-east", "South-west"],
+        ["Pooja", "North-east", "North, east", "—"],
+        ["Kitchen", "South-east", "North-west", "North-east"],
+        ["Master bedroom", "South-west", "South, west", "North-east"],
+        ["Other bedrooms", "South, west, north-west", "North, east", "North-east, south-east"],
+        ["Living room", "North, east, north-east", "North-west", "—"],
+        ["Bathrooms", "North-west, west", "South, south-east, north", "North-east, south-west, centre"],
+        ["Staircase", "South, west, south-west", "South-east, north-west", "North-east, centre"],
       ]),
+      p("A room in an **avoided** zone lowers the Vastu score, so the planner steers away from those placements when it can."),
       tip("Vastu traditions vary. Treat the result as guidance and confirm with your own Vastu advisor."),
     ],
     related: ["vastu-strength", "facing"],
@@ -404,7 +488,7 @@ export const HELP_TOPICS: Record<string, HelpTopic> = {
     blocks: [
       list([
         "It usually takes **5–60 seconds** (bigger and multi-floor houses take longer).",
-        "You get up to **6 options**, each checked for room sizes, doors, access and staircase alignment.",
+        "You get the **3–4 best options**, each checked for room sizes, doors, access and staircase alignment. Similar-looking plans are left out so the options really differ.",
         "If nothing fits, you get a clear report of what to change instead.",
       ]),
       tip("Plans are concept designs. Always have an architect or engineer review them before construction."),

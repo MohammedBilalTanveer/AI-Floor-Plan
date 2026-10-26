@@ -1,17 +1,19 @@
 import {
-  ArrowLeft, Download, Eye, EyeOff, Info, Minus, Plus, Redo2, Undo2,
+  ArrowLeft, Box as BoxIcon, Download, Eye, EyeOff, Info, Maximize2, Minimize2, Minus, Plus, Redo2, Undo2,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import demo from "../../fixtures/demo.json";
 import { api, ApiError } from "../../lib/api";
+import { HOUSE_TYPES } from "../../lib/houseTypes";
 import { formatArea, formatLength, ROOM_LABELS, ZONE_NAMES } from "../../lib/format";
-import type { Candidate, Direction, EditCommand, PlanResponse, RoomGeometry } from "../../lib/types";
+import type { ApartmentSummary, Candidate, Direction, EditCommand, HouseType, PlanResponse, RoomGeometry, Unit } from "../../lib/types";
 import { useJob } from "../../lib/useJob";
 import { PlanViewer, type LayerKey } from "../../components/floor-plan/PlanViewer";
 import { ScorePanel, ValidationPanel, VastuPanel } from "../../components/validation/Panels";
 import { Alert, Badge, Button, buttonCls, cx, EmptyState, Input, Segmented, Select, Skeleton, useToast } from "../../components/ui";
 import { ExportDialog } from "../exports/ExportDialog";
+import { demoPlanResponse, placeFrom, plan3dHref } from "./planLinks";
 
 const LAYERS: { key: LayerKey; label: string }[] = [
   { key: "DIMENSION", label: "Dimensions" },
@@ -31,23 +33,30 @@ export function WorkspacePage({ demoMode = false }: { demoMode?: boolean }) {
   const toast = useToast();
   const jobId = search.get("job") ?? undefined;
   const { job } = useJob(demoMode ? undefined : jobId);
+  // coming back from the 3D page: the same version, floor and room
+  const [start] = useState(() => placeFrom(search));
 
-  const [resp, setResp] = useState<PlanResponse | null>(
-    demoMode ? { plan_id: "demo", version: 1, project_id: null, versions: [{ version: 1, created_at: "", note: "fixture" }],
-      candidate: demo.candidate as unknown as Candidate, summary: demo.summary as any } : null,
-  );
+  const [resp, setResp] = useState<PlanResponse | null>(demoMode ? demoPlanResponse() : null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [version, setVersion] = useState<number | null>(demoMode ? 1 : null);
-  const [level, setLevel] = useState(0);
-  const [svg, setSvg] = useState<string | null>(demoMode ? demo.svgs["0" as keyof typeof demo.svgs] : null);
+  const [version, setVersion] = useState<number | null>(demoMode ? 1 : start.version);
+  const [level, setLevel] = useState(start.level ?? 0);
+  const [svg, setSvg] = useState<string | null>(demoMode ? (demo.svgs as Record<string, string>)[String(start.level ?? 0)] ?? null : null);
   const [svgError, setSvgError] = useState<string | null>(null);
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(start.room);
   const [hidden, setHidden] = useState<LayerKey[]>([]);
   const [zones, setZones] = useState(false);
   const [tab, setTab] = useState<Tab>("properties");
   const [busy, setBusy] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
+  const [maximized, setMaximized] = useState(false);
   const planId = demoMode ? "demo" : routeId!;
+
+  useEffect(() => {
+    if (!maximized) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setMaximized(false);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [maximized]);
 
   // load plan (latest, then by version)
   useEffect(() => {
@@ -128,6 +137,9 @@ export function WorkspacePage({ demoMode = false }: { demoMode?: boolean }) {
               <div className="flex items-center gap-2">
                 <h1 className="truncate font-display text-lg">{plan.title}</h1>
                 <Badge tone="accent">{cand!.label}</Badge>
+                {plan.house_type && plan.house_type !== "independent" && (
+                  <Badge tone="neutral">{HOUSE_TYPES[plan.house_type as HouseType]?.label ?? plan.house_type}</Badge>
+                )}
                 {demoMode && <Badge tone="warn">Demo fixture</Badge>}
               </div>
               <p className="text-xs text-muted">
@@ -140,6 +152,10 @@ export function WorkspacePage({ demoMode = false }: { demoMode?: boolean }) {
               onClick={() => setVersion((v) => (v ?? 1) - 1)} icon={<Undo2 className="h-4 w-4" />}><span className="hidden sm:inline">Undo</span></Button>
             <Button variant="secondary" size="sm" aria-label="Redo (next version)" disabled={demoMode || busy || !version || version >= maxVersion}
               onClick={() => setVersion((v) => (v ?? 1) + 1)} icon={<Redo2 className="h-4 w-4" />}><span className="hidden sm:inline">Redo</span></Button>
+            <Link to={plan3dHref(planId, { version, level: floor.level, room: selected, job: jobId })} className={buttonCls("secondary", "sm")}
+              title="Walk round and through this plan in 3D">
+              <BoxIcon className="h-4 w-4" /> View in 3D
+            </Link>
             <Button size="sm" icon={<Download className="h-4 w-4" />} disabled={demoMode} onClick={() => setExportOpen(true)}
               title={demoMode ? "Exports need the backend" : undefined}>Export</Button>
           </div>
@@ -152,7 +168,7 @@ export function WorkspacePage({ demoMode = false }: { demoMode?: boolean }) {
           {plan.floors.length > 1 && (
             <Panel title="Floor">
               <Segmented ariaLabel="Floor" value={String(floor.level)} onChange={(v) => { setLevel(Number(v)); setSelected(null); }}
-                options={plan.floors.map((f) => ({ value: String(f.level), label: f.level === 0 ? "Ground" : `Floor ${f.level}` }))} />
+                options={plan.floors.map((f) => ({ value: String(f.level), label: floorTab(f) }))} />
             </Panel>
           )}
           <Panel title="Layers">
@@ -211,16 +227,29 @@ export function WorkspacePage({ demoMode = false }: { demoMode?: boolean }) {
           )}
         </aside>
 
-        {/* canvas */}
-        <section className="order-1 h-[62vh] min-h-[420px] lg:order-2 lg:h-auto">
-          {svgError ? (
-            <EmptyState title="Drawing unavailable">{svgError}</EmptyState>
-          ) : svg ? (
-            <PlanViewer svg={svg} selectedId={selected} onSelect={(id) => { setSelected(id); if (id) setTab("properties"); }}
-              hiddenLayers={hidden} unitLabel={unit === "ft" ? "feet-inches" : "metres"} ariaLabel={`${floor.name} plan`} />
-          ) : (
-            <Skeleton className="h-full" />
-          )}
+        {/* canvas: the 2D sheet */}
+        <section className={cx("flex flex-col gap-2",
+          maximized ? "fixed inset-0 z-40 bg-canvas p-3"
+            : "order-1 h-[70vh] min-h-[460px] lg:sticky lg:top-20 lg:order-2 lg:h-[calc(100vh-9rem)] lg:self-start")}>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs text-muted">{floor.name} · version {version}</span>
+            <button type="button" onClick={() => setMaximized((m) => !m)} aria-label={maximized ? "Restore the view" : "Maximise the view"}
+              title={maximized ? "Restore (Esc)" : "Maximise"} className="rounded-md border border-line p-1.5 hover:bg-sunken">
+              {maximized ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+            </button>
+          </div>
+          <div className="min-h-0 flex-1">
+            {svgError ? (
+              <EmptyState title="Drawing unavailable">{svgError}</EmptyState>
+            ) : svg ? (
+              <PlanViewer svg={svg} selectedId={selected} onSelect={(id) => { setSelected(id); if (id) setTab("properties"); }}
+                hiddenLayers={hidden} unitLabel={unit === "ft" ? "feet-inches" : "metres"} ariaLabel={`${floor.name} plan`}
+                rooms={floor.rooms.map((r) => ({ id: r.id, name: r.name,
+                  detail: `${formatLength(r.clear.w, unit)} × ${formatLength(r.clear.h, unit)} · ${formatArea(r.clear_area_m2, unit)}` }))} />
+            ) : (
+              <Skeleton className="h-full" />
+            )}
+          </div>
         </section>
 
         {/* right panel */}
@@ -329,6 +358,41 @@ function RoomProperties({ room, unit, floorRooms, disabled, step, onRename, onMo
   );
 }
 
+function floorTab(f: { level: number; repeats?: number }): string {
+  if (f.level < 0) return "Basement";
+  if (f.level === 0) return "Ground";
+  const n = f.repeats ?? 1;
+  return n > 1 ? `Typical (${f.level}–${f.level + n - 1})` : `Floor ${f.level}`;
+}
+
+/** An apartment building's area statement: flats, their carpet areas, and what the core and corridor take. */
+function AreaStatement({ a, unit }: { a: ApartmentSummary; unit: Unit }) {
+  return (
+    <div className="rounded-xl border border-line p-3">
+      <p className="text-xs font-semibold uppercase tracking-wide text-muted">Area statement · concept</p>
+      <dl className="mt-2 grid grid-cols-2 gap-3">
+        <Stat k="Flats" v={`${a.flats_per_floor} per floor × ${a.typical_floors} = ${a.total_flats}`} />
+        <Stat k="Lifts · staircases" v={`${a.lifts} · ${a.stairs}`} />
+        <Stat k="Floor plate" v={formatArea(a.plate_m2, unit)} />
+        <Stat k="Flats use" v={`${Math.round(a.efficiency * 100)}% of each floor`} />
+      </dl>
+      <table className="mt-3 w-full text-xs">
+        <thead><tr className="text-left text-muted"><th className="font-medium">Flat</th><th className="font-medium">Side</th><th className="text-right font-medium">Carpet</th></tr></thead>
+        <tbody>
+          {a.flats.map((f) => (
+            <tr key={f.unit} className="border-t border-line">
+              <td className="py-1">{f.unit} · {f.bedrooms} bed</td>
+              <td>{f.row === "front" ? "road side" : "rear"}</td>
+              <td className="text-right tabular-nums">{formatArea(f.carpet_m2, unit)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="mt-2 text-xs text-muted">Corridor and core: {formatArea(a.common_m2, unit)} per floor. All flats: {formatArea(a.total_carpet_m2, unit)}.</p>
+    </div>
+  );
+}
+
 function Stat({ k, v }: { k: string; v: string }) {
   return <div><dt className="text-xs text-muted">{k}</dt><dd className="mt-0.5 font-medium capitalize-first">{v}</dd></div>;
 }
@@ -352,6 +416,7 @@ function FloorSummary({ candidate, level }: { candidate: Candidate; level: numbe
         <Stat k="Walls" v={`${plan.wall_spec.exterior_mm} / ${plan.wall_spec.interior_mm} mm`} />
         <Stat k="Rooms" v={String(f.rooms.length)} />
       </dl>
+      {plan.apartment && <AreaStatement a={plan.apartment} unit={unit} />}
       {plan.plot.footprint_provisional && <Alert tone="warn" title="Provisional footprint">Setbacks were not confirmed against local rules.</Alert>}
       <p className="flex gap-2 text-xs text-muted"><Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />{plan.dimension_convention}</p>
     </div>

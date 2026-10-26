@@ -1,5 +1,6 @@
 import { z } from "zod";
-import type { FloorRequirements, RequirementsInput, RoomRequirement, RoomType } from "./types";
+import { ROOM_LABELS } from "./format";
+import type { Direction, FloorRequirements, ProvenanceSource, RequirementsInput, RoomRequirement, RoomType } from "./types";
 
 export function emptyRequirements(): RequirementsInput {
   return {
@@ -38,11 +39,68 @@ export const PRESETS: Record<string, { label: string; rooms: RoomRequirement[] }
     rooms: [room("living"), room("dining"), room("kitchen"), room("bedroom", { is_master: true, attached_bathroom: true }),
       room("bedroom", { count: 2 }), room("bathroom")],
   },
+  base_store: { label: "Store", rooms: [room("store")] },
+  base_theatre: {
+    label: "Home theatre + store",
+    rooms: [room("family_lounge", { label: "Home Theatre" }), room("store"), room("bathroom")],
+  },
+  upper1: {
+    label: "1 bedroom + lounge",
+    rooms: [room("family_lounge"), room("bedroom", { is_master: true, attached_bathroom: true })],
+  },
   upper2: {
-    label: "Upper floor: 2 bedrooms",
+    label: "2 bedrooms + lounge",
     rooms: [room("family_lounge"), room("bedroom", { count: 2, attached_bathroom: true })],
   },
 };
+
+/** Presets offered for a floor: full homes on the ground floor, bedroom floors only above it. */
+export function presetsFor(level: number): string[] {
+  if (level < 0) return ["base_store", "base_theatre"];
+  return level === 0 ? ["1bhk", "2bhk", "3bhk"] : ["upper1", "upper2", "1bhk", "2bhk", "3bhk"];
+}
+
+/** The preset a floor's rooms match exactly, if any. */
+export function matchPreset(rooms: RoomRequirement[]): string | null {
+  const sig = (rs: RoomRequirement[]) =>
+    JSON.stringify(rs.map((r) => [r.type, r.count, r.attached_bathroom, r.is_master, r.required]).sort());
+  const s = sig(rooms);
+  return Object.keys(PRESETS).find((k) => sig(PRESETS[k].rooms) === s) ?? null;
+}
+
+/** "Living room, Kitchen, 2 Bedrooms (attached bath), Bathroom" */
+export function roomsText(rooms: Partial<RoomRequirement>[]): string {
+  return rooms.map((r) => {
+    const n = r.count ?? 1;
+    const name = ROOM_LABELS[r.type ?? ""] ?? r.type;
+    return `${n > 1 ? `${n} ${name}s` : name}${r.attached_bathroom ? " (attached bath)" : ""}${r.double_height ? " (double height)" : ""}${r.required === false ? " (optional)" : ""}`;
+  }).join(", ");
+}
+
+export function setPath(obj: any, path: string, value: unknown): void {
+  const parts = path.split(".");
+  let cur = obj;
+  for (const p of parts.slice(0, -1)) cur = cur[p] ??= {};
+  cur[parts[parts.length - 1]] = value;
+}
+
+/** Put one value back into the request (e.g. "keep mine" after Extract), labelled with where it came from. */
+export function restoreField(req: RequirementsInput, field: string, value: unknown,
+  source: ProvenanceSource = "user_form"): RequirementsInput {
+  const out: RequirementsInput = structuredClone(req);
+  const m = /^floors\.(-?\d+)\.rooms$/.exec(field);
+  if (m) {
+    const level = Number(m[1]);
+    const rooms = ((value ?? []) as Partial<RoomRequirement>[]).map((r) => room(r.type as RoomType, r));
+    const f = out.floors.find((x) => x.level === level);
+    if (f) f.rooms = rooms;
+    else out.floors = [...out.floors, { level, rooms }].sort((a, b) => a.level - b.level);
+  } else setPath(out, field, structuredClone(value));
+  if (field === "plot.setbacks") out.plot.setbacks_known = value != null;
+  if (field === "plot.facing" && value && !out.plot.road_sides.includes(value as Direction)) out.plot.road_sides = [value as Direction];
+  out.provenance[field] = source;
+  return out;
+}
 
 /** Zod schema for the plot step (client-side checks; the server re-validates everything). */
 export const plotSchema = z
@@ -69,9 +127,32 @@ export const plotSchema = z
     }
   });
 
-export type PlotErrors = Partial<Record<"width" | "length" | "unit" | "facing" | "stated_area" | "setbacks", string>>;
+export type PlotErrors = Partial<Record<"width" | "length" | "unit" | "facing" | "stated_area" | "setbacks" | "outline", string>>;
+
+export function isIrregular(req: RequirementsInput): boolean {
+  return req.plot.shape === "irregular" || !!req.plot.outline;
+}
+
+/** Area of a corner-point outline (shoelace), in the plot unit squared. */
+export function outlineArea(pts: [number, number][]): number {
+  let a = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const [x1, y1] = pts[i];
+    const [x2, y2] = pts[(i + 1) % pts.length];
+    a += x1 * y2 - x2 * y1;
+  }
+  return Math.abs(a) / 2;
+}
 
 export function validatePlot(req: RequirementsInput): PlotErrors {
+  if (isIrregular(req)) {
+    // the corner points give the size; the server fits the house inside them
+    const out: PlotErrors = {};
+    if (!req.plot.unit) out.unit = "Choose a unit";
+    if (!req.plot.facing) out.facing = "Choose the road / facing side";
+    if ((req.plot.outline?.length ?? 0) < 3 || outlineArea(req.plot.outline ?? []) <= 0) out.outline = "Enter at least three corners that enclose an area";
+    return out;
+  }
   const r = plotSchema.safeParse({
     width: req.plot.width ?? undefined, length: req.plot.length ?? undefined, unit: req.plot.unit ?? undefined,
     facing: req.plot.facing ?? undefined, stated_area: req.plot.stated_area, setbacks_known: req.plot.setbacks_known,
@@ -92,13 +173,17 @@ function fallbackMsg(k: string): string {
 
 /** Keep floor entries in sync with the floor count. */
 export function syncFloors(floors: FloorRequirements[], count: number): FloorRequirements[] {
-  const out: FloorRequirements[] = [];
+  const out: FloorRequirements[] = floors.filter((f) => f.level < 0); // a basement stays until it is turned off
   for (let l = 0; l < count; l++) out.push(floors.find((f) => f.level === l) ?? { level: l, rooms: [] });
   return out;
 }
 
+/** for an apartment building, level 1 is the one flat every flat is planned from */
+export const EACH_FLAT = "Each flat";
+
 export function floorName(level: number): string {
-  return ["Ground floor", "First floor", "Second floor", "Third floor"][level] ?? `Floor ${level}`;
+  if (level < 0) return "Basement";
+  return ["Ground floor", "First floor", "Second floor", "Third floor", "Fourth floor", "Fifth floor"][level] ?? `Floor ${level}`;
 }
 
 const DRAFT_KEY = "planwright.draft.v1";

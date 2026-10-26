@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.domain.catalog import USER_ROOM_TYPES
 from app.domain.findings import Finding
+from app.domain.house_types import MAX_STOREYS, FloorUse, HouseType
 from app.domain.orientation import Direction
 from app.domain.plan import RoomSpecSnapshot, WallSpec
 from app.domain.units import Unit
@@ -36,7 +37,9 @@ class PlotInput(BaseModel):
     width: float | None = Field(None, gt=0, le=2000, description="Frontage along the primary road")
     length: float | None = Field(None, gt=0, le=2000, description="Depth away from the primary road")
     unit: Unit | None = None
-    shape: Literal["rectangle"] = "rectangle"
+    shape: Literal["rectangle", "irregular"] = "rectangle"
+    # irregular plots: corner points in the user's unit, x along the road frontage, y away from the road
+    outline: list[tuple[float, float]] | None = Field(None, min_length=3, max_length=16)
     facing: Direction | None = None
     road_sides: list[Direction] = Field(default_factory=list, max_length=4)
     stated_area: float | None = Field(None, gt=0, description="Plot area as stated by the user, in unit^2")
@@ -67,20 +70,29 @@ class RoomRequirement(BaseModel):
     priority: Priority = "medium"
     required: bool = True
     label: str | None = Field(None, max_length=40)
+    double_height: bool = False  # open to the floor above (living rooms, lounges)
 
 
 class FloorRequirements(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    level: int = Field(ge=0, le=3)
+    level: int = Field(ge=-1, le=MAX_STOREYS - 1, description="0 = ground, -1 = basement")
     rooms: list[RoomRequirement] = Field(default_factory=list, max_length=30)
+    use: FloorUse = "home"  # part of the family home, a stilt parking floor, or a separate flat
+    same_as: int | None = Field(None, ge=0, le=MAX_STOREYS - 1, description="Repeat the rooms of this level")
 
 
 class BuildingRequirements(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    floors: int | None = Field(None, ge=1, le=4)
+    floors: int | None = Field(None, ge=1, le=MAX_STOREYS, description="Storeys above ground, incl. a stilt floor")
     building_type: Literal["residential"] = "residential"
+    house_type: HouseType = "independent"
+    units_per_floor: int | None = Field(None, ge=1, le=12, description="Flats on each floor (flats / apartments)")
     parking: bool | None = None
     parking_required: bool = False
+    stair_type: Literal["internal", "external"] = "internal"
+    side_entrance: bool | None = None  # corner plots: a side door on the other road (None = yes)
+    lift: bool | None = None
+    basement: bool = False
 
 
 class Preferences(BaseModel):
@@ -98,7 +110,7 @@ class RequirementsInput(BaseModel):
     project_name: str | None = Field(None, max_length=80)
     plot: PlotInput = Field(default_factory=PlotInput)
     building: BuildingRequirements = Field(default_factory=BuildingRequirements)
-    floors: list[FloorRequirements] = Field(default_factory=list, max_length=4)
+    floors: list[FloorRequirements] = Field(default_factory=list, max_length=MAX_STOREYS + 1)
     preferences: Preferences = Field(default_factory=Preferences)
     provenance: dict[str, ProvenanceSource] = Field(default_factory=dict)
     confirmed_assumptions: list[str] = Field(default_factory=list, max_length=50)
@@ -116,11 +128,15 @@ class RoomInstance(BaseModel):
     attached_to: str | None = None
     is_master: bool = False
     provenance: Literal["user", "inferred"] = "user"
+    unit: str | None = None  # dwelling the room belongs to; None = the one home
+    double_height: bool = False  # open to the floor above (a void is planned there)
+    above: str | None = None  # a void: the room on the floor below it opens onto
 
 
 class NormalizedFloor(BaseModel):
     level: int
     rooms: list[RoomInstance]
+    use: Literal["home", "parking", "flat", "basement"] = "home"  # "parking": a stilt floor
 
 
 class Assumption(BaseModel):
@@ -139,22 +155,33 @@ class ClarificationQuestion(BaseModel):
     options: list[str] | None = None
 
 
+class ApartmentSpec(BaseModel):
+    storeys: int  # including the stilt floor
+    flats_per_floor: int
+    lifts: int
+    stairs: int
+
+
 class NormalizedRequirements(BaseModel):
     project_name: str
+    house_type: HouseType = "independent"
     unit: Unit
     frontage_mm: float
     depth_mm: float
     road_side: Direction
     facing: Direction
     road_sides: list[Direction]
+    side_entrances: list[Direction] = Field(default_factory=list)  # roads that get a side door
     setbacks_mm: dict[str, float] | None
     footprint_provisional: bool
+    plot_outline_mm: list[tuple[float, float]] | None = None  # irregular plots: corners, plot frame, mm
     floors: list[NormalizedFloor]
     preferences: Preferences
     wall_spec: WallSpec = Field(default_factory=WallSpec)
     provenance: dict[str, ProvenanceSource] = Field(default_factory=dict)
     assumptions: list[Assumption] = Field(default_factory=list)
     stated_area_m2: float | None = None
+    apartment: ApartmentSpec | None = None  # an apartment building: the floors are the stilt floor and one flat
 
     def fingerprint(self) -> str:
         import hashlib

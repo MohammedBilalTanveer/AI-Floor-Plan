@@ -1,6 +1,8 @@
 """End-to-end scenario matrix: many realistic briefs, each with an expected outcome.
 
-    python -m scripts.scenario_matrix [--only SUBSTRING] [--procs 3]      (run from backend/)
+    python -m scripts.scenario_matrix [--only SUBSTRING] [--procs 3] [--json OUT.json] [--compare BASE.json]
+    (run from backend/; scripts/scenarios/baseline.json holds the results of the engine before the
+    quality work — compare against it to spot regressions)
 
 Expected outcomes
   works    : must produce >= 1 valid option (every option is re-validated and exported)
@@ -10,13 +12,20 @@ Expected outcomes
   invalid  : requirement check must reject the input
 
 Every "works" result is checked independently: validator verdict, stair alignment across floors,
-road-side main door, required rooms present, and SVG + PDF + DXF exports rendering without error.
-Writes docs/scenario-matrix.md with one row per scenario.
+road-side main door, required rooms present, SVG + PDF + DXF exports rendering without error, plus the
+scenario's named ``checks`` (see CHECKS). A failed check makes the outcome BROKEN.
+
+Metrics recorded per scenario (for --json / --compare): best score, area fit, a *fixed* Vastu yardstick
+(independent of the engine's own Vastu grading, so it stays comparable across engine versions), the
+largest lobby/passage, and where the stair / kitchen / master bedroom ended up.
+Scenarios live in scripts/scenarios/ (one module per topic). Writes docs/scenario-matrix.md.
 """
 from __future__ import annotations
 
 import argparse
+import sys
 import io
+import json
 import multiprocessing as mp
 import time
 from pathlib import Path
@@ -24,145 +33,127 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "docs" / "scenario-matrix.md"
 
-
-def R(t, **kw):
-    return {"type": t, **kw}
-
-
-# ---------------------------------------------------------------- room programs
-P1 = [R("living"), R("kitchen"), R("bedroom"), R("bathroom")]
-P2 = [R("living"), R("dining"), R("kitchen"), R("bedroom", is_master=True, attached_bathroom=True), R("bedroom"), R("bathroom")]
-P3 = [R("living"), R("dining"), R("kitchen"), R("bedroom", is_master=True, attached_bathroom=True), R("bedroom", count=2), R("bathroom")]
-P2X = P2 + [R("pooja"), R("utility")]
-P3X = P3 + [R("pooja"), R("study"), R("store")]
-U_LOUNGE2 = [R("family_lounge"), R("bedroom", count=2, attached_bathroom=True)]
-U_1BED = [R("family_lounge"), R("bedroom", attached_bathroom=True)]
-U_STUDY = [R("family_lounge"), R("study"), R("bedroom", attached_bathroom=True)]
-U_FLAT = [R("living"), R("kitchen"), R("bedroom", is_master=True, attached_bathroom=True), R("bedroom", attached_bathroom=True)]
-U_FLAT_FULL = U_FLAT + [R("dining"), R("bathroom", required=False)]
-G_SMALL = [R("living"), R("kitchen"), R("bedroom"), R("bathroom")]
-
-
-def plot(w, l, unit="ft", facing="east", setbacks=None, **extra):
-    p = {"width": w, "length": l, "unit": unit, "facing": facing, **extra}
-    if setbacks:
-        p["setbacks"] = dict(zip(("front", "rear", "left", "right"), setbacks))
-        p["setbacks_known"] = True
-    return p
-
-
-def req(name, expect, plot_, floors, parking=None, parking_required=False, vastu=False, confirm=True, **extra):
-    data = {
-        "plot": plot_,
-        "building": {"floors": len(floors), "parking": parking, "parking_required": parking_required},
-        "floors": [{"level": i, "rooms": rooms} for i, rooms in enumerate(floors)],
-        "preferences": {"vastu_enabled": vastu},
-        "confirmed_assumptions": ["provisional_footprint"] if confirm else [],
-    }
-    data.update(extra)
-    return {"name": name, "expect": expect, "data": data}
-
-
-FACINGS = ["north", "east", "south", "west"]
+# Fixed yardstick: preferred / acceptable zones for the placements that matter most (common Vastu practice).
+YARDSTICK = {
+    "staircase": (["S", "W", "SW"], ["SE", "NW"]),
+    "kitchen": (["SE"], ["NW"]),
+    "master": (["SW"], ["S", "W"]),
+    "pooja": (["NE"], ["N", "E"]),
+}
+ZONE_GRID = (("SW", "S", "SE"), ("W", "C", "E"), ("NW", "N", "NE"))  # rows south -> north, cols west -> east
 
 
 def scenarios() -> list[dict]:
-    s: list[dict] = []
-    # ---- single floor: plot size x program
-    single = [
-        # (label, plot, {program: expectation})
-        ("20x30 ft", plot(20, 30), {"1BHK": "works", "2BHK": "fails", "3BHK": "fails"}),
-        ("25x40 ft", plot(25, 40), {"1BHK": "works", "2BHK": "works", "3BHK": "either", "3BHK+pooja/study/store": "either"}),
-        ("30x40 ft", plot(30, 40), {"1BHK": "works", "2BHK": "works", "3BHK": "works", "2BHK+pooja/utility": "works", "3BHK+pooja/study/store": "either"}),
-        ("30x50 ft", plot(30, 50), {"2BHK": "works", "3BHK": "works", "3BHK+pooja/study/store": "works"}),
-        ("40x60 ft", plot(40, 60), {"2BHK": "works", "3BHK": "works", "3BHK+pooja/study/store": "works"}),
-        ("9x12 m", plot(9, 12, "m"), {"1BHK": "works", "2BHK": "works", "3BHK": "works"}),
-        ("12x15 m", plot(12, 15, "m"), {"2BHK": "works", "3BHK+pooja/study/store": "works"}),
-    ]
-    progs = {"1BHK": P1, "2BHK": P2, "3BHK": P3, "2BHK+pooja/utility": P2X, "3BHK+pooja/study/store": P3X}
-    k = 0
-    for label, pl, combos in single:
-        for prog, exp in combos.items():
-            f = FACINGS[k % 4]
-            k += 1
-            s.append(req(f"G | {label} {f} | {prog}", exp, {**pl, "facing": f}, [progs[prog]], vastu=k % 2 == 0))
+    from scripts.scenarios import all_scenarios
 
-    # ---- single floor with parking
-    s += [
-        req("G | 30x40 ft north | 2BHK + parking required", "works", plot(30, 40, facing="north"), [P2], parking=True, parking_required=True),
-        req("G | 30x40 ft south | 3BHK + parking if it fits", "works", plot(30, 40, facing="south"), [P3], parking=True),
-        req("G | 25x40 ft east | 2BHK + parking required", "either", plot(25, 40), [P2], parking=True, parking_required=True),
-        req("G | 20x30 ft west | 1BHK + parking if it fits", "works", plot(20, 30, facing="west"), [P1], parking=True),
-        req("G | 20x30 ft west | 2BHK + parking required", "fails", plot(20, 30, facing="west"), [P2], parking=True, parking_required=True),
-        req("G | 40x60 ft west | 3BHK+extras + parking required + Vastu", "works", plot(40, 60, facing="west"), [P3X], parking=True, parking_required=True, vastu=True),
-    ]
-    # ---- setbacks
-    s += [
-        req("G | 30x40 ft east, setbacks 5/3/3/3 | 2BHK", "works", plot(30, 40, setbacks=(5, 3, 3, 3)), [P2]),
-        req("G | 30x40 ft east, setbacks 5/3/3/3 | 3BHK+extras", "fails", plot(30, 40, setbacks=(5, 3, 3, 3)), [P3X]),
-        req("G | 12x15 m north, setbacks 2/1.5/1/1 | 2BHK+pooja/utility", "works", plot(12, 15, "m", "north", setbacks=(2, 1.5, 1, 1)), [P2X]),
-        req("G | 40x60 ft south, setbacks 10/5/5/5 | 3BHK + parking", "works", plot(40, 60, facing="south", setbacks=(10, 5, 5, 5)), [P3], parking=True),
-    ]
-    # ---- G+1
-    g1 = [
-        ("30x40 ft", plot(30, 40), P2, U_LOUNGE2, "works"),
-        ("30x40 ft", plot(30, 40), P2, U_FLAT, "works"),
-        ("30x40 ft", plot(30, 40), P1, U_STUDY, "works"),
-        ("30x40 ft", plot(30, 40), P3, U_LOUNGE2, "either"),
-        ("25x40 ft", plot(25, 40), P1, U_LOUNGE2, "works"),
-        ("25x40 ft", plot(25, 40), P1, U_FLAT, "either"),
-        ("30x50 ft", plot(30, 50), P3, U_FLAT_FULL, "works"),
-        # 20 ft frontage: a bedroom + kitchen + common bath + stair side by side need > 5.6 m clear width
-        ("20x30 ft", plot(20, 30), G_SMALL, U_1BED, "either"),
-        ("9x12 m", plot(9, 12, "m"), P2, U_LOUNGE2, "works"),
-        ("40x60 ft", plot(40, 60), P3X, U_FLAT_FULL, "works"),
-    ]
-    for i, (label, pl, g, u, exp) in enumerate(g1):
-        f = FACINGS[i % 4]
-        park = i % 3 != 2
-        s.append(req(f"G+1 | {label} {f} | ground {len(g)} rooms, upper {len(u)} rooms{' + parking if fits' if park else ''}",
-                     exp, {**pl, "facing": f}, [g, u], parking=park, vastu=i % 2 == 1))
-    # ---- G+2
-    g2 = [
-        ("30x40 ft", plot(30, 40), G_SMALL, U_FLAT, U_FLAT, True, True, "works"),  # the user's case
-        ("30x40 ft", plot(30, 40), P2, U_LOUNGE2, U_1BED, True, False, "works"),
-        ("30x40 ft", plot(30, 40), P2, U_FLAT_FULL, U_FLAT_FULL, True, True, "either"),
-        ("25x40 ft", plot(25, 40), P1, U_LOUNGE2, U_1BED, True, False, "works"),
-        ("30x50 ft", plot(30, 50), P3, U_FLAT, U_FLAT, True, True, "works"),
-        ("9x12 m", plot(9, 12, "m"), P1, U_STUDY, U_1BED, False, False, "works"),
-        ("40x60 ft", plot(40, 60), P3, U_FLAT_FULL, U_LOUNGE2, True, True, "works"),
-        ("20x30 ft", plot(20, 30), G_SMALL, U_1BED, U_1BED, False, False, "either"),
-    ]
-    for i, (label, pl, g, u1, u2, park, req_park, exp) in enumerate(g2):
-        f = FACINGS[(i + 1) % 4]
-        s.append(req(f"G+2 | {label} {f} | {len(g)}/{len(u1)}/{len(u2)} rooms{' + parking' if park else ''}{' (required)' if req_park else ''}",
-                     exp, {**pl, "facing": f}, [g, u1, u2], parking=park, parking_required=req_park, vastu=i % 2 == 0))
-    # 20 ft frontage: lounge + TWO en-suite bedrooms + stair upstairs needs ~9.8 m depth (9.1 m available)
-    s.append(req("G+1 | 20x30 ft south | duplex: living/kitchen/bath below, lounge + 2 en-suites above", "fails",
-                 plot(20, 30, facing="south"), [[R("living"), R("kitchen"), R("bathroom")], U_LOUNGE2]))
-    # lounge + 10.5 m2 master + bedroom + stair upstairs is right at the limit of a 20 ft frontage
-    s.append(req("G+1 | 20x30 ft east | duplex: lounge + 1 en-suite + 1 bedroom above", "either", plot(20, 30),
-                 [[R("living"), R("kitchen"), R("bathroom")], [R("family_lounge"), R("bedroom", is_master=True, attached_bathroom=True), R("bedroom")]]))
-    s.append(req("G+1 | 20x30 ft north | duplex + parking if it fits", "works", plot(20, 30, facing="north"),
-                 [[R("living"), R("kitchen"), R("bathroom")], [R("bedroom", is_master=True, attached_bathroom=True), R("bedroom")]],
-                 parking=True))
-    s.append(req("G+2 | 20x30 ft east | 3BHK every floor + parking required", "fails", plot(20, 30), [P3, P3, P3],
-                 parking=True, parking_required=True))
+    return all_scenarios()
 
-    # ---- input problems (must be stopped before generation)
-    s += [
-        req("INPUT | missing unit", "clarify", {"width": 30, "length": 40, "facing": "east"}, [P2]),
-        req("INPUT | missing facing / road", "clarify", {"width": 30, "length": 40, "unit": "ft"}, [P2]),
-        req("INPUT | missing plot size", "clarify", {"unit": "ft", "facing": "east"}, [P2]),
-        req("INPUT | stated area 1500 vs 30x40", "clarify", plot(30, 40, stated_area=1500), [P2]),
-        req("INPUT | facing east but road north", "clarify", plot(30, 40, road_sides=["north"]), [P2]),
-        req("INPUT | provisional footprint not confirmed", "clarify", plot(30, 40), [P2], confirm=False),
-        req("INPUT | G+1 with no upper-floor rooms", "clarify", plot(30, 40), [P2, []]),
-        req("INPUT | setbacks leave no space", "invalid", plot(30, 40, setbacks=(20, 15, 3, 3)), [P2]),
-        req("INPUT | parking on an upper floor", "invalid", plot(30, 40), [P1, [R("parking"), R("bedroom")]]),
-        req("INPUT | 4 floors (max is 3)", "invalid", plot(30, 40), [P1, U_1BED, U_1BED, U_1BED]),
-    ]
-    return s
+
+# ---------------------------------------------------------------- metrics
+def _zone_cells(fp):
+    cw, ch = fp.w / 3, fp.h / 3
+    return {ZONE_GRID[r][c]: (fp.x + c * cw, fp.y + r * ch, cw, ch) for r in range(3) for c in range(3)}
+
+
+def _shares(rect, fp) -> dict[str, float]:
+    out = {}
+    area = rect.w * rect.h or 1.0
+    for z, (x, y, w, h) in _zone_cells(fp).items():
+        ix = max(0.0, min(rect.x + rect.w, x + w) - max(rect.x, x))
+        iy = max(0.0, min(rect.y + rect.h, y + h) - max(rect.y, y))
+        out[z] = ix * iy / area
+    return out
+
+
+def _main_zone(rect, fp) -> str:
+    sh = _shares(rect, fp)
+    return max(sh, key=sh.get)
+
+
+def yardstick(plan) -> dict:
+    """Credit 0..1 per key placement (share in preferred zones + half the share in acceptable zones)."""
+    fp = plan.plot.footprint
+    items: dict[str, float] = {}
+    g = plan.floor(0)
+    for fl in plan.floors:
+        for r in fl.rooms:
+            key = "master" if (r.type == "bedroom" and r.is_master) else r.type
+            if key not in YARDSTICK or (key == "staircase" and fl.level > 0):
+                continue
+            pref, acc = YARDSTICK[key]
+            sh = _shares(r.rect, fp)
+            credit = min(1.0, sum(sh[z] for z in pref) + 0.5 * sum(sh[z] for z in acc))
+            items[f"{key}@{fl.level}"] = round(credit, 2)
+    door = next((o for o in g.openings if o.kind == "main_door"), None) if g else None
+    if door is not None:
+        from types import SimpleNamespace
+
+        pt = SimpleNamespace(x=door.center[0] - 1, y=door.center[1] - 1, w=2, h=2)
+        z = _main_zone(pt, fp)
+        items["entrance"] = 1.0 if z in ("N", "E", "NE") else 0.5 if z in ("NW", "SE") else 0.0
+    return {"score": round(100 * sum(items.values()) / len(items), 1) if items else None, "items": items}
+
+
+def plan_metrics(cand) -> dict:
+    plan = cand.plan
+    fp = plan.plot.footprint
+    fp_m2 = fp.w * fp.h / 1e6
+    circ = [(r.type, r.clear_area_m2) for f in plan.floors for r in f.rooms if r.type in ("lobby", "passage")]
+    comps = {c.key: c.score for c in cand.score.components}
+    where = {}
+    for f in plan.floors:
+        for r in f.rooms:
+            key = "master" if (r.type == "bedroom" and r.is_master) else r.type
+            if key in ("staircase", "kitchen", "master") and f"{key}" not in where:
+                where[key] = _main_zone(r.rect, fp)
+    return {
+        "score": cand.score.total,
+        "area_fit": comps.get("area_fit"),
+        "vastu_engine": cand.vastu.score if cand.vastu.enabled else None,
+        # a whole-footprint yardstick means nothing for a building of many flats (each is graded on its own)
+        "vastu_yardstick": None if plan.house_type == "apartment" else yardstick(plan)["score"],
+        "max_circulation_m2": round(max((a for _, a in circ), default=0.0), 1),
+        "circulation_share": round(sum(a for _, a in circ) / (fp_m2 * len(plan.floors)), 3),
+        "footprint_m2": round(fp_m2, 1),
+        "zones": where,
+    }
+
+
+# ---------------------------------------------------------------- named checks
+def _check_circulation_capped(out, cands) -> str | None:
+    for c in cands:
+        fp_m2 = c.plan.plot.footprint.w * c.plan.plot.footprint.h / 1e6
+        cap = max(8.0, 0.06 * fp_m2) * 1.05
+        relaxed = any(f.code == "CIRCULATION_OVERSIZED" for f in c.validation.findings)
+        for f in c.plan.floors:
+            for r in f.rooms:
+                if r.type == "lobby" and r.clear_area_m2 > cap and not relaxed:
+                    return f"{c.label}: {f.name} lobby {r.clear_area_m2:.1f} m2 > cap {cap:.1f} m2"
+    return None
+
+
+def _check_max_4(out, cands) -> str | None:
+    return None if len(cands) <= 4 else f"{len(cands)} options (max 4)"
+
+
+def _check_stair_not_ne(out, cands) -> str | None:
+    best = cands[0]
+    st = next((r for r in best.plan.floor(0).rooms if r.type == "staircase"), None)
+    if st is not None and _main_zone(st.rect, best.plan.plot.footprint) == "NE":
+        return "best option has the staircase in the north-east"
+    return None
+
+
+def _check_one_entrance(out, cands) -> str | None:
+    for c in cands:
+        doors = [o for f in c.plan.floors for o in f.openings if o.kind in ("main_door", "side_door")]
+        if len(doors) != 1 or doors[0].kind != "main_door":
+            return f"an option has {len(doors)} entrances ({', '.join(o.kind for o in doors)}), not one main door"
+    return None
+
+
+CHECKS = {"circulation_capped": _check_circulation_capped, "max_4_options": _check_max_4, "stair_not_ne": _check_stair_not_ne,
+          "one_entrance": _check_one_entrance}
 
 
 # ---------------------------------------------------------------- execution
@@ -181,7 +172,8 @@ def run_one(sc: dict) -> dict:
     from ezdxf import recover
 
     t0 = time.perf_counter()
-    res = {"name": sc["name"], "expect": sc["expect"], "outcome": "", "options": 0, "seconds": 0.0, "notes": "", "ok": False}
+    res = {"name": sc["name"], "expect": sc["expect"], "outcome": "", "options": 0, "seconds": 0.0, "notes": "", "ok": False,
+           "metrics": None}
     try:
         inp = RequirementsInput.model_validate(sc["data"])
         v = validate_requirements(inp)
@@ -210,12 +202,21 @@ def run_one(sc: dict) -> dict:
                     stairs = [next((r.rect for r in f.rooms if r.type == "staircase"), None) for f in c.plan.floors]
                     if len(c.plan.floors) > 1 and (None in stairs or any(x != stairs[0] for x in stairs)):
                         problems.append("stairs not aligned")
-                    g = c.plan.floors[0]
+                    g = c.plan.floor(0)
                     door = next((o for o in g.openings if o.kind == "main_door"), None)
                     wall = next((w for w in g.walls if door and w.id == door.wall_id), None)
                     if wall is None or wall.exterior_direction != c.plan.plot.road_side:
                         problems.append("main door not on road side")
+                    # every plan: no door stands open across a hall
+                    if any(f.code == "DOOR_BLOCKS_WAY" for f in rep.findings):
+                        problems.append("a door stands open across a hall")
+                for name in sc.get("checks", []):
+                    msg = CHECKS[name](out, out.candidates)
+                    if msg:
+                        problems.append(f"{name}: {msg}")
                 best = out.candidates[0]
+                res["metrics"] = plan_metrics(best)
+                res["metrics"]["max_circulation_all_m2"] = max(plan_metrics(c)["max_circulation_m2"] for c in out.candidates)
                 for f in best.plan.floors:
                     render_floor_svg(best.plan, f.level)
                 assert render_pdf(best.plan, candidate=best).startswith(b"%PDF")
@@ -226,6 +227,8 @@ def run_one(sc: dict) -> dict:
                 if out.dropped_rooms:
                     bits.append("dropped: " + ", ".join(d.split(" (")[0] for d in out.dropped_rooms))
                 bits.append(f"best score {best.score.total:.0f}")
+                if res["metrics"]["vastu_yardstick"] is not None:
+                    bits.append(f"vastu yardstick {res['metrics']['vastu_yardstick']:.0f}")
                 res["notes"] = "; ".join(problems or bits)
                 if problems:
                     res["outcome"] = "BROKEN"
@@ -238,10 +241,44 @@ def run_one(sc: dict) -> dict:
     return res
 
 
+def compare(results: list[dict], base_path: Path) -> None:
+    base = {r["name"]: r for r in json.loads(base_path.read_text(encoding="utf-8"))["results"]}
+    print(f"\n---- compared with {base_path.name}")
+    regress, vastu_d, circ_d, time_r = [], [], [], []
+    for r in results:
+        b = base.get(r["name"])
+        if not b:
+            print(f"NEW      {r['outcome']:<8} {r['name']}")
+            continue
+        if b["outcome"] == "works" and r["outcome"] != "works":
+            regress.append(r["name"])
+            print(f"REGRESS  {b['outcome']} -> {r['outcome']}  {r['name']}  | {r['notes']}")
+        elif b["outcome"] != r["outcome"]:
+            print(f"CHANGED  {b['outcome']} -> {r['outcome']}  {r['name']}")
+        m, bm = r.get("metrics"), b.get("metrics")
+        if m and bm:
+            if m["vastu_yardstick"] is not None and bm["vastu_yardstick"] is not None and "VASTU" in r["name"]:
+                vastu_d.append(m["vastu_yardstick"] - bm["vastu_yardstick"])
+                print(f"vastu    {bm['vastu_yardstick']:5.1f} -> {m['vastu_yardstick']:5.1f}  zones {m['zones']}  {r['name']}")
+            circ_d.append(m["max_circulation_all_m2"] - bm.get("max_circulation_all_m2", bm["max_circulation_m2"]))
+        if b["seconds"] > 1:
+            time_r.append(r["seconds"] / b["seconds"])
+    if vastu_d:
+        print(f"Vastu yardstick on VASTU rows: mean {sum(vastu_d) / len(vastu_d):+.1f}, worst {min(vastu_d):+.1f}")
+    if circ_d:
+        print(f"Largest lobby/passage: mean change {sum(circ_d) / len(circ_d):+.1f} m2, worst {max(circ_d):+.1f} m2")
+    if time_r:
+        print(f"Time ratio vs baseline: mean x{sum(time_r) / len(time_r):.2f}, worst x{max(time_r):.2f}")
+    print(f"Regressions (works -> other): {len(regress)}")
+
+
 def main() -> None:
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # notes can hold any character
     ap = argparse.ArgumentParser()
     ap.add_argument("--only", default="")
     ap.add_argument("--procs", type=int, default=3)
+    ap.add_argument("--json", default="", help="write results + metrics to this JSON file")
+    ap.add_argument("--compare", default="", help="baseline JSON to compare against")
     a = ap.parse_args()
     items = [x for x in scenarios() if a.only.lower() in x["name"].lower()]
     print(f"running {len(items)} scenarios with {a.procs} processes", flush=True)
@@ -253,15 +290,21 @@ def main() -> None:
             mark = "ok " if r["ok"] else "!! "
             print(f"{mark}{r['outcome']:<8} exp={r['expect']:<8} {r['seconds']:5.1f}s  opts={r['options']}  {r['name']}  | {r['notes']}", flush=True)
     bad = [r for r in results if not r["ok"]]
+    total = time.perf_counter() - t0
     lines = ["# Scenario matrix", "",
              f"{len(results)} scenarios · {len(results) - len(bad)} as expected · {len(bad)} unexpected · "
-             f"{time.perf_counter() - t0:.0f} s total", "",
+             f"{total:.0f} s total", "",
              "| | Scenario | Expected | Outcome | Options | Time | Notes |", "|---|---|---|---|---|---|---|"]
     for r in results:
         lines.append(f"| {'✅' if r['ok'] else '❌'} | {r['name']} | {r['expect']} | {r['outcome']} | {r['options']} | "
                      f"{r['seconds']} s | {r['notes'].replace('|', '/')} |")
-    OUT.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    print(f"\n{len(results) - len(bad)}/{len(results)} as expected; report: {OUT}")
+    if not a.only:
+        OUT.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    if a.json:
+        Path(a.json).write_text(json.dumps({"total_seconds": round(total, 1), "results": results}, indent=1), encoding="utf-8")
+    print(f"\n{len(results) - len(bad)}/{len(results)} as expected" + ("" if a.only else f"; report: {OUT}"))
+    if a.compare:
+        compare(results, Path(a.compare))
 
 
 if __name__ == "__main__":

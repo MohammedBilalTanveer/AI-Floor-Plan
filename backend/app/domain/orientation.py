@@ -72,27 +72,66 @@ class LocalFrame:
         return _LOCAL_TO_WORLD[self.road_side][side]
 
 
-def zone_of_point(x: float, y: float, plot_w: float, plot_h: float) -> Zone:
-    col = 0 if x < plot_w / 3 else (1 if x < 2 * plot_w / 3 else 2)
-    row = 0 if y < plot_h / 3 else (1 if y < 2 * plot_h / 3 else 2)
-    grid = (("SW", "S", "SE"), ("W", "C", "E"), ("NW", "N", "NE"))
-    return grid[row][col]  # type: ignore[return-value]
+ZONE_GRID: tuple[tuple[Zone, Zone, Zone], ...] = (("SW", "S", "SE"), ("W", "C", "E"), ("NW", "N", "NE"))  # rows S->N, cols W->E
 
 
-def zone_rects(plot_w: float, plot_h: float) -> dict[str, Rect]:
-    names = (("SW", "S", "SE"), ("W", "C", "E"), ("NW", "N", "NE"))
+def zone_of_point_in(frame: Rect, x: float, y: float) -> Zone:
+    """Zone of a world point inside ``frame`` (the plot, or the house footprint)."""
+    fx, fy = x - frame.x, y - frame.y
+    col = 0 if fx < frame.w / 3 else (1 if fx < 2 * frame.w / 3 else 2)
+    row = 0 if fy < frame.h / 3 else (1 if fy < 2 * frame.h / 3 else 2)
+    return ZONE_GRID[row][col]
+
+
+def zone_rects_in(frame: Rect) -> dict[str, Rect]:
     out: dict[str, Rect] = {}
     for row in range(3):
         for col in range(3):
-            out[names[row][col]] = Rect(x=col * plot_w / 3, y=row * plot_h / 3, w=plot_w / 3, h=plot_h / 3)
+            out[ZONE_GRID[row][col]] = Rect(x=frame.x + col * frame.w / 3, y=frame.y + row * frame.h / 3,
+                                            w=frame.w / 3, h=frame.h / 3)
     return out
 
 
-def zone_area_shares(r: Rect, plot_w: float, plot_h: float) -> dict[str, float]:
+def zone_area_shares_in(r: Rect, frame: Rect) -> dict[str, float]:
+    """Share (0..1) of ``r``'s area in each zone of ``frame`` (zones it does not touch are omitted)."""
     total = r.area or 1.0
-    return {z: zr.intersection_area(r) / total for z, zr in zone_rects(plot_w, plot_h).items() if zr.intersection_area(r) > 0}
+    out: dict[str, float] = {}
+    for z, zr in zone_rects_in(frame).items():
+        a = zr.intersection_area(r)
+        if a > 0:
+            out[z] = a / total
+    return out
+
+
+def dominant_zone_in(r: Rect, frame: Rect) -> Zone:
+    """Zone holding the largest part of ``r`` (ties broken by the zone of its centre)."""
+    shares = zone_area_shares_in(r, frame)
+    centre = zone_of_point_in(frame, *r.center)
+    if not shares:
+        return centre
+    best = max(shares.values())
+    return centre if shares.get(centre, 0.0) >= best - 1e-9 else max(shares, key=shares.get)  # type: ignore[return-value]
+
+
+def point_zone_on_edge_in(frame: Rect, x: float, y: float) -> Zone:
+    """Zone of a point on/near the edge of ``frame`` (used for the entrance position)."""
+    return zone_of_point_in(frame, min(max(x, frame.x), frame.x + frame.w - 1e-6),
+                            min(max(y, frame.y), frame.y + frame.h - 1e-6))
+
+
+# plot-based wrappers (kept for callers that use the whole plot as the frame)
+def zone_of_point(x: float, y: float, plot_w: float, plot_h: float) -> Zone:
+    return zone_of_point_in(Rect(x=0, y=0, w=plot_w, h=plot_h), x, y)
+
+
+def zone_rects(plot_w: float, plot_h: float) -> dict[str, Rect]:
+    return zone_rects_in(Rect(x=0, y=0, w=plot_w, h=plot_h))
+
+
+def zone_area_shares(r: Rect, plot_w: float, plot_h: float) -> dict[str, float]:
+    return zone_area_shares_in(r, Rect(x=0, y=0, w=plot_w, h=plot_h))
 
 
 def direction_of_point_on_edge(x: float, y: float, plot_w: float, plot_h: float) -> Zone:
     """Zone of a point on/near the plot boundary (used for entrance position)."""
-    return zone_of_point(min(max(x, 0.0), plot_w - 1e-6), min(max(y, 0.0), plot_h - 1e-6), plot_w, plot_h)
+    return point_zone_on_edge_in(Rect(x=0, y=0, w=plot_w, h=plot_h), x, y)

@@ -118,3 +118,25 @@ def test_infeasible_job_is_failed_with_report(client):
     job = wait_job(client, client.post("/api/v1/plans/generate", json={"requirements": req}).json()["job_id"])
     assert job["state"] == "failed" and job["error"]["code"] == "NO_FEASIBLE_LAYOUT"
     assert job["error"]["infeasibility"]["suggestions"]
+
+
+def test_apartment_building_job_completes_with_its_typical_floor_and_area_statement(client):
+    req = make_input(plot={"width": 60, "length": 80, "unit": "ft", "facing": "east", "road_sides": ["east"]},
+                     building={"house_type": "apartment", "floors": 5, "units_per_floor": 4},
+                     floors=[{"level": 1, "rooms": [{"type": "living"}, {"type": "kitchen"},
+                                                    {"type": "bedroom", "is_master": True, "attached_bathroom": True},
+                                                    {"type": "bedroom"}, {"type": "bathroom"}]}]).model_dump()
+    job = wait_job(client, client.post("/api/v1/plans/generate", json={"requirements": req}).json()["job_id"])
+    assert job["state"] == "completed", job.get("error")
+    pid = job["result"]["candidates"][0]["plan_id"]
+    plan = client.get(f"/api/v1/plans/{pid}").json()["candidate"]["plan"]
+    assert [(f["level"], f["repeats"]) for f in plan["floors"]] == [(0, 1), (1, 4)]
+    assert plan["apartment"]["total_flats"] == 16
+    assert client.get(f"/api/v1/plans/{pid}/svg?level=1").text.startswith("<svg")
+
+    # an edit on the typical floor keeps it the typical floor
+    room = next(r for r in plan["floors"][1]["rooms"] if r["type"] == "bedroom")
+    e = client.post(f"/api/v1/plans/{pid}/edits", json={"base_version": 1, "command": {
+        "type": "rename_room", "level": 1, "room_id": room["id"], "name": "Guest Room"}})
+    assert e.status_code == 200
+    assert e.json()["candidate"]["plan"]["floors"][1]["repeats"] == 4

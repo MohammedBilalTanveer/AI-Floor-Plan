@@ -68,6 +68,13 @@ def mirror(n: Node) -> Node:
     return Split(n.axis, kids)
 
 
+def relabel(n: Node, ids: dict[str, str]) -> Node:
+    """The same tree with its rooms renamed (a repeated floor's rooms have their own ids)."""
+    if isinstance(n, Leaf):
+        return Leaf(ids.get(n.room, n.room))
+    return Split(n.axis, tuple(relabel(c, ids) for c in n.children))
+
+
 def canonical_signature(n: Node) -> str:
     return min(signature(n), signature(mirror(n)))
 

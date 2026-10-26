@@ -1,0 +1,1534 @@
+{
+ "total_seconds": 198.5,
+ "results": [
+  {
+   "name": "G | 20x30 ft north | 1BHK",
+   "expect": "works",
+   "outcome": "works",
+   "options": 2,
+   "seconds": 0.2,
+   "notes": "best score 82; vastu yardstick 39",
+   "ok": true,
+   "metrics": {
+    "score": 81.5,
+    "area_fit": 81.9,
+    "vastu_engine": null,
+    "vastu_yardstick": 38.7,
+    "max_circulation_m2": 5.6,
+    "circulation_share": 0.1,
+    "footprint_m2": 55.7,
+    "zones": {
+     "kitchen": "SW",
+     "master": "SE"
+    },
+    "max_circulation_all_m2": 5.6
+   }
+  },
+  {
+   "name": "G | 20x30 ft east | 2BHK",
+   "expect": "fails",
+   "outcome": "fails",
+   "options": 0,
+   "seconds": 0.3,
+   "notes": "Ground Floor: minimum room areas (518 sq ft) leave too little room for walls in a 600 sq ft footprint. Remove ",
+   "ok": true,
+   "metrics": null
+  },
+  {
+   "name": "G | 20x30 ft south | 3BHK",
+   "expect": "fails",
+   "outcome": "fails",
+   "options": 0,
+   "seconds": 0.3,
+   "notes": "Ground Floor: minimum room areas (598 sq ft) leave too little room for walls in a 600 sq ft footprint. Remove ",
+   "ok": true,
+   "metrics": null
+  },
+  {
+   "name": "G | 25x40 ft west | 1BHK",
+   "expect": "works",
+   "outcome": "works",
+   "options": 6,
+   "seconds": 0.6,
+   "notes": "best score 73; vastu yardstick 50",
+   "ok": true,
+   "metrics": {
+    "score": 72.7,
+    "area_fit": 53.0,
+    "vastu_engine": 46.4,
+    "vastu_yardstick": 50.0,
+    "max_circulation_m2": 7.4,
+    "circulation_share": 0.079,
+    "footprint_m2": 92.9,
+    "zones": {
+     "kitchen": "SE",
+     "master": "NE"
+    },
+    "max_circulation_all_m2": 7.4
+   }
+  },
+  {
+   "name": "G | 25x40 ft north | 2BHK",
+   "expect": "works",
+   "outcome": "works",
+   "options": 6,
+   "seconds": 1.5,
+   "notes": "best score 84; vastu yardstick 23",
+   "ok": true,
+   "metrics": {
+    "score": 83.9,
+    "area_fit": 85.0,
+    "vastu_engine": null,
+    "vastu_yardstick": 23.0,
+    "max_circulation_m2": 3.6,
+    "circulation_share": 0.038,
+    "footprint_m2": 92.9,
+    "zones": {
+     "kitchen": "NE",
+     "master": "SE"
+    },
+    "max_circulation_all_m2": 3.6
+   }
+  },
+  {
+   "name": "G | 25x40 ft east | 3BHK",
+   "expect": "either",
+   "outcome": "works",
+   "options": 6,
+   "seconds": 1.7,
+   "notes": "best score 78; vastu yardstick 64",
+   "ok": true,
+   "metrics": {
+    "score": 78.1,
+    "area_fit": 85.3,
+    "vastu_engine": 60.3,
+    "vastu_yardstick": 63.7,
+    "max_circulation_m2": 7.4,
+    "circulation_share": 0.079,
+    "footprint_m2": 92.9,
+    "zones": {
+     "kitchen": "C",
+     "master": "SW"
+    },
+    "max_circulation_all_m2": 7.4
+   }
+  },
+  {
+   "name": "G | 25x40 ft south | 3BHK+pooja/study/store",
+   "expect": "either",
+   "outcome": "fails",
+   "options": 0,
+   "seconds": 0.6,
+   "notes": "Try without 'Master Bedroom' on Ground Floor or lower its target size.",
+   "ok": true,
+   "metrics": null
+  },
+  {
+   "name": "G | 30x40 ft west | 1BHK",
+   "expect": "works",
+   "outcome": "works",
+   "options": 6,
+   "seconds": 1.1,
+   "notes": "best score 73; vastu yardstick 35",
+   "ok": true,
+   "metrics": {
+    "score": 73.3,
+    "area_fit": 42.1,
+    "vastu_engine": 51.8,
+    "vastu_yardstick": 34.7,
+    "max_circulation_m2": 2.8,
+    "circulation_share": 0.025,
+    "footprint_m2": 111.5,
+    "zones": {
+     "kitchen": "SE",
+     "master": "NE"
+    },
+    "max_circulation_all_m2": 8.9
+   }
+  },
+  {
+   "name": "G | 30x40 ft north | 2BHK",
+   "expect": "works",
+   "outcome": "works",
+   "options": 6,
+   "seconds": 2.3,
+   "notes": "best score 81; vastu yardstick 99",
+   "ok": true,
+   "metrics": {
+    "score": 81.4,
+    "area_fit": 60.6,
+    "vastu_engine": null,
+    "vastu_yardstick": 99.3,
+    "max_circulation_m2": 0.0,
+    "circulation_share": 0.0,
+    "footprint_m2": 111.5,
+    "zones": {
+     "kitchen": "SE",
+     "master": "SW"
+    },
+    "max_circulation_all_m2": 8.9
+   }
+  },
+  {
+   "name": "G | 30x40 ft east | 3BHK",
+   "expect": "works",
+   "outcome": "works",
+   "options": 6,
+   "seconds": 4.7,
+   "notes": "best score 80; vastu yardstick 65",
+   "ok": true,
+   "metrics": {
+    "score": 80.0,
+    "area_fit": 70.8,
+    "vastu_engine": 70.5,
+    "vastu_yardstick": 64.7,
+    "max_circulation_m2": 0.0,
+    "circulation_share": 0.0,
+    "footprint_m2": 111.5,
+    "zones": {
+     "kitchen": "W",
+     "master": "SW"
+    },
+    "max_circulation_all_m2": 8.9
+   }
+  },
+  {
+   "name": "G | 30x40 ft south | 2BHK+pooja/utility",
+   "expect": "works",
+   "outcome": "works",
+   "options": 6,
+   "seconds": 1.2,
+   "notes": "best score 76; vastu yardstick 0",
+   "ok": true,
+   "metrics": {
+    "score": 76.3,
+    "area_fit": 61.8,
+    "vastu_engine": null,
+    "vastu_yardstick": 0.0,
+    "max_circulation_m2": 8.9,
+    "circulation_share": 0.08,
+    "footprint_m2": 111.5,
+    "zones": {
+     "kitchen": "E",
+     "master": "NE"
+    },
+    "max_circulation_all_m2": 8.9
+   }
+  },
+  {
+   "name": "G | 30x40 ft west | 3BHK+pooja/study/store",
+   "expect": "either",
+   "outcome": "fails",
+   "options": 0,
+   "seconds": 1.0,
+   "notes": "Try without 'Master Bedroom' on Ground Floor or lower its target size.",
+   "ok": true,
+   "metrics": null
+  },
+  {
+   "name": "G | 30x50 ft north | 2BHK",
+   "expect": "works",
+   "outcome": "works",
+   "options": 6,
+   "seconds": 3.3,
+   "notes": "best score 79; vastu yardstick 100",
+   "ok": true,
+   "metrics": {
+    "score": 78.6,
+    "area_fit": 48.2,
+    "vastu_engine": null,
+    "vastu_yardstick": 100.0,
+    "max_circulation_m2": 0.0,
+    "circulation_share": 0.0,
+    "footprint_m2": 139.4,
+    "zones": {
+     "kitchen": "SE",
+     "master": "SW"
+    },
+    "max_circulation_all_m2": 8.9
+   }
+  },
+  {
+   "name": "G | 30x50 ft east | 3BHK",
+   "expect": "works",
+   "outcome": "works",
+   "options": 6,
+   "seconds": 6.4,
+   "notes": "best score 78; vastu yardstick 88",
+   "ok": true,
+   "metrics": {
+    "score": 78.0,
+    "area_fit": 61.6,
+    "vastu_engine": 85.9,
+    "vastu_yardstick": 87.7,
+    "max_circulation_m2": 0.0,
+    "circulation_share": 0.0,
+    "footprint_m2": 139.4,
+    "zones": {
+     "kitchen": "SE",
+     "master": "SW"
+    },
+    "max_circulation_all_m2": 8.9
+   }
+  },
+  {
+   "name": "G | 30x50 ft south | 3BHK+pooja/study/store",
+   "expect": "works",
+   "outcome": "works",
+   "options": 6,
+   "seconds": 1.5,
+   "notes": "best score 77; vastu yardstick 20",
+   "ok": true,
+   "metrics": {
+    "score": 77.3,
+    "area_fit": 63.2,
+    "vastu_engine": null,
+    "vastu_yardstick": 20.5,
+    "max_circulation_m2": 11.2,
+    "circulation_share": 0.08,
+    "footprint_m2": 139.4,
+    "zones": {
+     "kitchen": "NW",
+     "master": "NE"
+    },
+    "max_circulation_all_m2": 11.2
+   }
+  },
+  {
+   "name": "G | 40x60 ft west | 2BHK",
+   "expect": "works",
+   "outcome": "works",
+   "options": 6,
+   "seconds": 4.3,
+   "notes": "best score 70; vastu yardstick 56",
+   "ok": true,
+   "metrics": {
+    "score": 69.7,
+    "area_fit": 31.7,
+    "vastu_engine": 58.3,
+    "vastu_yardstick": 56.3,
+    "max_circulation_m2": 0.0,
+    "circulation_share": 0.0,
+    "footprint_m2": 223.0,
+    "zones": {
+     "kitchen": "SE",
+     "master": "SE"
+    },
+    "max_circulation_all_m2": 8.1
+   }
+  },
+  {
+   "name": "G | 40x60 ft north | 3BHK",
+   "expect": "works",
+   "outcome": "works",
+   "options": 6,
+   "seconds": 6.1,
+   "notes": "best score 77; vastu yardstick 33",
+   "ok": true,
+   "metrics": {
+    "score": 76.6,
+    "area_fit": 38.0,
+    "vastu_engine": null,
+    "vastu_yardstick": 33.3,
+    "max_circulation_m2": 0.0,
+    "circulation_share": 0.0,
+    "footprint_m2": 223.0,
+    "zones": {
+     "kitchen": "W",
+     "master": "SE"
+    },
+    "max_circulation_all_m2": 0.0
+   }
+  },
+  {
+   "name": "G | 40x60 ft east | 3BHK+pooja/study/store",
+   "expect": "works",
+   "outcome": "works",
+   "options": 6,
+   "seconds": 6.1,
+   "notes": "best score 75; vastu yardstick 75",
+   "ok": true,
+   "metrics": {
+    "score": 74.9,
+    "area_fit": 43.3,
+    "vastu_engine": 71.1,
+    "vastu_yardstick": 75.0,
+    "max_circulation_m2": 0.0,
+    "circulation_share": 0.0,
+    "footprint_m2": 223.0,
+    "zones": {
+     "kitchen": "NW",
+     "master": "SW"
+    },
+    "max_circulation_all_m2": 4.7
+   }
+  },
+  {
+   "name": "G | 9x12 m south | 1BHK",
+   "expect": "works",
+   "outcome": "works",
+   "options": 6,
+   "seconds": 1.2,
+   "notes": "best score 80; vastu yardstick 0",
+   "ok": true,
+   "metrics": {
+    "score": 80.4,
+    "area_fit": 43.7,
+    "vastu_engine": null,
+    "vastu_yardstick": 0.0,
+    "max_circulation_m2": 3.1,
+    "circulation_share": 0.029,
+    "footprint_m2": 108.0,
+    "zones": {
+     "kitchen": "N",
+     "master": "NW"
+    },
+    "max_circulation_all_m2": 9.3
+   }
+  },
+  {
+   "name": "G | 9x12 m west | 2BHK",
+   "expect": "works",
+   "outcome": "works",
+   "options": 6,
+   "seconds": 1.7,
+   "notes": "best score 74; vastu yardstick 55",
+   "ok": true,
+   "metrics": {
+    "score": 74.5,
+    "area_fit": 66.2,
+    "vastu_engine": 68.1,
+    "vastu_yardstick": 54.7,
+    "max_circulation_m2": 0.0,
+    "circulation_share": 0.0,
+    "footprint_m2": 108.0,
+    "zones": {
+     "kitchen": "SE",
+     "master": "S"
+    },
+    "max_circulation_all_m2": 4.9
+   }
+  },
+  {
+   "name": "G | 9x12 m north | 3BHK",
+   "expect": "works",
+   "outcome": "works",
+   "options": 6,
+   "seconds": 3.8,
+   "notes": "best score 85; vastu yardstick 56",
+   "ok": true,
+   "metrics": {
+    "score": 85.4,
+    "area_fit": 82.4,
+    "vastu_engine": null,
+    "vastu_yardstick": 56.3,
+    "max_circulation_m2": 9.3,
+    "circulation_share": 0.086,
+    "footprint_m2": 108.0,
+    "zones": {
+     "kitchen": "E",
+     "master": "S"
+    },
+    "max_circulation_all_m2": 9.3
+   }
+  },
+  {
+   "name": "G | 12x15 m east | 2BHK",
+   "expect": "works",
+   "outcome": "works",
+   "options": 6,
+   "seconds": 7.0,
+   "notes": "best score 76; vastu yardstick 82",
+   "ok": true,
+   "metrics": {
+    "score": 76.5,
+    "area_fit": 40.5,
+    "vastu_engine": 79.2,
+    "vastu_yardstick": 81.7,
+    "max_circulation_m2": 0.0,
+    "circulation_share": 0.0,
+    "footprint_m2": 180.0,
+    "zones": {
+     "kitchen": "NW",
+     "master": "SW"
+    },
+    "max_circulation_all_m2": 7.8
+   }
+  },
+  {
+   "name": "G | 12x15 m south | 3BHK+pooja/study/store",
+   "expect": "works",
+   "outcome": "works",
+   "options": 6,
+   "seconds": 4.9,
+   "notes": "best score 79; vastu yardstick 12",
+   "ok": true,
+   "metrics": {
+    "score": 78.6,
+    "area_fit": 53.8,
+    "vastu_engine": null,
+    "vastu_yardstick": 12.5,
+    "max_circulation_m2": 0.0,
+    "circulation_share": 0.0,
+    "footprint_m2": 180.0,
+    "zones": {
+     "kitchen": "NW",
+     "master": "NE"
+    },
+    "max_circulation_all_m2": 0.0
+   }
+  },
+  {
+   "name": "G | 30x40 ft north | 2BHK + parking required",
+   "expect": "works",
+   "outcome": "works",
+   "options": 6,
+   "seconds": 2.5,
+   "notes": "best score 86; vastu yardstick 45",
+   "ok": true,
+   "metrics": {
+    "score": 85.9,
+    "area_fit": 83.5,
+    "vastu_engine": null,
+    "vastu_yardstick": 45.3,
+    "max_circulation_m2": 8.9,
+    "circulation_share": 0.08,
+    "footprint_m2": 111.5,
+    "zones": {
+     "kitchen": "E",
+     "master": "SW"
+    },
+    "max_circulation_all_m2": 8.9
+   }
+  },
+  {
+   "name": "G | 30x40 ft south | 3BHK + parking if it fits",
+   "expect": "works",
+   "outcome": "works",
+   "options": 6,
+   "seconds": 2.8,
+   "notes": "best score 86; vastu yardstick 0",
+   "ok": true,
+   "metrics": {
+    "score": 86.3,
+    "area_fit": 77.6,
+    "vastu_engine": null,
+    "vastu_yardstick": 0.3,
+    "max_circulation_m2": 0.0,
+    "circulation_share": 0.0,
+    "footprint_m2": 111.5,
+    "zones": {
+     "kitchen": "N",
+     "master": "NW"
+    },
+    "max_circulation_all_m2": 3.6
+   }
+  },
+  {
+   "name": "G | 25x40 ft east | 2BHK + parking required",
+   "expect": "either",
+   "outcome": "fails",
+   "options": 0,
+   "seconds": 1.0,
+   "notes": "Remove parking or mark it 'if feasible' (it needs about 2.7 \u00d7 5.0 m).",
+   "ok": true,
+   "metrics": null
+  },
+  {
+   "name": "G | 20x30 ft west | 1BHK + parking if it fits",
+   "expect": "works",
+   "outcome": "works",
+   "options": 2,
+   "seconds": 0.3,
+   "notes": "dropped: Car Parking; best score 82; vastu yardstick 30",
+   "ok": true,
+   "metrics": {
+    "score": 81.5,
+    "area_fit": 81.9,
+    "vastu_engine": null,
+    "vastu_yardstick": 29.7,
+    "max_circulation_m2": 5.6,
+    "circulation_share": 0.1,
+    "footprint_m2": 55.7,
+    "zones": {
+     "kitchen": "SE",
+     "master": "NE"
+    },
+    "max_circulation_all_m2": 5.6
+   }
+  },
+  {
+   "name": "G | 20x30 ft west | 2BHK + parking required",
+   "expect": "fails",
+   "outcome": "fails",
+   "options": 0,
+   "seconds": 0.7,
+   "notes": "Ground Floor: minimum room areas (663 sq ft) leave too little room for walls in a 600 sq ft footprint. Remove ",
+   "ok": true,
+   "metrics": null
+  },
+  {
+   "name": "G | 40x60 ft west | 3BHK+extras + parking required + Vastu",
+   "expect": "works",
+   "outcome": "works",
+   "options": 6,
+   "seconds": 6.4,
+   "notes": "best score 70; vastu yardstick 38",
+   "ok": true,
+   "metrics": {
+    "score": 69.9,
+    "area_fit": 48.9,
+    "vastu_engine": 46.8,
+    "vastu_yardstick": 37.5,
+    "max_circulation_m2": 0.0,
+    "circulation_share": 0.0,
+    "footprint_m2": 223.0,
+    "zones": {
+     "kitchen": "SE",
+     "master": "NE"
+    },
+    "max_circulation_all_m2": 0.0
+   }
+  },
+  {
+   "name": "G | 30x40 ft east, setbacks 5/3/3/3 | 2BHK",
+   "expect": "works",
+   "outcome": "works",
+   "options": 4,
+   "seconds": 0.9,
+   "notes": "best score 84; vastu yardstick 70",
+   "ok": true,
+   "metrics": {
+    "score": 83.5,
+    "area_fit": 88.5,
+    "vastu_engine": null,
+    "vastu_yardstick": 70.0,
+    "max_circulation_m2": 0.0,
+    "circulation_share": 0.0,
+    "footprint_m2": 71.3,
+    "zones": {
+     "kitchen": "NW",
+     "master": "SW"
+    },
+    "max_circulation_all_m2": 5.4
+   }
+  },
+  {
+   "name": "G | 30x40 ft east, setbacks 5/3/3/3 | 3BHK+extras",
+   "expect": "fails",
+   "outcome": "fails",
+   "options": 0,
+   "seconds": 0.7,
+   "notes": "Ground Floor: minimum room areas (711 sq ft) leave too little room for walls in a 768 sq ft footprint. Remove ",
+   "ok": true,
+   "metrics": null
+  },
+  {
+   "name": "G | 12x15 m north, setbacks 2/1.5/1/1 | 2BHK+pooja/utility",
+   "expect": "works",
+   "outcome": "works",
+   "options": 6,
+   "seconds": 4.9,
+   "notes": "best score 80; vastu yardstick 70",
+   "ok": true,
+   "metrics": {
+    "score": 80.4,
+    "area_fit": 71.2,
+    "vastu_engine": null,
+    "vastu_yardstick": 70.0,
+    "max_circulation_m2": 0.0,
+    "circulation_share": 0.0,
+    "footprint_m2": 115.0,
+    "zones": {
+     "kitchen": "NE",
+     "master": "SW"
+    },
+    "max_circulation_all_m2": 3.1
+   }
+  },
+  {
+   "name": "G | 40x60 ft south, setbacks 10/5/5/5 | 3BHK + parking",
+   "expect": "works",
+   "outcome": "works",
+   "options": 6,
+   "seconds": 3.6,
+   "notes": "best score 85; vastu yardstick 3",
+   "ok": true,
+   "metrics": {
+    "score": 85.1,
+    "area_fit": 77.8,
+    "vastu_engine": null,
+    "vastu_yardstick": 2.7,
+    "max_circulation_m2": 0.0,
+    "circulation_share": 0.0,
+    "footprint_m2": 125.4,
+    "zones": {
+     "kitchen": "N",
+     "master": "NW"
+    },
+    "max_circulation_all_m2": 3.5
+   }
+  },
+  {
+   "name": "G+1 | 30x40 ft north | ground 6 rooms, upper 2 rooms + parking if fits",
+   "expect": "works",
+   "outcome": "works",
+   "options": 6,
+   "seconds": 7.1,
+   "notes": "best score 80; vastu yardstick 70",
+   "ok": true,
+   "metrics": {
+    "score": 80.2,
+    "area_fit": 72.6,
+    "vastu_engine": null,
+    "vastu_yardstick": 69.5,
+    "max_circulation_m2": 6.9,
+    "circulation_share": 0.042,
+    "footprint_m2": 111.5,
+    "zones": {
+     "kitchen": "E",
+     "master": "SW",
+     "staircase": "W"
+    },
+    "max_circulation_all_m2": 6.9
+   }
+  },
+  {
+   "name": "G+1 | 30x40 ft east | ground 6 rooms, upper 4 rooms + parking if fits",
+   "expect": "works",
+   "outcome": "works",
+   "options": 6,
+   "seconds": 7.4,
+   "notes": "best score 79; vastu yardstick 52",
+   "ok": true,
+   "metrics": {
+    "score": 78.8,
+    "area_fit": 78.3,
+    "vastu_engine": 65.7,
+    "vastu_yardstick": 52.3,
+    "max_circulation_m2": 6.9,
+    "circulation_share": 0.042,
+    "footprint_m2": 111.5,
+    "zones": {
+     "kitchen": "N",
+     "master": "SW",
+     "staircase": "S"
+    },
+    "max_circulation_all_m2": 15.7
+   }
+  },
+  {
+   "name": "G+1 | 30x40 ft south | ground 4 rooms, upper 3 rooms",
+   "expect": "works",
+   "outcome": "works",
+   "options": 6,
+   "seconds": 5.8,
+   "notes": "best score 80; vastu yardstick 49",
+   "ok": true,
+   "metrics": {
+    "score": 79.8,
+    "area_fit": 54.6,
+    "vastu_engine": null,
+    "vastu_yardstick": 48.8,
+    "max_circulation_m2": 8.9,
+    "circulation_share": 0.08,
+    "footprint_m2": 111.5,
+    "zones": {
+     "kitchen": "NW",
+     "staircase": "SW",
+     "master": "NE"
+    },
+    "max_circulation_all_m2": 8.9
+   }
+  },
+  {
+   "name": "G+1 | 30x40 ft west | ground 6 rooms, upper 2 rooms + parking if fits",
+   "expect": "either",
+   "outcome": "works",
+   "options": 6,
+   "seconds": 14.5,
+   "notes": "dropped: Car Parking; best score 70; vastu yardstick 25",
+   "ok": true,
+   "metrics": {
+    "score": 70.2,
+    "area_fit": 68.8,
+    "vastu_engine": 33.9,
+    "vastu_yardstick": 25.0,
+    "max_circulation_m2": 8.9,
+    "circulation_share": 0.04,
+    "footprint_m2": 111.5,
+    "zones": {
+     "kitchen": "S",
+     "master": "NE",
+     "staircase": "SW"
+    },
+    "max_circulation_all_m2": 8.9
+   }
+  },
+  {
+   "name": "G+1 | 25x40 ft north | ground 4 rooms, upper 2 rooms + parking if fits",
+   "expect": "works",
+   "outcome": "works",
+   "options": 6,
+   "seconds": 4.4,
+   "notes": "best score 78; vastu yardstick 57",
+   "ok": true,
+   "metrics": {
+    "score": 77.7,
+    "area_fit": 61.7,
+    "vastu_engine": null,
+    "vastu_yardstick": 56.8,
+    "max_circulation_m2": 8.9,
+    "circulation_share": 0.048,
+    "footprint_m2": 92.9,
+    "zones": {
+     "kitchen": "SE",
+     "staircase": "SW",
+     "master": "NE"
+    },
+    "max_circulation_all_m2": 8.9
+   }
+  },
+  {
+   "name": "G+1 | 25x40 ft east | ground 4 rooms, upper 4 rooms",
+   "expect": "either",
+   "outcome": "works",
+   "options": 2,
+   "seconds": 12.6,
+   "notes": "best score 72; vastu yardstick 42",
+   "ok": true,
+   "metrics": {
+    "score": 72.4,
+    "area_fit": 65.3,
+    "vastu_engine": 61.4,
+    "vastu_yardstick": 41.8,
+    "max_circulation_m2": 13.0,
+    "circulation_share": 0.11,
+    "footprint_m2": 92.9,
+    "zones": {
+     "kitchen": "NW",
+     "staircase": "S",
+     "master": "NW"
+    },
+    "max_circulation_all_m2": 13.0
+   }
+  },
+  {
+   "name": "G+1 | 30x50 ft south | ground 6 rooms, upper 6 rooms + parking if fits",
+   "expect": "works",
+   "outcome": "works",
+   "options": 6,
+   "seconds": 14.1,
+   "notes": "best score 75; vastu yardstick 1",
+   "ok": true,
+   "metrics": {
+    "score": 74.8,
+    "area_fit": 67.1,
+    "vastu_engine": null,
+    "vastu_yardstick": 0.7,
+    "max_circulation_m2": 8.9,
+    "circulation_share": 0.032,
+    "footprint_m2": 139.4,
+    "zones": {
+     "kitchen": "N",
+     "master": "NE",
+     "staircase": "E"
+    },
+    "max_circulation_all_m2": 8.9
+   }
+  },
+  {
+   "name": "G+1 | 20x30 ft west | ground 4 rooms, upper 2 rooms + parking if fits",
+   "expect": "either",
+   "outcome": "fails",
+   "options": 0,
+   "seconds": 0.4,
+   "notes": "Try without 'Bedroom 1' on Ground Floor or lower its target size.",
+   "ok": true,
+   "metrics": null
+  },
+  {
+   "name": "G+1 | 9x12 m north | ground 6 rooms, upper 2 rooms",
+   "expect": "works",
+   "outcome": "works",
+   "options": 6,
+   "seconds": 7.3,
+   "notes": "best score 80; vastu yardstick 59",
+   "ok": true,
+   "metrics": {
+    "score": 79.9,
+    "area_fit": 66.6,
+    "vastu_engine": null,
+    "vastu_yardstick": 59.2,
+    "max_circulation_m2": 9.3,
+    "circulation_share": 0.043,
+    "footprint_m2": 108.0,
+    "zones": {
+     "kitchen": "E",
+     "master": "SW",
+     "staircase": "NW"
+    },
+    "max_circulation_all_m2": 9.3
+   }
+  },
+  {
+   "name": "G+1 | 40x60 ft east | ground 9 rooms, upper 6 rooms + parking if fits",
+   "expect": "works",
+   "outcome": "works",
+   "options": 6,
+   "seconds": 46.2,
+   "notes": "best score 75; vastu yardstick 52",
+   "ok": true,
+   "metrics": {
+    "score": 75.0,
+    "area_fit": 48.1,
+    "vastu_engine": 65.5,
+    "vastu_yardstick": 51.6,
+    "max_circulation_m2": 0.0,
+    "circulation_share": 0.0,
+    "footprint_m2": 223.0,
+    "zones": {
+     "kitchen": "NW",
+     "master": "N",
+     "staircase": "S"
+    },
+    "max_circulation_all_m2": 0.0
+   }
+  },
+  {
+   "name": "G+2 | 30x40 ft east | 4/4/4 rooms + parking (required)",
+   "expect": "works",
+   "outcome": "works",
+   "options": 6,
+   "seconds": 17.8,
+   "notes": "best score 77; vastu yardstick 42",
+   "ok": true,
+   "metrics": {
+    "score": 77.1,
+    "area_fit": 68.2,
+    "vastu_engine": 63.2,
+    "vastu_yardstick": 41.7,
+    "max_circulation_m2": 9.6,
+    "circulation_share": 0.076,
+    "footprint_m2": 111.5,
+    "zones": {
+     "kitchen": "SW",
+     "staircase": "SW",
+     "master": "S"
+    },
+    "max_circulation_all_m2": 16.7
+   }
+  },
+  {
+   "name": "G+2 | 30x40 ft south | 6/2/2 rooms + parking",
+   "expect": "works",
+   "outcome": "works",
+   "options": 6,
+   "seconds": 9.0,
+   "notes": "best score 82; vastu yardstick 0",
+   "ok": true,
+   "metrics": {
+    "score": 81.5,
+    "area_fit": 68.7,
+    "vastu_engine": null,
+    "vastu_yardstick": 0.0,
+    "max_circulation_m2": 6.9,
+    "circulation_share": 0.028,
+    "footprint_m2": 111.5,
+    "zones": {
+     "kitchen": "W",
+     "master": "NE",
+     "staircase": "E"
+    },
+    "max_circulation_all_m2": 9.1
+   }
+  },
+  {
+   "name": "G+2 | 30x40 ft west | 6/6/6 rooms + parking (required)",
+   "expect": "either",
+   "outcome": "works",
+   "options": 4,
+   "seconds": 20.6,
+   "notes": "best score 70; vastu yardstick 19",
+   "ok": true,
+   "metrics": {
+    "score": 70.2,
+    "area_fit": 80.3,
+    "vastu_engine": 29.2,
+    "vastu_yardstick": 18.8,
+    "max_circulation_m2": 8.9,
+    "circulation_share": 0.08,
+    "footprint_m2": 111.5,
+    "zones": {
+     "kitchen": "C",
+     "master": "NE",
+     "staircase": "S"
+    },
+    "max_circulation_all_m2": 8.9
+   }
+  },
+  {
+   "name": "G+2 | 25x40 ft north | 4/2/2 rooms + parking",
+   "expect": "works",
+   "outcome": "works",
+   "options": 6,
+   "seconds": 6.0,
+   "notes": "best score 79; vastu yardstick 57",
+   "ok": true,
+   "metrics": {
+    "score": 78.6,
+    "area_fit": 53.0,
+    "vastu_engine": null,
+    "vastu_yardstick": 56.8,
+    "max_circulation_m2": 8.9,
+    "circulation_share": 0.032,
+    "footprint_m2": 92.9,
+    "zones": {
+     "kitchen": "SE",
+     "staircase": "SW",
+     "master": "NE"
+    },
+    "max_circulation_all_m2": 11.3
+   }
+  },
+  {
+   "name": "G+2 | 30x50 ft east | 6/4/4 rooms + parking (required)",
+   "expect": "works",
+   "outcome": "works",
+   "options": 6,
+   "seconds": 20.1,
+   "notes": "best score 76; vastu yardstick 44",
+   "ok": true,
+   "metrics": {
+    "score": 76.5,
+    "area_fit": 70.2,
+    "vastu_engine": 62.9,
+    "vastu_yardstick": 44.5,
+    "max_circulation_m2": 10.0,
+    "circulation_share": 0.056,
+    "footprint_m2": 139.4,
+    "zones": {
+     "kitchen": "W",
+     "master": "SW",
+     "staircase": "S"
+    },
+    "max_circulation_all_m2": 10.0
+   }
+  },
+  {
+   "name": "G+2 | 9x12 m south | 4/3/2 rooms",
+   "expect": "works",
+   "outcome": "works",
+   "options": 6,
+   "seconds": 10.7,
+   "notes": "best score 78; vastu yardstick 18",
+   "ok": true,
+   "metrics": {
+    "score": 77.9,
+    "area_fit": 59.3,
+    "vastu_engine": null,
+    "vastu_yardstick": 17.5,
+    "max_circulation_m2": 7.9,
+    "circulation_share": 0.061,
+    "footprint_m2": 108.0,
+    "zones": {
+     "kitchen": "NW",
+     "staircase": "NE",
+     "master": "NW"
+    },
+    "max_circulation_all_m2": 9.3
+   }
+  },
+  {
+   "name": "G+2 | 40x60 ft west | 6/6/2 rooms + parking (required)",
+   "expect": "works",
+   "outcome": "works",
+   "options": 6,
+   "seconds": 100.0,
+   "notes": "best score 70; vastu yardstick 48",
+   "ok": true,
+   "metrics": {
+    "score": 69.6,
+    "area_fit": 45.9,
+    "vastu_engine": 45.7,
+    "vastu_yardstick": 47.5,
+    "max_circulation_m2": 0.0,
+    "circulation_share": 0.0,
+    "footprint_m2": 223.0,
+    "zones": {
+     "kitchen": "SE",
+     "master": "S",
+     "staircase": "N"
+    },
+    "max_circulation_all_m2": 0.0
+   }
+  },
+  {
+   "name": "G+2 | 20x30 ft north | 4/2/2 rooms",
+   "expect": "either",
+   "outcome": "fails",
+   "options": 0,
+   "seconds": 0.2,
+   "notes": "Try without 'Bedroom 1' on Ground Floor or lower its target size.",
+   "ok": true,
+   "metrics": null
+  },
+  {
+   "name": "G+1 | 20x30 ft south | duplex: living/kitchen/bath below, lounge + 2 en-suites above",
+   "expect": "fails",
+   "outcome": "fails",
+   "options": 0,
+   "seconds": 5.0,
+   "notes": "Try without 'Master Bedroom' on First Floor or lower its target size.",
+   "ok": true,
+   "metrics": null
+  },
+  {
+   "name": "G+1 | 20x30 ft east | duplex: lounge + 1 en-suite + 1 bedroom above",
+   "expect": "either",
+   "outcome": "fails",
+   "options": 0,
+   "seconds": 3.5,
+   "notes": "Try without 'Master Bedroom' on First Floor or lower its target size.",
+   "ok": true,
+   "metrics": null
+  },
+  {
+   "name": "G+1 | 20x30 ft north | duplex + parking if it fits",
+   "expect": "works",
+   "outcome": "works",
+   "options": 6,
+   "seconds": 4.3,
+   "notes": "dropped: Car Parking; best score 79; vastu yardstick 61",
+   "ok": true,
+   "metrics": {
+    "score": 79.0,
+    "area_fit": 74.5,
+    "vastu_engine": null,
+    "vastu_yardstick": 61.0,
+    "max_circulation_m2": 6.7,
+    "circulation_share": 0.148,
+    "footprint_m2": 55.7,
+    "zones": {
+     "kitchen": "E",
+     "staircase": "SW",
+     "master": "E"
+    },
+    "max_circulation_all_m2": 6.7
+   }
+  },
+  {
+   "name": "G+2 | 20x30 ft east | 3BHK every floor + parking required",
+   "expect": "fails",
+   "outcome": "fails",
+   "options": 0,
+   "seconds": 2.2,
+   "notes": "Ground Floor: minimum room areas (808 sq ft) leave too little room for walls in a 600 sq ft footprint. Remove ",
+   "ok": true,
+   "metrics": null
+  },
+  {
+   "name": "INPUT | missing unit",
+   "expect": "clarify",
+   "outcome": "clarify",
+   "options": 0,
+   "seconds": 0.0,
+   "notes": "Are the plot dimensions in feet or metres?; UNIT_AMBIGUOUS",
+   "ok": true,
+   "metrics": null
+  },
+  {
+   "name": "INPUT | missing facing / road",
+   "expect": "clarify",
+   "outcome": "clarify",
+   "options": 0,
+   "seconds": 0.0,
+   "notes": "Which side of the plot is the road on (north/south/east/west)?",
+   "ok": true,
+   "metrics": null
+  },
+  {
+   "name": "INPUT | missing plot size",
+   "expect": "clarify",
+   "outcome": "clarify",
+   "options": 0,
+   "seconds": 0.0,
+   "notes": "What is the plot frontage (width along the road)?; What is the plot depth (length away from the road)?",
+   "ok": true,
+   "metrics": null
+  },
+  {
+   "name": "INPUT | stated area 1500 vs 30x40",
+   "expect": "clarify",
+   "outcome": "clarify",
+   "options": 0,
+   "seconds": 0.0,
+   "notes": "Your stated area does not match the dimensions. Which is correct?; AREA_DIMENSION_MISMATCH",
+   "ok": true,
+   "metrics": null
+  },
+  {
+   "name": "INPUT | facing east but road north",
+   "expect": "clarify",
+   "outcome": "clarify",
+   "options": 0,
+   "seconds": 0.0,
+   "notes": "Facing and road side disagree. Which side is the road / main entrance?; INPUT_CONFLICT",
+   "ok": true,
+   "metrics": null
+  },
+  {
+   "name": "INPUT | provisional footprint not confirmed",
+   "expect": "clarify",
+   "outcome": "clarify",
+   "options": 0,
+   "seconds": 0.0,
+   "notes": "No setbacks were provided, so the whole plot is used as a PROVISIONAL building footprint. Local setback rules must be checked before use. Please confirm.",
+   "ok": true,
+   "metrics": null
+  },
+  {
+   "name": "INPUT | G+1 with no upper-floor rooms",
+   "expect": "clarify",
+   "outcome": "clarify",
+   "options": 0,
+   "seconds": 0.0,
+   "notes": "Which rooms do you want on the First Floor?",
+   "ok": true,
+   "metrics": null
+  },
+  {
+   "name": "INPUT | setbacks leave no space",
+   "expect": "invalid",
+   "outcome": "invalid",
+   "options": 0,
+   "seconds": 0.0,
+   "notes": "FOOTPRINT_TOO_SMALL",
+   "ok": true,
+   "metrics": null
+  },
+  {
+   "name": "INPUT | parking on an upper floor",
+   "expect": "invalid",
+   "outcome": "invalid",
+   "options": 0,
+   "seconds": 0.0,
+   "notes": "INPUT_CONFLICT",
+   "ok": true,
+   "metrics": null
+  },
+  {
+   "name": "INPUT | 4 floors (max is 3)",
+   "expect": "invalid",
+   "outcome": "invalid",
+   "options": 0,
+   "seconds": 0.0,
+   "notes": "UNSUPPORTED_FEATURE",
+   "ok": true,
+   "metrics": null
+  },
+  {
+   "name": "VASTU | G | 30x40 ft north | 2BHK",
+   "expect": "works",
+   "outcome": "BROKEN",
+   "options": 6,
+   "seconds": 3.5,
+   "notes": "max_4_options: 6 options (max 4)",
+   "ok": false,
+   "metrics": {
+    "score": 84.2,
+    "area_fit": 60.6,
+    "vastu_engine": 93.1,
+    "vastu_yardstick": 99.3,
+    "max_circulation_m2": 0.0,
+    "circulation_share": 0.0,
+    "footprint_m2": 111.5,
+    "zones": {
+     "kitchen": "SE",
+     "master": "SW"
+    },
+    "max_circulation_all_m2": 5.2
+   }
+  },
+  {
+   "name": "VASTU | G+1 | 30x40 ft north | 2BHK + parking / lounge + 2 en-suites",
+   "expect": "works",
+   "outcome": "BROKEN",
+   "options": 6,
+   "seconds": 16.4,
+   "notes": "max_4_options: 6 options (max 4); stair_not_ne: best option has the staircase in the north-east",
+   "ok": false,
+   "metrics": {
+    "score": 75.8,
+    "area_fit": 58.1,
+    "vastu_engine": 70.0,
+    "vastu_yardstick": 65.8,
+    "max_circulation_m2": 0.0,
+    "circulation_share": 0.0,
+    "footprint_m2": 111.5,
+    "zones": {
+     "kitchen": "SE",
+     "master": "SW",
+     "staircase": "NE"
+    },
+    "max_circulation_all_m2": 18.2
+   }
+  },
+  {
+   "name": "VASTU | G | 30x40 ft east | 2BHK",
+   "expect": "works",
+   "outcome": "BROKEN",
+   "options": 6,
+   "seconds": 3.6,
+   "notes": "max_4_options: 6 options (max 4)",
+   "ok": false,
+   "metrics": {
+    "score": 80.9,
+    "area_fit": 60.6,
+    "vastu_engine": 79.2,
+    "vastu_yardstick": 82.7,
+    "max_circulation_m2": 0.0,
+    "circulation_share": 0.0,
+    "footprint_m2": 111.5,
+    "zones": {
+     "kitchen": "NW",
+     "master": "SW"
+    },
+    "max_circulation_all_m2": 5.2
+   }
+  },
+  {
+   "name": "VASTU | G+1 | 30x40 ft east | 2BHK + parking / lounge + 2 en-suites",
+   "expect": "works",
+   "outcome": "BROKEN",
+   "options": 6,
+   "seconds": 15.7,
+   "notes": "max_4_options: 6 options (max 4); stair_not_ne: best option has the staircase in the north-east",
+   "ok": false,
+   "metrics": {
+    "score": 76.2,
+    "area_fit": 58.1,
+    "vastu_engine": 71.8,
+    "vastu_yardstick": 57.8,
+    "max_circulation_m2": 0.0,
+    "circulation_share": 0.0,
+    "footprint_m2": 111.5,
+    "zones": {
+     "kitchen": "NW",
+     "master": "SW",
+     "staircase": "NE"
+    },
+    "max_circulation_all_m2": 18.2
+   }
+  },
+  {
+   "name": "VASTU | G | 30x40 ft south | 2BHK",
+   "expect": "works",
+   "outcome": "BROKEN",
+   "options": 6,
+   "seconds": 3.6,
+   "notes": "max_4_options: 6 options (max 4)",
+   "ok": false,
+   "metrics": {
+    "score": 72.7,
+    "area_fit": 65.9,
+    "vastu_engine": 61.1,
+    "vastu_yardstick": 41.3,
+    "max_circulation_m2": 0.0,
+    "circulation_share": 0.0,
+    "footprint_m2": 111.5,
+    "zones": {
+     "kitchen": "NW",
+     "master": "W"
+    },
+    "max_circulation_all_m2": 2.7
+   }
+  },
+  {
+   "name": "VASTU | G+1 | 30x40 ft south | 2BHK + parking / lounge + 2 en-suites",
+   "expect": "works",
+   "outcome": "BROKEN",
+   "options": 6,
+   "seconds": 18.6,
+   "notes": "max_4_options: 6 options (max 4)",
+   "ok": false,
+   "metrics": {
+    "score": 71.5,
+    "area_fit": 62.4,
+    "vastu_engine": 46.4,
+    "vastu_yardstick": 26.8,
+    "max_circulation_m2": 3.3,
+    "circulation_share": 0.015,
+    "footprint_m2": 111.5,
+    "zones": {
+     "kitchen": "N",
+     "master": "E",
+     "staircase": "SW"
+    },
+    "max_circulation_all_m2": 3.3
+   }
+  },
+  {
+   "name": "VASTU | G | 30x40 ft west | 2BHK",
+   "expect": "works",
+   "outcome": "BROKEN",
+   "options": 6,
+   "seconds": 3.8,
+   "notes": "max_4_options: 6 options (max 4)",
+   "ok": false,
+   "metrics": {
+    "score": 75.9,
+    "area_fit": 60.6,
+    "vastu_engine": 58.3,
+    "vastu_yardstick": 50.0,
+    "max_circulation_m2": 0.0,
+    "circulation_share": 0.0,
+    "footprint_m2": 111.5,
+    "zones": {
+     "kitchen": "SE",
+     "master": "NE"
+    },
+    "max_circulation_all_m2": 5.3
+   }
+  },
+  {
+   "name": "VASTU | G+1 | 30x40 ft west | 2BHK + parking / lounge + 2 en-suites",
+   "expect": "works",
+   "outcome": "BROKEN",
+   "options": 6,
+   "seconds": 19.5,
+   "notes": "max_4_options: 6 options (max 4)",
+   "ok": false,
+   "metrics": {
+    "score": 71.6,
+    "area_fit": 58.1,
+    "vastu_engine": 50.9,
+    "vastu_yardstick": 41.2,
+    "max_circulation_m2": 0.0,
+    "circulation_share": 0.0,
+    "footprint_m2": 111.5,
+    "zones": {
+     "kitchen": "SE",
+     "master": "NE",
+     "staircase": "SW"
+    },
+    "max_circulation_all_m2": 3.3
+   }
+  },
+  {
+   "name": "VASTU | G | 40x60 ft south | 3BHK, strength high",
+   "expect": "works",
+   "outcome": "BROKEN",
+   "options": 6,
+   "seconds": 9.7,
+   "notes": "max_4_options: 6 options (max 4)",
+   "ok": false,
+   "metrics": {
+    "score": 64.6,
+    "area_fit": 38.0,
+    "vastu_engine": 43.6,
+    "vastu_yardstick": 16.7,
+    "max_circulation_m2": 0.0,
+    "circulation_share": 0.0,
+    "footprint_m2": 223.0,
+    "zones": {
+     "kitchen": "E",
+     "master": "NE"
+    },
+    "max_circulation_all_m2": 8.2
+   }
+  },
+  {
+   "name": "LOBBY | G+1 | 30x40 ft east | 2BHK + parking / 1 en-suite bedroom only",
+   "expect": "works",
+   "outcome": "BROKEN",
+   "options": 6,
+   "seconds": 8.7,
+   "notes": "circulation_capped: Option A: First Floor lobby 32.7 m2 > cap 8.4 m2",
+   "ok": false,
+   "metrics": {
+    "score": 75.7,
+    "area_fit": 62.6,
+    "vastu_engine": null,
+    "vastu_yardstick": 39.5,
+    "max_circulation_m2": 32.7,
+    "circulation_share": 0.161,
+    "footprint_m2": 111.5,
+    "zones": {
+     "kitchen": "S",
+     "master": "N",
+     "staircase": "NW"
+    },
+    "max_circulation_all_m2": 35.4
+   }
+  },
+  {
+   "name": "LOBBY | G+1 | 40x60 ft north | 3BHK / 1 en-suite bedroom only",
+   "expect": "works",
+   "outcome": "BROKEN",
+   "options": 6,
+   "seconds": 30.9,
+   "notes": "circulation_capped: Option A: First Floor lobby 49.9 m2 > cap 14.0 m2",
+   "ok": false,
+   "metrics": {
+    "score": 71.7,
+    "area_fit": 39.9,
+    "vastu_engine": null,
+    "vastu_yardstick": 50.0,
+    "max_circulation_m2": 49.9,
+    "circulation_share": 0.112,
+    "footprint_m2": 223.0,
+    "zones": {
+     "kitchen": "E",
+     "master": "SE",
+     "staircase": "SW"
+    },
+    "max_circulation_all_m2": 75.0
+   }
+  },
+  {
+   "name": "LOBBY | G+2 | 30x50 ft west | 2BHK / lounge + 2 en-suites / 1 en-suite",
+   "expect": "works",
+   "outcome": "BROKEN",
+   "options": 6,
+   "seconds": 32.0,
+   "notes": "circulation_capped: Option A: Second Floor lobby 9.0 m2 > cap 8.8 m2",
+   "ok": false,
+   "metrics": {
+    "score": 74.1,
+    "area_fit": 52.9,
+    "vastu_engine": null,
+    "vastu_yardstick": 25.0,
+    "max_circulation_m2": 9.0,
+    "circulation_share": 0.049,
+    "footprint_m2": 139.4,
+    "zones": {
+     "kitchen": "N",
+     "master": "SE",
+     "staircase": "SW"
+    },
+    "max_circulation_all_m2": 9.0
+   }
+  },
+  {
+   "name": "COMPACT | G+1 | 30x40 ft east, setbacks 5/3/3/3 | ground 5 rooms + parking if fits / lounge + 2 en-suites",
+   "expect": "works",
+   "outcome": "fails",
+   "options": 0,
+   "seconds": 4.9,
+   "notes": "Try without 'Master Bedroom' on Ground Floor or lower its target size.",
+   "ok": false,
+   "metrics": null
+  },
+  {
+   "name": "COMPACT | G+1 | 30x40 ft north, setbacks 5/3/3/3 | 2BHK / lounge + 2 en-suites",
+   "expect": "works",
+   "outcome": "fails",
+   "options": 0,
+   "seconds": 1.9,
+   "notes": "Try without 'Master Bedroom' on Ground Floor or lower its target size.",
+   "ok": false,
+   "metrics": null
+  }
+ ]
+}

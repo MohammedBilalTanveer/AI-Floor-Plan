@@ -3,6 +3,7 @@
 Given a topology, find integer room-cell sizes (solver grid units) that:
   * tile the footprint exactly (structural, from the slicing tree)
   * respect clear minimum short/long side, minimum area and max aspect ratio
+  * (optionally) keep circulation within caps: lobby area, passage width
     (clear = cell minus the wall material that will be built on each side)
   * give every room a shared boundary of door width with an allowed neighbour
   * keep pinned rooms (e.g. the staircase on upper floors) fixed
@@ -13,13 +14,15 @@ from __future__ import annotations
 
 import math
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 from ortools.sat.python import cp_model
 
 from app.domain.catalog import CATALOG, PRIORITY_WEIGHT
+from app.domain.footprint import unit_of
 from app.domain.plan import WallSpec
-from app.planning.topology import AccessRequirement
+from app.planning.topology import CORE_LOBBY, AccessRequirement
 from app.planning.tree import Leaf, Node, Split, neighbours_by_side, potential_adjacencies, touching
 from app.schemas.requirements import RoomInstance
 
@@ -34,17 +37,27 @@ class SizingResult:
     wall_time: float = 0.0
 
 
-def side_insets_mm(tree: Node, rooms: dict[str, RoomInstance], wall: WallSpec) -> dict[str, dict[str, float]]:
-    """Wall material (mm) expected on each side of each leaf cell."""
+def side_insets_mm(tree: Node, rooms: dict[str, RoomInstance], wall: WallSpec,
+                   sides: Mapping[str, str] | None = None) -> dict[str, dict[str, float]]:
+    """Wall material (mm) expected on each side of each leaf cell. ``sides``: kind of each footprint side
+    in the road frame (front/rear/left/right; missing = open). Mirrors walls.build_walls."""
+    sides = sides or {}
     root_sides = touching(tree)
     nb = neighbours_by_side(tree)
     out: dict[str, dict[str, float]] = {}
-    for rid, sides in nb.items():
+    for rid, by_side in nb.items():
         is_open = rooms[rid].type in OPEN_TYPES
         out[rid] = {}
-        for side, neigh in sides.items():
+        for side, neigh in by_side.items():
             if side in root_sides[rid]:
-                out[rid][side] = 0.0 if is_open else wall.exterior_mm
+                kind = sides.get(side, "open")
+                if kind == "open":
+                    out[rid][side] = 0.0 if is_open else wall.exterior_mm
+                else:
+                    out[rid][side] = wall.party_mm if kind == "party" else wall.exterior_mm
+                continue
+            if any(unit_of(rooms[n].unit) != unit_of(rooms[rid].unit) for n in neigh):
+                out[rid][side] = wall.party_mm / 2
                 continue
             open_neigh = any(rooms[n].type in OPEN_TYPES for n in neigh)
             enclosed_neigh = any(rooms[n].type not in OPEN_TYPES for n in neigh)
@@ -65,13 +78,110 @@ def solve_tree(
     wall: WallSpec,
     snap_units: int | None = None,
     fixed: dict[str, tuple[int, int, int, int]] | None = None,
+    caps: dict[str, tuple[float | None, float | None]] | None = None,
     deterministic_time: float = 2.0,
     max_time: float = 5.0,
     seed: int = 7,
+    sides: Mapping[str, str] | None = None,
 ) -> SizingResult:
     t0 = time.perf_counter()
     m = cp_model.CpModel()
-    W, D = fp_w_units, fp_d_units
+    built = _model_tree(m, tree, rooms, access, fp_w_units, fp_d_units, grid_mm, wall, snap_units, fixed, caps, sides)
+    if built is None:
+        return SizingResult("PRUNED", wall_time=time.perf_counter() - t0)
+    leaf_vars, objective_terms = built
+    m.Minimize(sum(objective_terms))
+    solver = _solver(deterministic_time, max_time, seed)
+    status = solver.Solve(m)
+    res = SizingResult(solver.StatusName(status), wall_time=time.perf_counter() - t0)
+    if status in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+        res.objective = solver.ObjectiveValue()
+        res.rects = {rid: tuple(solver.Value(v) for v in xywh) for rid, xywh in leaf_vars.items()}  # type: ignore[misc]
+    return res
+
+
+@dataclass
+class JointPart:
+    """One floor of a joint solve: its tree, rooms, access rules, the rooms that must coincide across floors
+    (staircase, later lift; matched by position in the tuple) and circulation caps."""
+    tree: Node
+    rooms: dict[str, RoomInstance]
+    access: list[AccessRequirement]
+    shared: tuple[str, ...]
+    caps: dict[str, tuple[float | None, float | None]] | None = None
+
+
+def solve_joint(parts: list[JointPart], fp_w_units: int, fp_d_units: int, grid_mm: float, wall: WallSpec,
+                deterministic_time: float = 0.5, max_time: float = 5.0, seed: int = 7,
+                sides: Mapping[str, str] | None = None) -> list[SizingResult] | None:
+    """Size several floors in ONE model whose staircases must occupy the same cell — for compact plots
+    where each floor alone prefers a different staircase position and no shared one is ever found."""
+    t0 = time.perf_counter()
+    m = cp_model.CpModel()
+    built = []
+    for part in parts:
+        b = _model_tree(m, part.tree, part.rooms, part.access, fp_w_units, fp_d_units, grid_mm, wall, None, None,
+                        part.caps, sides)
+        if b is None or any(s not in b[0] for s in part.shared) or len(part.shared) != len(parts[0].shared):
+            return None
+        built.append(b)
+    first = built[0][0]
+    for part, (leaf_vars, _terms) in zip(parts[1:], built[1:]):
+        for sa, sb in zip(parts[0].shared, part.shared):
+            for a, b in zip(first[sa], leaf_vars[sb]):
+                m.Add(a == b)
+    m.Minimize(sum(t for _, terms in built for t in terms))
+    solver = _solver(deterministic_time, max_time, seed)
+    status = solver.Solve(m)
+    name = solver.StatusName(status)
+    if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+        return [SizingResult(name, wall_time=time.perf_counter() - t0) for _ in parts]
+    out = []
+    for leaf_vars, terms in built:
+        r = SizingResult(name, wall_time=time.perf_counter() - t0, objective=float(sum(solver.Value(t) for t in terms)))
+        r.rects = {rid: tuple(solver.Value(v) for v in xywh) for rid, xywh in leaf_vars.items()}  # type: ignore[misc]
+        out.append(r)
+    return out
+
+
+def _solver(deterministic_time: float, max_time: float, seed: int) -> cp_model.CpSolver:
+    solver = cp_model.CpSolver()
+    solver.parameters.num_workers = 1
+    solver.parameters.random_seed = seed
+    solver.parameters.max_deterministic_time = deterministic_time
+    solver.parameters.max_time_in_seconds = max_time
+    return solver
+
+
+def stairs_behind_lobby(tree: Node) -> set[str]:
+    """Staircases standing right behind their core lobby (in front of them in a front-to-rear split)."""
+    out: set[str] = set()
+
+    def has_lobby(n: Node) -> bool:
+        return (n.room.endswith(CORE_LOBBY) if isinstance(n, Leaf)
+                else n.axis == "u" and any(isinstance(c, Leaf) and c.room.endswith(CORE_LOBBY) for c in n.children))
+
+    def walk(n: Node) -> None:
+        if isinstance(n, Leaf):
+            return
+        if n.axis == "v":
+            for a, b in zip(n.children, n.children[1:]):
+                if isinstance(b, Leaf) and "stair" in b.room and has_lobby(a):
+                    out.add(b.room)
+        for c in n.children:
+            walk(c)
+
+    walk(tree)
+    return out
+
+
+def _model_tree(m: cp_model.CpModel, tree: Node, rooms: dict[str, RoomInstance], access: list[AccessRequirement],
+                W: int, D: int, grid_mm: float, wall: WallSpec, snap_units: int | None,
+                fixed: dict[str, tuple[int, int, int, int]] | None,
+                caps: dict[str, tuple[float | None, float | None]] | None,
+                sides: Mapping[str, str] | None = None):
+    """Add one floor's sizing model to ``m``. Returns (leaf variables x/y/w/h per room, objective terms),
+    or None when the arrangement can never work (a room has no possible door partner, a pinned room is absent)."""
     nodes: dict[int, tuple] = {}
 
     def mk(n: Node):
@@ -139,7 +249,8 @@ def solve_tree(
                 collect(c)
 
     collect(tree)
-    insets = side_insets_mm(tree, rooms, wall)
+    runs_back = stairs_behind_lobby(tree)
+    insets = side_insets_mm(tree, rooms, wall, sides)
     g2 = grid_mm * grid_mm
     objective_terms = []
     for rid, leaf in leaf_nodes.items():
@@ -158,7 +269,12 @@ def solve_tree(
         ml = math.ceil(r.spec.min_long_mm / grid_mm - 1e-9)
         m.Add(cw >= ms)
         m.Add(ch >= ms)
-        if ml > ms:
+        if rid in runs_back:
+            # a staircase behind its core lobby runs away from it: the lobby meets the short end, where the
+            # flights start and arrive, and is the floor landing on every storey
+            m.Add(ch >= ml)
+            m.Add(ch >= cw)
+        elif ml > ms:
             o = m.NewBoolVar("")
             m.Add(cw >= ml).OnlyEnforceIf(o)
             m.Add(ch >= ml).OnlyEnforceIf(o.Not())
@@ -168,6 +284,15 @@ def solve_tree(
         area = m.NewIntVar(0, W * D, f"a_{rid}")
         m.AddMultiplicationEquality(area, [cw, ch])
         m.Add(area >= math.ceil(r.spec.min_area_m2 * 1e6 / g2 - 1e-9))
+        if caps and r.type in caps:  # upper bounds for circulation (max clear area, max short side)
+            max_area, max_short = caps[r.type]
+            if max_area is not None:
+                m.Add(area <= max(1, int(math.floor(max_area * 1e6 / g2))))
+            if max_short is not None:
+                xs = max(ms, int(math.floor(max_short / grid_mm)))
+                narrow_w = m.NewBoolVar("")
+                m.Add(cw <= xs).OnlyEnforceIf(narrow_w)
+                m.Add(ch <= xs).OnlyEnforceIf(narrow_w.Not())
         target = max(1, int(round(r.spec.target_area_m2 * 1e6 / g2)))
         # piecewise-linear deviation: small deviations are cheap, large ones get steep,
         # so surplus area spreads over several rooms instead of piling into one.
@@ -223,30 +348,16 @@ def solve_tree(
                 m.Add(bw >= L).OnlyEnforceIf(b)
             lits.append(b)
         if not lits:
-            return SizingResult("PRUNED", wall_time=time.perf_counter() - t0)
+            return None
         m.AddBoolOr(lits)
 
     for rid, (fx, fy, fw, fh) in (fixed or {}).items():
         if rid not in leaf_nodes:
-            return SizingResult("PRUNED", wall_time=time.perf_counter() - t0)
+            return None
         x, y, w, h = nodes[id(leaf_nodes[rid])]
         m.Add(x == fx)
         m.Add(y == fy)
         m.Add(w == fw)
         m.Add(h == fh)
 
-    m.Minimize(sum(objective_terms))
-    solver = cp_model.CpSolver()
-    solver.parameters.num_workers = 1
-    solver.parameters.random_seed = seed
-    solver.parameters.max_deterministic_time = deterministic_time
-    solver.parameters.max_time_in_seconds = max_time
-    status = solver.Solve(m)
-    name = solver.StatusName(status)
-    res = SizingResult(name, wall_time=time.perf_counter() - t0)
-    if status in (cp_model.OPTIMAL, cp_model.FEASIBLE):
-        res.objective = solver.ObjectiveValue()
-        for rid, leaf in leaf_nodes.items():
-            x, y, w, h = nodes[id(leaf)]
-            res.rects[rid] = (solver.Value(x), solver.Value(y), solver.Value(w), solver.Value(h))
-    return res
+    return {rid: nodes[id(leaf)] for rid, leaf in leaf_nodes.items()}, objective_terms

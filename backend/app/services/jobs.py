@@ -115,7 +115,8 @@ class JobManager:
                 best = outcome.candidates[0]
                 self.store.update_project(project_id, status="generated", requirements=inp.model_dump(), summary={
                     "plot": f"{inp.plot.width:g} × {inp.plot.length:g} {inp.plot.unit}",
-                    "facing": norm.facing, "floors": len(norm.floors), "best_plan_id": best.plan.id,
+                    "facing": norm.facing, "floors": norm.apartment.storeys if norm.apartment else len(norm.floors),
+                    "best_plan_id": best.plan.id,
                     "best_score": best.score.total, "candidates": len(outcome.candidates), "last_job_id": job_id})
             log.info("job %s completed: %d candidates, stats=%s", job_id, len(summaries),
                      {k: v_["valid_floor_layouts"] for k, v_ in outcome.stats["floors"].items()})

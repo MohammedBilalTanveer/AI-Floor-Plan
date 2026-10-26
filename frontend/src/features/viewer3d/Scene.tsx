@@ -1,0 +1,492 @@
+// Everything inside the 3D canvas: the sky and its light at the chosen time of day, the building's merged meshes
+// (copies of a typical floor share their geometry), the furniture models, the lamps, the selected room's highlight,
+// room labels, the camera for each view mode, and the walkthrough.
+
+import { Environment, Html, Lightformer, Sky } from "@react-three/drei";
+import { type ThreeEvent, useFrame, useThree } from "@react-three/fiber";
+import { type MutableRefObject, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import * as THREE from "three";
+import { formatArea, formatLength } from "../../lib/format";
+import type { BuildingPlan, Unit } from "../../lib/types";
+import { placeModel, type Sky as SkyAsset, useModels, useSky } from "./assets";
+import type { BuiltModel, Layer, MaterialKey, Part, RoomInfo } from "./model";
+import { boxesGeometry, type MergedMesh, mergeParts, partAt } from "./mesh";
+
+import { CameraRig, type Teleport, type WalkInput } from "./CameraRigs";
+import type { Daylight } from "./daylight";
+import { sideVectors, type Mode, type View } from "./navigation";
+import { NO_PHOTO } from "./Photo";
+
+export type { Mode, View } from "./navigation";
+export { framing } from "./navigation";
+export type { Teleport, WalkInput } from "./CameraRigs";
+/** low: phones and old laptops (no ambient occlusion, smaller shadows, furniture models on the floor in focus only) */
+export type Quality = "low" | "standard" | "high";
+
+/** Where the camera stands and looks, for the minimap (scene metres; yaw 0 looks north, -Z). */
+export interface CameraPose { x: number; z: number; yaw: number }
+
+export interface Toggles {
+  roof: boolean;
+  ceilings: boolean;
+  extWalls: boolean;
+  intWalls: boolean;
+  doors: boolean;
+  windows: boolean;
+  furniture: boolean;
+  labels: boolean;
+  site: boolean;
+}
+
+export const LAYER_TOGGLE: Record<Layer, keyof Toggles | null> = {
+  site: "site", context: "site", plinth: null, slab: null, floor: null, ceiling: "ceilings", roof: "roof",
+  ext_wall: "extWalls", int_wall: "intWalls", door: "doors", window: "windows", glass: "windows", stair: null, furniture: "furniture",
+};
+
+/** Storeys drawn in a mode: everything outside; up to the floor in focus when looking into it. */
+export function visibleStoreys(model: BuiltModel, mode: Mode, focus: number): Set<number> {
+  const cutting = mode === "cutaway" || mode === "top";
+  return new Set(model.storeys.filter((s) => !cutting || s.storey <= focus).map((s) => s.storey));
+}
+
+export interface SceneProps {
+  plan: BuildingPlan;
+  model: BuiltModel;
+  merged: MergedMesh[];
+  /** the furniture models' parts as boxes, for storeys drawn without models */
+  fallback: MergedMesh[];
+  materials: Record<MaterialKey, THREE.MeshStandardMaterial>;
+  mode: Mode;
+  daylight: Daylight;
+  toggles: Toggles;
+  focus: number;
+  selected: string | null;
+  /** the room the interior camera stands in */
+  inside: string | null;
+  onPick: (roomId: string | null, storey: number) => void;
+  unit: Unit;
+  quality: Quality;
+  /** a photo is being made: labels stay off the picture */
+  photo?: boolean;
+  /** written every frame with the camera's place (the minimap reads it) */
+  pose?: MutableRefObject<CameraPose>;
+  /** bumped to frame the building again */
+  resetKey: number;
+  walk: MutableRefObject<WalkInput>;
+  /** a side of the building chosen in the "Go to" menu (exterior) */
+  view: View | null;
+  /** a jump of the walker (the "Go to" menu, the stairs) */
+  teleport: Teleport | null;
+  /** the room the walker is in */
+  onWalkRoom?: (room: RoomInfo | null) => void;
+  /** the walker reached another storey on the stairs */
+  onWalkStorey?: (storey: number) => void;
+}
+
+/** Beyond this many furniture models in view, only the floor in focus gets models (the rest keep boxes). */
+const MODEL_BUDGET = 400;
+
+export function Scene(p: SceneProps) {
+  const { model, merged, materials, mode, toggles, focus, daylight: d } = p;
+  const shown = visibleStoreys(model, mode, focus);
+  const sky = useSky(d.sky);
+  const cutting = mode === "cutaway" || mode === "top";
+  const roofOn = toggles.roof && !cutting && shown.size === model.storeys.length;
+  const skyColor = d.skyColor;
+  // the haze takes the sky's colour at the horizon, dimmed with the sky after sunset
+  const haze = useMemo(() => (sky ? sky.horizon.clone().multiplyScalar(d.backgroundIntensity) : new THREE.Color(skyColor)), [sky, d.backgroundIntensity, skyColor]);
+  const size = Math.max(model.bounds.max[0] - model.bounds.min[0], model.bounds.max[2] - model.bounds.min[2], model.bounds.max[1] - model.bounds.min[1]);
+  const H = model.heights.storey;
+
+  const layerOn = (layer: Layer) => {
+    if (layer === "roof") return roofOn;
+    const t = LAYER_TOGGLE[layer];
+    // looking down into a cut floor, ceilings would hide it
+    if (layer === "ceiling" && cutting) return false;
+    return t ? toggles[t] : true;
+  };
+
+  const pick = (m: MergedMesh, storey: number) => (e: ThreeEvent<MouseEvent>) => {
+    if (mode === "walk" || e.delta > 4) return;
+    e.stopPropagation();
+    const part = partAt(m, e.faceIndex);
+    p.onPick(part?.roomId ?? null, storey);
+  };
+  const pickRoom = (roomId: string | undefined, storey: number) => (e: ThreeEvent<MouseEvent>) => {
+    if (mode === "walk" || e.delta > 4) return;
+    e.stopPropagation();
+    p.onPick(roomId ?? null, storey);
+  };
+
+  // furniture models: on every storey in view while there are few, else on the floor in focus only
+  const modelParts = useMemo(() => {
+    const bySource = new Map<number, Part[]>();
+    for (const part of model.parts) if (part.model) bySource.set(part.storey, [...(bySource.get(part.storey) ?? []), part]);
+    return bySource;
+  }, [model]);
+  const inView = model.storeys.filter((s) => shown.has(s.storey)).reduce((n, s) => n + (modelParts.get(s.source)?.length ?? 0), 0);
+  const detailed = (storey: number) => layerOn("furniture") && (p.quality !== "low" ? inView <= MODEL_BUDGET || storey === focus : storey === focus);
+  const evening = d.lamps > 0.25;
+
+  return (
+    <>
+      <fog attach="fog" args={[haze, size * 2.5, size * 9]} />
+      {sky && <HazeRing color={haze} />}
+      {sky ? <RealSky sky={sky} daylight={d} /> : (
+        // until the photographed sky arrives (or if it never does): a procedural sky and soft studio light
+        <>
+          <color attach="background" args={[skyColor]} />
+          <Sky distance={8000} sunPosition={new THREE.Vector3(...d.sun).multiplyScalar(100).toArray()} turbidity={evening ? 9 : 4}
+            rayleigh={evening ? 2.5 : 1.1} mieCoefficient={0.004} mieDirectionalG={0.86} />
+          <Environment resolution={128} frames={1} environmentIntensity={0.1 + 0.35 * (d.envIntensity / 0.75)}>
+            <Lightformer form="rect" intensity={evening ? 0.6 : 2} color={evening ? "#9fb0d8" : "#ffffff"} position={[0, 20, 0]} rotation-x={Math.PI / 2} scale={[60, 60, 1]} />
+            <Lightformer form="rect" intensity={evening ? 0.8 : 1.2} color={evening ? "#ffb27a" : "#fff4e0"} position={[25, 8, 15]}
+              rotation-y={Math.atan2(-25, -15)} scale={[30, 12, 1]} />
+            <Lightformer form="rect" intensity={0.5} color="#cfd8e0" position={[-25, 6, -15]} rotation-y={Math.atan2(25, 15)} scale={[30, 12, 1]} />
+          </Environment>
+        </>
+      )}
+      <hemisphereLight args={[d.hemiSky, d.hemiGround, d.hemiIntensity * (sky ? 0.35 : 1)]} />
+      <Sun model={model} daylight={d} quality={p.quality} />
+      {d.lamps > 0.05 && <ambientLight intensity={0.12 * d.lamps} color="#ffe2c4" />}
+      {(mode === "interior" || mode === "walk") && <RoomLights model={model} focus={focus} lamps={d.lamps} />}
+      {/* the porch light under the entrance canopy, from dusk */}
+      {model.porch && d.lamps > 0.2 && (
+        <pointLight position={model.porch} color="#ffd9a8" intensity={6 * d.lamps} distance={9} decay={2} />
+      )}
+      {p.pose && <PoseProbe pose={p.pose} />}
+
+      {/* the land beyond the plot, fading into the haze */}
+      {/* nearly to the far plane, so no gap opens between the land and the horizon */}
+      <FarGround reach={3500} y={-model.heights.plinth - 0.09} footprint={model.footprint} material={materials.field} />
+      {p.plan.plot.outline_mm && toggles.site && <IrregularLawn plan={p.plan} model={model} material={materials.grass} />}
+
+      {layerOn("context") && <Street model={model} materials={materials} />}
+      {/* site and roof: drawn once, where they are */}
+      {merged.filter((m) => (m.layer === "site" || m.layer === "roof") && layerOn(m.layer)).map((m) => (
+        <mesh key={m.key} geometry={m.geometry} material={materials[m.material]} castShadow receiveShadow />
+      ))}
+      {/* each storey shows its own parts, or those of the storey it repeats */}
+      {model.storeys.filter((s) => shown.has(s.storey)).map((s) => (
+        <group key={s.storey} position={[0, (s.storey - s.source) * H, 0]}>
+          {merged.filter((m) => m.storey === s.source && m.layer !== "site" && m.layer !== "roof" && layerOn(m.layer)).map((m) => (
+            <mesh key={m.key} geometry={m.geometry} material={materials[m.material]} castShadow={m.layer !== "glass"}
+              receiveShadow onClick={pick(m, s.storey)} />
+          ))}
+          {detailed(s.storey) ? (
+            <StoreyModels parts={modelParts.get(s.source) ?? []} materials={materials} onPick={(roomId) => pickRoom(roomId, s.storey)} />
+          ) : layerOn("furniture") && p.fallback.filter((m) => m.storey === s.source).map((m) => (
+            <mesh key={m.key} geometry={m.geometry} material={materials[m.material]} castShadow receiveShadow onClick={pick(m, s.storey)} />
+          ))}
+        </group>
+      ))}
+
+      {!p.photo && <Highlight model={model} selected={p.selected} focus={focus} />}
+      {toggles.labels && !p.photo && (mode === "cutaway" || mode === "top" || mode === "interior") && (
+        <Labels rooms={model.rooms.filter((r) => r.storey === focus)} unit={p.unit} selected={p.selected} onPick={(id) => p.onPick(id, focus)} />
+      )}
+      {toggles.labels && !p.photo && (mode === "cutaway" || mode === "top") && <UnitLabels rooms={model.rooms.filter((r) => r.storey === focus)} />}
+      {toggles.labels && !p.photo && mode === "exterior" && <SizeLabels model={model} roadSide={p.plan.plot.road_side} unit={p.unit} />}
+      <CameraRig model={model} plan={p.plan} mode={mode} focus={focus} selected={p.inside} resetKey={p.resetKey} view={p.view}
+        walk={p.walk} teleport={p.teleport} onRoom={p.onWalkRoom} onStorey={p.onWalkStorey} />
+      {import.meta.env.DEV && <DebugHook model={model} />}
+    </>
+  );
+}
+
+/** The photographed sky: lighting from its HDR, the picture behind the building, both turned so the sky's sun
+ * stands where the shadow-casting sun is. */
+function RealSky({ sky, daylight }: { sky: SkyAsset; daylight: Daylight }) {
+  const scene = useThree((s) => s.scene);
+  const [sx, , sz] = daylight.sun;
+  useLayoutEffect(() => {
+    // an azimuth that a turn about Y by ``a`` adds ``a`` to
+    const azimuth = (v: THREE.Vector3) => Math.atan2(v.x, v.z);
+    const yaw = Math.atan2(sx, sz) - azimuth(sky.sun);
+    scene.environment = sky.environment;
+    scene.background = sky.background;
+    scene.environmentRotation.set(0, yaw, 0);
+    scene.backgroundRotation.set(0, yaw, 0);
+    return () => {
+      scene.environment = null;
+      scene.background = null;
+    };
+  }, [scene, sky, sx, sz]);
+  useLayoutEffect(() => {
+    scene.environmentIntensity = daylight.envIntensity;
+    scene.backgroundIntensity = daylight.backgroundIntensity;
+  }, [scene, daylight.envIntensity, daylight.backgroundIntensity]);
+  return null;
+}
+
+/** Keeps ``pose`` up to date with the camera (read by the minimap, which redraws a few times a second). */
+function PoseProbe({ pose }: { pose: MutableRefObject<CameraPose> }) {
+  const dir = useMemo(() => new THREE.Vector3(), []);
+  useFrame(({ camera }) => {
+    camera.getWorldDirection(dir);
+    pose.current = { x: camera.position.x, z: camera.position.z, yaw: Math.atan2(dir.x, -dir.z) };
+  });
+  return null;
+}
+
+/** Haze where the land meets the sky photo. The land fades into the fog colour, and this ring round the camera
+ * (the horizon is always at eye level) hides the photo's horizon below eye level and fades into the photo a few
+ * degrees above it, so no line shows between the two. */
+function HazeRing({ color }: { color: THREE.Color }) {
+  const ring = useRef<THREE.Mesh>(null);
+  const geometry = useMemo(() => {
+    const segments = 64;
+    const g = new THREE.CylinderGeometry(3000, 3000, 1, segments, 2, true);
+    const pos = g.getAttribute("position");
+    const alpha = new Float32Array(pos.count * 4);
+    // rows top to bottom: 200 m above eye level (clear), eye level and 1.5 km below (haze)
+    const rows = [[200, 0], [0, 1], [-1500, 1]];
+    for (let i = 0; i < pos.count; i++) {
+      const [y, a] = rows[Math.floor(i / (segments + 1))];
+      pos.setY(i, y);
+      alpha.set([1, 1, 1, a], i * 4);
+    }
+    g.setAttribute("color", new THREE.BufferAttribute(alpha, 4));
+    g.computeBoundingSphere();
+    return g;
+  }, []);
+  useEffect(() => () => geometry.dispose(), [geometry]);
+  useFrame(({ camera }) => ring.current?.position.copy(camera.position));
+  return (
+    <mesh ref={ring} geometry={geometry} renderOrder={-1} frustumCulled={false} userData={{ [NO_PHOTO]: true }}>
+      <meshBasicMaterial color={color} vertexColors transparent depthWrite={false} side={THREE.BackSide} fog={false} />
+    </mesh>
+  );
+}
+
+/** One storey's furniture models, each a copy fitted to its part; boxes stand in for models still loading. */
+function StoreyModels({ parts, materials, onPick }: {
+  parts: Part[]; materials: Record<MaterialKey, THREE.MeshStandardMaterial>; onPick: (roomId: string | undefined) => (e: ThreeEvent<MouseEvent>) => void;
+}) {
+  const gltfs = useModels(parts.map((x) => x.model!.key));
+  const placed = useMemo(() => parts.flatMap((part) => {
+    const g = gltfs.get(part.model!.key);
+    return g ? [{ part, object: placeModel(part, g) }] : [];
+  }), [parts, gltfs]);
+  const waiting = useMemo(() => mergeParts(parts.filter((x) => !gltfs.has(x.model!.key))), [parts, gltfs]);
+  useEffect(() => () => waiting.forEach((m) => m.geometry.dispose()), [waiting]);
+  return (
+    <>
+      {placed.map(({ part, object }) => (
+        <group key={part.id} onClick={onPick(part.roomId)}><primitive object={object} /></group>
+      ))}
+      {waiting.map((m) => <mesh key={m.key} geometry={m.geometry} material={materials[m.material]} castShadow receiveShadow />)}
+    </>
+  );
+}
+
+/** The street round the plot, a neighbour at a time: a neighbouring house that stands between the camera and the
+ * house (or round the camera) is hidden for that frame, so the street never blocks the view of the plan. */
+function Street({ model, materials }: { model: BuiltModel; materials: Record<MaterialKey, THREE.MeshStandardMaterial> }) {
+  const groups = useMemo(() => {
+    const by = new Map<string, Part[]>();
+    for (const p of model.parts) {
+      if (p.layer !== "context") continue;
+      const key = p.id.split(":")[1].startsWith("n") ? p.id.split(":")[1] : "street";
+      by.set(key, [...(by.get(key) ?? []), p]);
+    }
+    return [...by.entries()].map(([key, parts]) => {
+      const min = [Infinity, Infinity, Infinity];
+      const max = [-Infinity, -Infinity, -Infinity];
+      for (const p of parts) for (let k = 0; k < 3; k++) { min[k] = Math.min(min[k], p.box.min[k]); max[k] = Math.max(max[k], p.box.max[k]); }
+      return { key, meshes: mergeParts(parts), box: new THREE.Box3(new THREE.Vector3(...min), new THREE.Vector3(...max)).expandByScalar(0.3) };
+    });
+  }, [model]);
+  useEffect(() => () => groups.forEach((g) => g.meshes.forEach((m) => m.geometry.dispose())), [groups]);
+  const refs = useRef<(THREE.Group | null)[]>([]);
+  const [target, ray, hit] = useMemo(() => {
+    const b = model.bounds;
+    return [new THREE.Vector3((b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2), new THREE.Ray(), new THREE.Vector3()];
+  }, [model]);
+  useFrame(({ camera }) => {
+    const toHouse = camera.position.distanceTo(target);
+    ray.set(camera.position, target.clone().sub(camera.position).normalize());
+    groups.forEach((g, i) => {
+      const o = refs.current[i];
+      if (!o || g.key === "street") return;
+      const blocks = g.box.containsPoint(camera.position) || (ray.intersectBox(g.box, hit) !== null && camera.position.distanceTo(hit) < toHouse);
+      o.visible = !blocks;
+    });
+  });
+  return (
+    <>
+      {groups.map((g, i) => (
+        <group key={g.key} ref={(el) => { refs.current[i] = el; }}>
+          {g.meshes.map((m) => <mesh key={m.key} geometry={m.geometry} material={materials[m.material]} castShadow receiveShadow />)}
+        </group>
+      ))}
+    </>
+  );
+}
+
+function Sun({ model, daylight, quality }: { model: BuiltModel; daylight: Daylight; quality: Quality }) {
+  const light = useRef<THREE.DirectionalLight>(null);
+  const { bounds } = model;
+  const cx = (bounds.min[0] + bounds.max[0]) / 2;
+  const cz = (bounds.min[2] + bounds.max[2]) / 2;
+  const r = Math.hypot(bounds.max[0] - bounds.min[0], bounds.max[1] - bounds.min[1], bounds.max[2] - bounds.min[2]) / 2 + 12;
+  // the sun where it stands at the chosen hour (north is -Z); after dark, a faint moon
+  const [dx, dy, dz] = daylight.sun;
+  const pos: [number, number, number] = [cx + dx * r * 2, dy * r * 2, cz + dz * r * 2];
+  useEffect(() => {
+    const l = light.current;
+    if (!l) return;
+    l.target.position.set(cx, 0, cz);
+    l.target.updateMatrixWorld();
+    const cam = l.shadow.camera as THREE.OrthographicCamera;
+    cam.left = -r; cam.right = r; cam.top = r; cam.bottom = -r; cam.near = 0.5; cam.far = r * 5;
+    cam.updateProjectionMatrix();
+    l.shadow.needsUpdate = true;
+  }, [cx, cz, r]);
+  useEffect(() => {
+    if (light.current) light.current.shadow.needsUpdate = true;
+  }, [dx, dy, dz]);
+  const res = quality === "high" ? 4096 : quality === "standard" ? 2048 : 1024;
+  return (
+    <directionalLight key={res} ref={light} position={pos} intensity={daylight.sunIntensity} color={daylight.sunColor} castShadow
+      shadow-mapSize-width={res} shadow-mapSize-height={res} shadow-bias={-0.0003} shadow-normalBias={0.03} userData={{ sun: true }} />
+  );
+}
+
+/** Warm ceiling lights in the main rooms of the floor in focus (looking inside, real windows alone leave rooms
+ * too dark without global illumination). A handful of unshadowed point lights keeps it cheap. */
+function RoomLights({ model, focus, lamps }: { model: BuiltModel; focus: number; lamps: number }) {
+  const rooms = model.rooms
+    .filter((r) => r.storey === focus && !["void", "shaft", "lift", "parking", "terrace"].includes(r.type))
+    .sort((a, b) => b.areaM2 - a.areaM2)
+    .slice(0, 10);
+  return (
+    <>
+      {rooms.map((r) => (
+        <pointLight key={r.id} position={[r.center[0], r.ceilingY - 0.8, r.center[2]]} color="#fff1df" decay={2}
+          distance={Math.max(6, Math.sqrt(r.areaM2) * 3)} intensity={(3.5 + 4 * lamps) * Math.max(1, Math.sqrt(r.areaM2) / 3)} />
+      ))}
+    </>
+  );
+}
+
+function FarGround({ reach, y, footprint, material }: {
+  reach: number; y: number; footprint: [number, number, number, number]; material: THREE.Material;
+}) {
+  // a thin slab round the building, open under its footprint: the plinth and the lawn cover that gap, and a
+  // basement seen in the cutaway shows as an excavation instead of being buried under the field
+  const [x0, z0, x1, z1] = footprint;
+  const geometry = useMemo(() => boxesGeometry([
+    { min: [-reach, y - 0.05, -reach], max: [x0, y, reach] }, { min: [x1, y - 0.05, -reach], max: [reach, y, reach] },
+    { min: [x0, y - 0.05, -reach], max: [x1, y, z0] }, { min: [x0, y - 0.05, z1], max: [x1, y, reach] },
+  ]), [reach, y, x0, z0, x1, z1]);
+  useEffect(() => () => geometry.dispose(), [geometry]);
+  return <mesh geometry={geometry} material={material} receiveShadow />;
+}
+
+function IrregularLawn({ plan, model, material }: { plan: BuildingPlan; model: BuiltModel; material: THREE.Material }) {
+  const geometry = useMemo(() => {
+    const fp = plan.plot.footprint;
+    const ox = fp.x + fp.w / 2;
+    const oy = fp.y + fp.h / 2;
+    const s = new THREE.Shape(plan.plot.outline_mm!.map(([x, y]) => new THREE.Vector2((x - ox) / 1000, (y - oy) / 1000)));
+    const [x0, z0, x1, z1] = model.footprint;
+    s.holes.push(new THREE.Path([new THREE.Vector2(x0, -z1), new THREE.Vector2(x1, -z1), new THREE.Vector2(x1, -z0), new THREE.Vector2(x0, -z0)]));
+    return new THREE.ShapeGeometry(s);
+  }, [plan, model]);
+  useEffect(() => () => geometry.dispose(), [geometry]);
+  // the shape is drawn in plan x / y; turned flat, y becomes -z (north away from the viewer)
+  return <mesh geometry={geometry} material={material} rotation-x={-Math.PI / 2} position={[0, -model.heights.plinth + 0.001, 0]} receiveShadow />;
+}
+
+function Highlight({ model, selected, focus }: { model: BuiltModel; selected: string | null; focus: number }) {
+  const room = selected ? model.rooms.find((r) => r.id === selected && r.storey === focus) ?? model.rooms.find((r) => r.id === selected) : null;
+  if (!room) return null;
+  const [x0, z0, x1, z1] = room.area;
+  const y = room.floorY + 0.03;
+  const outline = new Float32Array([x0, y, z0, x1, y, z0, x1, y, z0, x1, y, z1, x1, y, z1, x0, y, z1, x0, y, z1, x0, y, z0]);
+  return (
+    <group userData={{ [NO_PHOTO]: true }}>
+      <mesh position={[(x0 + x1) / 2, y, (z0 + z1) / 2]} rotation-x={-Math.PI / 2}>
+        <planeGeometry args={[x1 - x0, z1 - z0]} />
+        <meshBasicMaterial color="#0f766e" transparent opacity={0.28} depthWrite={false} />
+      </mesh>
+      <lineSegments>
+        <bufferGeometry><bufferAttribute attach="attributes-position" args={[outline, 3]} /></bufferGeometry>
+        <lineBasicMaterial color="#0f766e" />
+      </lineSegments>
+    </group>
+  );
+}
+
+/** The building's size where it can be read against the house: frontage along the road edge, depth along the
+ * right side, height at the front corner (the plan's own dimensions, in the plan's units). */
+function SizeLabels({ model, roadSide, unit }: { model: BuiltModel; roadSide: string; unit: Unit }) {
+  const [x0, z0, x1, z1] = model.footprint;
+  const [cx, cz] = [(x0 + x1) / 2, (z0 + z1) / 2];
+  const [hx, hz] = [(x1 - x0) / 2, (z1 - z0) / 2];
+  const y = -model.heights.plinth + 0.25;
+  const v = sideVectors(roadSide);
+  const edge = (d: [number, number]): [number, number, number] => [cx + d[0] * (hx + 0.9), y, cz + d[1] * (hz + 0.9)];
+  const length = (d: [number, number]) => (d[0] !== 0 ? z1 - z0 : x1 - x0) * 1000;
+  const corner: [number, number, number] = [cx + (v.front[0] || v.right[0]) * (hx + 0.4), (model.bounds.max[1] + y) / 2,
+    cz + (v.front[1] || v.right[1]) * (hz + 0.4)];
+  const height = (model.bounds.max[1] + model.heights.plinth) * 1000;
+  const chip = "pointer-events-none whitespace-nowrap rounded bg-ink/75 px-1.5 py-0.5 text-[10px] font-medium text-white shadow";
+  return (
+    <>
+      <Html position={edge(v.front)} center zIndexRange={[10, 0]}><span className={chip}>Frontage {formatLength(length(v.front), unit)}</span></Html>
+      <Html position={edge(v.right)} center zIndexRange={[10, 0]}><span className={chip}>Depth {formatLength(length(v.right), unit)}</span></Html>
+      <Html position={corner} center zIndexRange={[10, 0]}><span className={chip}>Height {formatLength(height, unit)}</span></Html>
+    </>
+  );
+}
+
+/** Beyond this many rooms a floor is labelled per flat (and the selected room), not per room. */
+const DENSE = 18;
+
+function UnitLabels({ rooms }: { rooms: RoomInfo[] }) {
+  if (rooms.length <= DENSE) return null;
+  const units = new Map<string, RoomInfo[]>();
+  for (const r of rooms) if (r.unit && r.unit !== "common") units.set(r.unit, [...(units.get(r.unit) ?? []), r]);
+  return (
+    <>
+      {[...units.entries()].map(([unit, rs]) => {
+        const x = rs.reduce((s, r) => s + r.center[0] * r.areaM2, 0) / rs.reduce((s, r) => s + r.areaM2, 0);
+        const z = rs.reduce((s, r) => s + r.center[2] * r.areaM2, 0) / rs.reduce((s, r) => s + r.areaM2, 0);
+        return (
+          <Html key={unit} position={[x, rs[0].floorY + 1.4, z]} center zIndexRange={[15, 0]}>
+            <span className="pointer-events-none whitespace-nowrap rounded bg-ink/80 px-2 py-0.5 text-[11px] font-semibold text-white shadow">{unit}</span>
+          </Html>
+        );
+      })}
+    </>
+  );
+}
+
+function Labels({ rooms, unit, selected, onPick }: { rooms: RoomInfo[]; unit: Unit; selected: string | null; onPick: (id: string) => void }) {
+  const dense = rooms.length > DENSE;
+  return (
+    <>
+      {rooms.filter((r) => r.type !== "void" && r.type !== "shaft" && (!dense || r.id === selected)).map((r) => (
+        <Html key={r.id} position={[r.center[0], r.floorY + 0.3, r.center[2]]} center zIndexRange={[20, 0]}>
+          <button type="button" onClick={() => onPick(r.id)}
+            className={`pointer-events-auto select-none whitespace-nowrap rounded border px-1.5 py-0.5 text-center text-[10px] leading-tight shadow-sm ${
+              selected === r.id ? "border-accent bg-accent text-white" : "border-line bg-surface/90 text-ink"}`}>
+            <span className="block font-semibold">{r.name}</span>
+            <span className="block opacity-75">{formatLength(r.clearMm.w, unit)} × {formatLength(r.clearMm.h, unit)} · {formatArea(r.areaM2, unit)}</span>
+          </button>
+        </Html>
+      ))}
+    </>
+  );
+}
+
+/** Development builds only: the browser tests read the camera from here to check that moving works. */
+function DebugHook({ model }: { model: BuiltModel }) {
+  const camera = useThree((s) => s.camera);
+  useEffect(() => {
+    (window as unknown as { __viewer3d?: unknown }).__viewer3d = { camera, stairWalks: model.stairWalks };
+  }, [camera, model]);
+  return null;
+}

@@ -215,3 +215,15 @@ def test_vastu_disabled_has_no_component():
     c = out.candidates[0]
     assert not c.vastu.enabled and not c.vastu.outcomes
     assert all(comp.key != "vastu" for comp in c.score.components)
+
+
+def test_plans_carry_the_heights_every_view_uses(two_floor_outcome):
+    """The 3D model and its export read storey, slab, door and plinth heights from the plan, never their own."""
+    plan = two_floor_outcome.candidates[0].plan
+    w = plan.model_dump(mode="json")["wall_spec"]
+    assert {k: w[k] for k in ("floor_to_floor_mm", "slab_mm", "door_head_mm", "plinth_mm")} == {
+        "floor_to_floor_mm": 3000.0, "slab_mm": 150.0, "door_head_mm": 2100.0, "plinth_mm": 450.0}
+    doors = [o for f in plan.floors for o in f.openings if o.kind in ("door", "main_door")]
+    windows = [o for f in plan.floors for o in f.openings if o.kind == "window"]
+    assert all(o.head_mm == w["door_head_mm"] for o in doors)
+    assert all(0 < o.sill_mm < o.head_mm <= w["floor_to_floor_mm"] - w["slab_mm"] for o in windows)

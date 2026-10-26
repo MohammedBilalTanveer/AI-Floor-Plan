@@ -11,6 +11,7 @@ from app.core.config import Settings
 from app.core.errors import AppError, ErrorCode
 from app.domain.catalog import CATALOG, USER_ROOM_TYPES
 from app.domain.findings import Candidate
+from app.domain.house_types import FEATURES_COMING, HOUSE_TYPES
 from app.drawing.dxf import render_dxf
 from app.drawing.pdf import PAGES, render_pdf
 from app.drawing.primitives import DrawOptions
@@ -61,6 +62,8 @@ async def capabilities(settings: Settings = Depends(get_settings_dep)) -> dict:
         "llm": {"provider": active["name"] if active else "rules", "available": active is not None,
                 "model": active["model"] if active else None, "chain": providers, "fallback": "rules"},
         "plot_shapes": ["rectangle"],
+        "house_types": [{"type": k, "label": v.label, "summary": v.summary, "available": v.available}
+                        for k, v in HOUSE_TYPES.items()],
         "units": ["ft", "m"],
         "max_floors": MAX_FLOORS_SUPPORTED,
         "room_types": [{"type": t, "label": CATALOG[t].label, "min_area_m2": CATALOG[t].min_area_m2,
@@ -77,7 +80,7 @@ async def capabilities(settings: Settings = Depends(get_settings_dep)) -> dict:
         "auth": {"providers": ["password"] + (["google"] if settings.google_client_id else []),
                  "google_client_id": settings.google_client_id, "otp": False},
         "features": {"editing": ["rename_room", "swap_rooms", "move_wall"], "multi_floor": True,
-                     "jurisdiction_rules": False},
+                     "jurisdiction_rules": False, "lift": True, **{k: False for k in FEATURES_COMING}},
     }
 
 

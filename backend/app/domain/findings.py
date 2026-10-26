@@ -61,9 +61,14 @@ class VastuOutcome(BaseModel):
     outcome: VastuResult
     preferred_zones: list[str]
     acceptable_zones: list[str] = Field(default_factory=list)
+    avoid_zones: list[str] = Field(default_factory=list)
     actual_zone: str | None = None
     weight: float
     explanation: str
+    # -1..1 credit behind the outcome (negative in an avoided zone), share (%) of the room inside its preferred zones, and the room's name
+    credit: float | None = None
+    share_pct: float | None = None
+    room_name: str | None = None
 
 
 class VastuReport(BaseModel):
@@ -75,7 +80,7 @@ class VastuReport(BaseModel):
     outcomes: list[VastuOutcome] = Field(default_factory=list)
     disclaimer: str = (
         "Vastu is applied as a user-selected design preference using a simplified 3x3 "
-        "directional grid over the plot. Interpretations vary between practitioners; "
+        "directional grid over the house (building footprint). Interpretations vary between practitioners; "
         "no outcome is claimed for health, wealth or other effects."
     )
 

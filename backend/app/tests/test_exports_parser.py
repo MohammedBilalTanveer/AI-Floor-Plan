@@ -106,13 +106,22 @@ def test_llm_guard_drops_unstated_zero_setbacks():
 def test_merge_reports_conflicts_without_overwriting():
     form = RequirementsInput.model_validate({"plot": {"width": 30, "length": 50, "unit": "ft"},
                                              "provenance": {"plot.width": "user_form", "plot.length": "user_form"}})
-    merged, conflicts = merge(form, {"plot": {"width": 30, "length": 40, "facing": "east"}})
+    merged, conflicts, _ = merge(form, {"plot": {"width": 30, "length": 40, "facing": "east"}})
     assert merged.plot.length == 50 and merged.plot.facing == "east"
     assert [c.field for c in conflicts] == ["plot.length"]
 
 
 def test_merge_default_values_do_not_conflict():
     form = RequirementsInput.model_validate({"building": {"floors": 1}, "provenance": {"building.floors": "default"}})
-    merged, conflicts = merge(form, {"building": {"floors": 2}})
+    merged, conflicts, _ = merge(form, {"building": {"floors": 2}})
     assert merged.building.floors == 2 and not conflicts
     assert merged.provenance["building.floors"] == "parsed_prompt"
+
+
+def test_rules_parser_reads_floor_names_written_after_the_rooms():
+    r = parse_rules("30x40 ft east facing G+1, 3BHK on ground, 2 bedrooms with attached bath on first floor, parking if possible")
+    floors = {f["level"]: f["rooms"] for f in r.data["floors"]}
+    assert sum(x["count"] for x in floors[0] if x["type"] == "bedroom") == 3
+    assert floors[1] == [{"type": "bedroom", "count": 2, "attached_bathroom": True}]
+    r = parse_rules("30x40 east, 2bhk on the ground floor; 2 bedrooms and a lounge upstairs")
+    assert {f["level"] for f in r.data["floors"]} == {0, 1} and r.data["building"]["floors"] == 2

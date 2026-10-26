@@ -115,7 +115,7 @@ export function LandingPage() {
           <ul className="grid gap-3 text-sm sm:grid-cols-2">
             {[
               "Rectangular plots, aligned to north/south/east/west",
-              "Up to three floors around one internal staircase",
+              "Up to G+5, around one internal staircase (and an optional lift)",
               "No structural design, MEP or fire engineering",
               "Local bye-laws and setbacks are not verified for you",
               "Vastu is a user-selected preference, interpretations vary",

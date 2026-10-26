@@ -10,7 +10,7 @@ from app.schemas.requirements import Preferences
 from app.validation.validator import wall_alignment_ratio
 
 LEVEL_FACTOR = {"low": 0.6, "medium": 1.0, "high": 1.5}
-VASTU_WEIGHT = {"low": 0.10, "balanced": 0.25, "high": 0.45}
+VASTU_WEIGHT = {"low": 0.10, "balanced": 0.35, "high": 0.60}
 WET = {"bathroom", "kitchen", "utility"}
 
 

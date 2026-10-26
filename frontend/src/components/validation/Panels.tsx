@@ -87,6 +87,21 @@ const OUTCOME = {
   not_evaluated: { label: "Not evaluated", tone: "neutral" },
 } as const;
 
+const FLOOR_TITLES = ["Ground floor", "First floor", "Second floor", "Third floor", "Fourth floor", "Fifth floor"];
+
+/** Outcomes grouped as: whole house (entrance, stairs), then each floor. */
+function vastuGroups(outcomes: VastuReport["outcomes"]): [string, VastuReport["outcomes"]][] {
+  const groups = new Map<string, VastuReport["outcomes"]>();
+  const whole = outcomes.filter((o) => o.level === null || o.rule_id === "V-ENTRANCE");
+  if (whole.length) groups.set("Whole house", whole);
+  for (const o of outcomes) {
+    if (o.level === null || o.rule_id === "V-ENTRANCE") continue;
+    const t = FLOOR_TITLES[o.level] ?? `Floor ${o.level}`;
+    groups.set(t, [...(groups.get(t) ?? []), o]);
+  }
+  return [...groups.entries()];
+}
+
 export function VastuPanel({ report, onFocus }: { report: VastuReport; onFocus?: (ids: string[], level: number | null) => void }) {
   if (!report.enabled) {
     return <p className="text-sm text-muted">Vastu preferences were not selected for this plan.</p>;
@@ -100,23 +115,39 @@ export function VastuPanel({ report, onFocus }: { report: VastuReport; onFocus?:
         </div>
         {report.score != null && <span className="font-display text-2xl">{Math.round(report.score)}<span className="text-sm text-muted">/100</span></span>}
       </div>
-      <ul className="divide-y divide-line">
-        {report.outcomes.map((o, i) => (
-          <li key={`${o.rule_id}-${i}`} className="py-2.5">
-            <div className="flex items-start justify-between gap-2">
-              <p className="text-[13px] font-medium text-ink">{o.title}</p>
-              <Badge tone={OUTCOME[o.outcome].tone}>{OUTCOME[o.outcome].label}</Badge>
-            </div>
-            <p className="mt-0.5 text-xs text-muted">
-              {o.actual_zone && <>Actual: <b className="font-medium text-ink">{ZONE_NAMES[o.actual_zone] ?? o.actual_zone}</b> · </>}
-              {o.preferred_zones.length > 0 && <>Preferred: {o.preferred_zones.map((z) => ZONE_NAMES[z] ?? z).join(", ")}</>}
-            </p>
-            {o.room_ids.length > 0 && onFocus && (
-              <button className="mt-1 text-xs font-medium text-accent hover:underline" onClick={() => onFocus(o.room_ids, o.level)}>Show on plan</button>
-            )}
-          </li>
-        ))}
-      </ul>
+      <p className="text-xs leading-relaxed text-muted">
+        The house is split into nine zones (north-east, south-west, …). A room counts as <b className="font-medium text-ink">met</b> when
+        most of it lies in its preferred zones. Turn on the Vastu grid in Layers to see the zones on the drawing.
+      </p>
+      {vastuGroups(report.outcomes).map(([title, items]) => (
+        <section key={title}>
+          <h4 className="mt-1 text-[11px] font-semibold uppercase tracking-wide text-muted">{title}</h4>
+          <ul className="divide-y divide-line">
+            {items.map((o, i) => (
+              <li key={`${o.rule_id}-${i}`} className="py-2.5">
+                <div className="flex items-start justify-between gap-2">
+                  <p className="text-[13px] font-medium text-ink">{o.title}</p>
+                  <Badge tone={OUTCOME[o.outcome].tone}>{OUTCOME[o.outcome].label}</Badge>
+                </div>
+                <p className="mt-0.5 text-xs text-muted">
+                  {o.actual_zone && <>Mostly in: <b className="font-medium text-ink">{ZONE_NAMES[o.actual_zone] ?? o.actual_zone}</b> · </>}
+                  {o.preferred_zones.length > 0 && <>Preferred: {o.preferred_zones.map((z) => ZONE_NAMES[z] ?? z).join(", ")}</>}
+                  {o.share_pct != null && o.preferred_zones.length > 0 && <> · {o.share_pct}% in a preferred zone</>}
+                  {o.actual_zone && o.avoid_zones?.includes(o.actual_zone) && (
+                    <> · <b className="font-medium text-bad">Vastu advises against the {ZONE_NAMES[o.actual_zone] ?? o.actual_zone}</b></>
+                  )}
+                  {o.outcome === "partly_met" && o.acceptable_zones.length > 0 && (
+                    <> · Also fine: {o.acceptable_zones.map((z) => ZONE_NAMES[z] ?? z).join(", ")}</>
+                  )}
+                </p>
+                {o.room_ids.length > 0 && onFocus && (
+                  <button className="mt-1 text-xs font-medium text-accent hover:underline" onClick={() => onFocus(o.room_ids, o.level)}>Show on plan</button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
       <p className="text-xs leading-relaxed text-muted">{report.disclaimer}</p>
     </div>
   );

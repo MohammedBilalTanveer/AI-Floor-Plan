@@ -137,3 +137,24 @@ describe("auth flow", () => {
     expect(screen.getByRole("button", { name: /Sign in with Google/ })).toBeDisabled();
   });
 });
+
+describe("session restore", () => {
+  it("never signs you out when the page-load check answers after you signed in", async () => {
+    vi.stubGlobal("fetch", vi.fn((url: string) => {
+      if (url.endsWith("/auth/refresh")) {
+        // a slow "no session" answer that arrives after the sign-in below
+        return new Promise((resolve) => setTimeout(() => resolve(json(401, { error: { code: "SESSION_INVALID", message: "Please sign in." } })), 300));
+      }
+      if (url.endsWith("/capabilities")) return json(200, { auth: { providers: ["password"], google_client_id: null, otp: false } });
+      if (url.endsWith("/auth/login")) return json(200, { access_token: "tok", token_type: "bearer", expires_in: 900, user: USER });
+      return json(404, { error: { code: "NOT_FOUND", message: "x" } });
+    }));
+    renderAt("/login?next=%2Fprojects");
+    fireEvent.change(screen.getByLabelText("Email"), { target: { value: "asha@example.com" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "Plan2026x" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByText("My projects page")).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 1200)); // let the slow check (and its retry) finish
+    expect(screen.getByText("My projects page")).toBeInTheDocument();
+  });
+});

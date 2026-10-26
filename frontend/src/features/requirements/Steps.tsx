@@ -1,10 +1,15 @@
 import { Car, Minus, Plus, Trash2 } from "lucide-react";
 import { plotArea } from "../../lib/format";
-import { floorName, PRESETS, room, syncFloors, type PlotErrors } from "../../lib/requirements";
-import type { Direction, RequirementsInput, RoomRequirement, RoomType } from "../../lib/types";
+import {
+  applyHouseType, DOUBLE_HEIGHT_TYPES, FLATS_PER_FLOOR, HOUSE_TYPES, isStiltGround, LIFT_FROM_FLOORS, MAX_APARTMENT_FLOORS, roomFloors,
+  typeForFloors,
+} from "../../lib/houseTypes";
+import { EACH_FLAT, floorName, isIrregular, PRESETS, presetsFor, room, syncFloors, type PlotErrors } from "../../lib/requirements";
+import { OutlineEditor } from "./OutlineEditor";
+import type { Direction, HouseType, RequirementsInput, RoomRequirement, RoomType } from "../../lib/types";
 import { ROOM_TYPES } from "../../lib/types";
 import { ROOM_LABELS } from "../../lib/format";
-import { Alert, Badge, Button, cx, Field, Input, NumberInput, Segmented, Select, Toggle } from "../../components/ui";
+import { Alert, Badge, Button, cx, Field, NumberInput, Segmented, Select, Toggle } from "../../components/ui";
 import { InfoButton } from "../../components/help/Help";
 
 export type Patch = (fn: (draft: RequirementsInput) => void, touched?: string[]) => void;
@@ -25,6 +30,7 @@ function Prov({ req, path }: { req: RequirementsInput; path: string }) {
 export function PlotStep({ req, patch, errors }: { req: RequirementsInput; patch: Patch; errors: PlotErrors }) {
   const u = req.plot.unit ?? "unit";
   const area = plotArea(req.plot.width, req.plot.length, req.plot.unit);
+  const irregular = isIrregular(req);
   const sb = req.plot.setbacks ?? { front: 0, rear: 0, left: 0, right: 0 };
   return (
     <div className="space-y-7">
@@ -33,19 +39,36 @@ export function PlotStep({ req, patch, errors }: { req: RequirementsInput; patch
           <Segmented ariaLabel="Units" value={req.plot.unit} onChange={(v) => patch((d) => { d.plot.unit = v; }, ["plot.unit"])}
             options={[{ value: "ft", label: "Feet" }, { value: "m", label: "Metres" }]} />
         </Field>
-        <Field label="Plot shape" info="plot-shape" hint="Rectangular plots are supported in this version.">
-          <Input value="Rectangle" disabled />
+        <Field label="Plot shape" info="plot-shape">
+          <Segmented ariaLabel="Plot shape" value={irregular ? "irregular" : "rectangle"}
+            onChange={(v) => patch((d) => {
+              if (v === "irregular") {
+                d.plot.shape = "irregular";
+                // start from the rectangle entered so far, so only the odd corner needs changing
+                const w = d.plot.width ?? 0, l = d.plot.length ?? 0;
+                d.plot.outline ??= w && l ? [[0, 0], [w, 0], [w, l], [0, l]] : [[0, 0], [0, 0], [0, 0], [0, 0]];
+              } else {
+                d.plot.shape = "rectangle";
+                d.plot.outline = null;
+              }
+            }, ["plot.shape", "plot.outline"])}
+            options={[{ value: "rectangle", label: "Rectangle" }, { value: "irregular", label: "Irregular (L, trapezoid…)" }]} />
         </Field>
-        <Field label="Frontage (width along the road)" info="plot-size" htmlFor="plot-width" error={errors.width}>
-          <NumberInput id="plot-width" value={req.plot.width} suffix={u} invalid={!!errors.width}
-            onChange={(v) => patch((d) => { d.plot.width = v; }, ["plot.width"])} placeholder="e.g. 30" />
-        </Field>
-        <Field label="Depth (length away from the road)" info="plot-size" htmlFor="plot-length" error={errors.length}>
-          <NumberInput id="plot-length" value={req.plot.length} suffix={u} invalid={!!errors.length}
-            onChange={(v) => patch((d) => { d.plot.length = v; }, ["plot.length"])} placeholder="e.g. 40" />
-        </Field>
+        {!irregular && (
+          <>
+            <Field label="Frontage (width along the road)" info="plot-size" htmlFor="plot-width" error={errors.width}>
+              <NumberInput id="plot-width" value={req.plot.width} suffix={u} invalid={!!errors.width}
+                onChange={(v) => patch((d) => { d.plot.width = v; }, ["plot.width"])} placeholder="e.g. 30" />
+            </Field>
+            <Field label="Depth (length away from the road)" info="plot-size" htmlFor="plot-length" error={errors.length}>
+              <NumberInput id="plot-length" value={req.plot.length} suffix={u} invalid={!!errors.length}
+                onChange={(v) => patch((d) => { d.plot.length = v; }, ["plot.length"])} placeholder="e.g. 40" />
+            </Field>
+          </>
+        )}
       </div>
-      {area && <p className="-mt-3 text-sm text-muted">Calculated plot area: <b className="font-medium text-ink">{area}</b></p>}
+      {irregular && <OutlineEditor req={req} patch={patch} error={errors.outline} />}
+      {!irregular && area && <p className="-mt-3 text-sm text-muted">Calculated plot area: <b className="font-medium text-ink">{area}</b></p>}
 
       <Field label="Road side / plot facing" info="facing" error={errors.facing}
         hint="The main entrance and frontage are planned on this side. North is assumed to be true north.">
@@ -57,7 +80,7 @@ export function PlotStep({ req, patch, errors }: { req: RequirementsInput; patch
         </div>
       </Field>
 
-      <Field label="Other road sides" info="road-sides" optional hint="For corner plots. Recorded for reference; access is planned from the facing side.">
+      <Field label="Other road sides" info="road-sides" optional hint="For corner plots. The main entrance faces the road side above; the others can get a side door.">
         <div className="flex flex-wrap gap-2">
           {DIRS.filter((d) => d.value !== req.plot.facing).map((d) => {
             const on = req.plot.road_sides.includes(d.value);
@@ -71,6 +94,12 @@ export function PlotStep({ req, patch, errors }: { req: RequirementsInput; patch
           })}
         </div>
       </Field>
+
+      {req.plot.road_sides.length > 1 && (
+        <Toggle label="Side door on the other road" info="road-sides" checked={req.building.side_entrance === true}
+          description="A second door from the side road, into a hall, kitchen or passage that meets it."
+          onChange={(v) => patch((d) => { d.building.side_entrance = v; }, ["building.side_entrance"])} />
+      )}
 
       <Field label="Stated plot area" info="stated-area" optional error={errors.stated_area}
         hint="If your documents state an area, enter it so mismatches with the dimensions are caught.">
@@ -100,15 +129,54 @@ export function PlotStep({ req, patch, errors }: { req: RequirementsInput; patch
 // ------------------------------------------------------------------ Building
 export function BuildingStep({ req, patch, maxFloors }: { req: RequirementsInput; patch: Patch; maxFloors: number }) {
   const floors = req.building.floors ?? 1;
+  const apartment = req.building.house_type === "apartment";
   return (
     <div className="space-y-7">
+      {apartment ? (
+        <div className="grid gap-5 sm:grid-cols-2">
+          <Field label="Floors of flats" info="floors" htmlFor="apt-floors" hint={`Above the stilt parking: G + ${floors - 1}`}>
+            <NumberInput id="apt-floors" value={floors - 1} suffix="floors"
+              onChange={(v) => patch((d) => { d.building.floors = Math.min(MAX_APARTMENT_FLOORS - 1, Math.max(1, Math.round(v ?? 1))) + 1; }, ["building.floors"])} />
+          </Field>
+          <Field label="Flats on each floor">
+            <Segmented ariaLabel="Flats on each floor" value={String(req.building.units_per_floor ?? 4)}
+              onChange={(v) => patch((d) => { d.building.units_per_floor = Number(v); }, ["building.units_per_floor"])}
+              options={FLATS_PER_FLOOR.map((n) => ({ value: String(n), label: String(n) }))} />
+          </Field>
+        </div>
+      ) : (
       <Field label="Number of floors" info="floors" hint={floors > 1 ? "An internal dog-leg staircase is placed at the same position on every floor." : undefined}>
         <Segmented ariaLabel="Number of floors" value={String(floors)}
-          onChange={(v) => patch((d) => { d.building.floors = Number(v); d.floors = syncFloors(d.floors, Number(v)); }, ["building.floors"])}
+          onChange={(v) => patch((d) => {
+            d.building.house_type = typeForFloors(d, Number(v));
+            d.building.floors = Number(v);
+            d.floors = syncFloors(d.floors, Number(v));
+          }, ["building.floors"])}
           options={Array.from({ length: maxFloors }, (_, i) => ({ value: String(i + 1), label: i === 0 ? "Ground only" : `G + ${i}` }))} />
       </Field>
-      <Field label="Building type" info="building-type"><Input value="Residential (independent house)" disabled /></Field>
-      <div className="space-y-4 rounded-xl border border-line p-4">
+      )}
+      {(apartment ? floors < 5 : floors >= LIFT_FROM_FLOORS) && (
+        <Toggle label="Lift" info="lift" checked={!!req.building.lift}
+          description="A small home lift beside the staircase, stopping at every floor (about 1.5 × 1.5 m inside)."
+          onChange={(v) => patch((d) => { d.building.lift = v; }, ["building.lift"])} />
+      )}
+      {!apartment && <Toggle label="Basement" info="basement" checked={!!req.building.basement}
+        description="A floor below ground for a home theatre, stores or a toilet. No windows; reached by the same staircase."
+        onChange={(v) => patch((d) => {
+          d.building.basement = v;
+          d.floors = v ? [{ level: -1, rooms: PRESETS.base_store.rooms.map((r) => ({ ...r })) }, ...d.floors.filter((f) => f.level >= 0)]
+            : d.floors.filter((f) => f.level >= 0);
+        }, ["building.basement", "floors.-1.rooms"])} />}
+      <Field label="Type of house" info="building-type" hint={HOUSE_TYPES[req.building.house_type ?? "independent"].summary}>
+        <Select aria-label="Type of house" value={req.building.house_type ?? "independent"}
+          onChange={(e) => patch((d) => applyHouseType(d, e.target.value as HouseType),
+            ["building.house_type", "building.floors", "building.units_per_floor"])}>
+          {Object.entries(HOUSE_TYPES).map(([k, v]) => (
+            <option key={k} value={k} disabled={!v.available}>{v.label}{v.available ? "" : " (coming soon)"}</option>
+          ))}
+        </Select>
+      </Field>
+      {!apartment && <div className="space-y-4 rounded-xl border border-line p-4">
         <div className="flex items-center gap-2 text-sm font-semibold"><Car className="h-4 w-4 text-accent" /> Parking</div>
         <Toggle label="Car parking on the ground floor" info="parking" checked={!!req.building.parking}
           description="Needs about 2.7 × 5.0 m on the road side." onChange={(v) => patch((d) => { d.building.parking = v; }, ["building.parking"])} />
@@ -117,7 +185,7 @@ export function BuildingStep({ req, patch, maxFloors }: { req: RequirementsInput
             description="If the plot is too tight, parking is dropped and the trade-off is reported."
             onChange={(v) => patch((d) => { d.building.parking_required = !v; }, ["building.parking_required"])} />
         )}
-      </div>
+      </div>}
     </div>
   );
 }
@@ -126,13 +194,15 @@ export function BuildingStep({ req, patch, maxFloors }: { req: RequirementsInput
 const ADDABLE: RoomType[] = ROOM_TYPES.filter((t) => t !== "parking" && t !== "staircase") as RoomType[];
 
 export function RoomsStep({ req, patch, level, setLevel }: { req: RequirementsInput; patch: Patch; level: number; setLevel: (l: number) => void }) {
-  const floors = syncFloors(req.floors, req.building.floors ?? 1);
+  const floors = roomFloors(req);
   const fl = floors.find((f) => f.level === level) ?? floors[0];
+  const apartment = req.building.house_type === "apartment";
+  const name = (l: number) => (apartment && l === 1 ? EACH_FLAT : floorName(l));
   const unit = req.plot.unit ?? "ft";
   const path = `floors.${fl.level}.rooms`;
   const setRooms = (fn: (rooms: RoomRequirement[]) => RoomRequirement[]) =>
     patch((d) => {
-      d.floors = syncFloors(d.floors, d.building.floors ?? 1);
+      d.floors = roomFloors(d);
       const f = d.floors.find((x) => x.level === fl.level)!;
       f.rooms = fn(f.rooms.map((r) => ({ ...r })));
     }, [path]);
@@ -141,12 +211,20 @@ export function RoomsStep({ req, patch, level, setLevel }: { req: RequirementsIn
     <div className="space-y-5">
       {floors.length > 1 && (
         <Segmented ariaLabel="Floor" value={String(fl.level)} onChange={(v) => setLevel(Number(v))}
-          options={floors.map((f) => ({ value: String(f.level), label: `${floorName(f.level)} (${f.rooms.reduce((n, r) => n + r.count, 0)})` }))} />
+          options={floors.map((f) => ({ value: String(f.level), label: `${name(f.level)} (${f.rooms.reduce((n, r) => n + r.count, 0)})` }))} />
       )}
+      {isStiltGround(req, fl.level) ? (
+        <Alert title="Ground floor: the parking floor">
+          {apartment
+            ? "Stilt parking for the building, with the entrance lobby, staircases and lifts. There are no rooms to choose here; choose each flat's rooms on the next tab."
+            : <>Open car parking with an entrance lobby and the staircase{req.building.lift ? " and lift" : ""}. There are no rooms
+              to choose here; the home starts on the first floor.</>}
+        </Alert>
+      ) : (<>
       <div className="flex flex-wrap items-center gap-2">
         <span className="inline-flex items-center gap-1.5 text-xs font-medium text-muted">Quick start <InfoButton topic="presets" />:</span>
-        {Object.entries(PRESETS).filter(([k]) => (fl.level === 0 ? k !== "upper2" : true)).map(([k, p]) => (
-          <Button key={k} size="sm" variant="secondary" onClick={() => setRooms(() => p.rooms.map((r) => ({ ...r })))}>{p.label}</Button>
+        {(apartment ? ["1bhk", "2bhk", "3bhk"] : presetsFor(fl.level)).map((k) => (
+          <Button key={k} size="sm" variant="secondary" onClick={() => setRooms(() => PRESETS[k].rooms.map((r) => ({ ...r })))}>{PRESETS[k].label}</Button>
         ))}
         <Prov req={req} path={path} />
       </div>
@@ -177,6 +255,11 @@ export function RoomsStep({ req, patch, level, setLevel }: { req: RequirementsIn
                       onChange={(e) => setRooms((rs) => { rs.forEach((x, j) => { if (x.type === "bedroom") x.is_master = j === i && e.target.checked; }); return rs; })} /> Master</label>
                   </>
                 )}
+                {DOUBLE_HEIGHT_TYPES.includes(r.type) && fl.level >= 0 && fl.level < (req.building.floors ?? 1) - 1
+                  && req.building.house_type !== "flats_per_floor" && !apartment && (
+                  <label className="flex items-center gap-1.5"><input type="checkbox" className="accent-[rgb(15_118_110)]" checked={!!r.double_height}
+                    onChange={(e) => setRooms((rs) => { rs[i].double_height = e.target.checked; return rs; })} /> Double height</label>
+                )}
                 <label className="flex items-center gap-1.5"><input type="checkbox" className="accent-[rgb(15_118_110)]" checked={!r.required}
                   onChange={(e) => setRooms((rs) => { rs[i].required = !e.target.checked; return rs; })} /> Optional</label>
                 <div className="flex items-center gap-1.5">
@@ -206,6 +289,7 @@ export function RoomsStep({ req, patch, level, setLevel }: { req: RequirementsIn
         design defaults are used otherwise. {(req.building.floors ?? 1) > 1 && "The staircase is added automatically."}
         {fl.level === 0 && req.building.parking && " Parking is set in the Building step."}
       </p>
+      </>)}
     </div>
   );
 }
