@@ -93,6 +93,11 @@ class BuildingRequirements(BaseModel):
     side_entrance: bool | None = None  # corner plots: a side door on the other road (None = yes)
     lift: bool | None = None
     basement: bool = False
+    # where the basement is: below ground (a real basement), or at ground level (the ground floor is the parking or
+    # storage floor and the home starts on the first floor, as in the classic stilt house)
+    basement_level: Literal["below", "ground"] = "below"
+    # what the basement is for (parking: cars, reached by a ramp or a car lift below ground)
+    basement_use: Literal["parking", "storage"] = "storage"
 
 
 class Preferences(BaseModel):
@@ -182,6 +187,7 @@ class NormalizedRequirements(BaseModel):
     assumptions: list[Assumption] = Field(default_factory=list)
     stated_area_m2: float | None = None
     apartment: ApartmentSpec | None = None  # an apartment building: the floors are the stilt floor and one flat
+    basement_parking: bool = False  # cars park in the basement, reached by a car lift from the ground-floor parking
 
     def fingerprint(self) -> str:
         import hashlib

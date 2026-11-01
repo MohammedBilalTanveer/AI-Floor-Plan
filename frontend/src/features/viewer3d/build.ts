@@ -115,6 +115,7 @@ export function buildModel(plan: BuildingPlan, opts: BuildOptions = {}): BuiltMo
         box: rectBox(f, toRect(r), elev - H.slab, elev),
       }));
     }
+    if (fl.car_lift) carLift(add, f, fl.car_lift, storey, elev, word, storey === lowest ? H.storey * (0 - storey) : 0);
     for (const r of fl.rooms) {
       if (r.type === "lift" && storey === liftBase) liftCar(add, f, r, storey, elev, word);
       if (r.type === "void" || SHAFT_TYPES.has(r.type)) continue;
@@ -520,6 +521,21 @@ function openingParts(add: (p: Part) => void, f: Frame, H: Heights, w: WallSegme
         box(a0 - 200, a1 + 200, outFace, outFace + outSign * depth, -H.plinth, -H.plinth + (k + 1) * rise, "stone_plinth", "plinth", `Step${k + 1}`);
       }
     }
+  }
+}
+
+/** A car lift (basement parking): its steel platform on this floor and, from the lowest floor it serves, the four
+ * guide posts up past the floor above (``rise``: from this floor up to the ground). */
+function carLift(add: (p: Part) => void, f: Frame, c: { x: number; y: number; w: number; h: number }, storey: number, elev: number,
+  word: string, rise: number) {
+  const plate = { x: c.x + 60, y: c.y + 60, w: c.w - 120, h: c.h - 120 };
+  add({ id: `s${storey}:carlift:plate`, name: `${word}_CarLift_Platform`, layer: "stair", material: "steel", storey,
+    box: rectBox(f, plate, elev + 0.01, elev + 0.09) });
+  if (rise <= 0) return;
+  const post = 140;
+  for (const [px, py] of [[c.x, c.y], [c.x + c.w - post, c.y], [c.x, c.y + c.h - post], [c.x + c.w - post, c.y + c.h - post]]) {
+    add({ id: `s${storey}:carlift:post:${px}:${py}`, name: `${word}_CarLift_Post`, layer: "stair", material: "steel_lift", storey,
+      box: rectBox(f, { x: px, y: py, w: post, h: post }, elev, elev + rise + 2.4) });
   }
 }
 

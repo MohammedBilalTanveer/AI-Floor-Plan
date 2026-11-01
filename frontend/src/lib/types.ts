@@ -56,6 +56,11 @@ export interface RequirementsInput {
     /** corner plots: a side door on the other road (null/undefined = yes) */
     side_entrance?: boolean | null;
     lift?: boolean | null; basement?: boolean;
+    /** below ground (a real basement), or at ground level (the ground floor holds the parking or stores, the home
+     * starts on the first floor, as in a stilt house) */
+    basement_level?: "below" | "ground";
+    /** what the basement is for */
+    basement_use?: "parking" | "storage";
   };
   floors: FloorRequirements[];
   preferences: {
@@ -193,6 +198,8 @@ export interface FloorPlan {
   entrance_room_id: string | null;
   /** identical storeys this sheet stands for (an apartment's typical floor) */
   repeats?: number;
+  /** a car lift's platform (basement parking): in the ground-floor parking and the same place in the basement */
+  car_lift?: Rect | null;
 }
 
 /** Area statement of an apartment building (concept figures) */
@@ -237,20 +244,57 @@ export interface VastuOutcome {
   credit?: number | null; share_pct?: number | null; room_name?: string | null;
   /** zones Vastu advises against for this room (newer plans) */
   avoid_zones?: string[];
+  /** a key room not fully in its preferred zone: what stands there instead */
+  why_not?: string | null;
 }
 
 export interface VastuReport {
   enabled: boolean; profile_id: string | null; profile_version: string | null; strength: string | null;
   score: number | null; outcomes: VastuOutcome[]; disclaimer: string;
+  /** two key rooms wanting the same corner: which one has it */
+  conflicts?: string[];
 }
 
 export interface ScoreComponent { key: string; label: string; score: number; weight: number; explanation: string }
-export interface CandidateScore { total: number; components: ScoreComponent[] }
+export interface CandidateScore {
+  total: number; components: ScoreComponent[];
+  /** how well the building works, before preferences (Vastu) */
+  functional?: number | null; preference?: number | null;
+  /** points taken off for major deficiencies, and what they are */
+  penalty?: number; deficiencies?: string[];
+}
+
+export interface LayoutAreas {
+  level: number; name: string; gross_m2: number; net_m2: number; open_m2: number; walls_m2: number;
+  habitable_m2: number; service_m2: number; circulation_m2: number; core_m2: number;
+  required_m2: number; residual_m2: number; required_efficiency: number; circulation_ratio: number;
+}
+export interface PassageInfo {
+  room_id: string; name: string; level: number; kind: "passage" | "lobby"; length_m: number; width_m: number; area_m2: number;
+  connections: number; rooms_served: number; purpose: string; justified: number; allowed_m2: number; unjustified_m2: number;
+}
+export interface LayoutMetrics {
+  floors: LayoutAreas[]; total: LayoutAreas;
+  circulation: {
+    passage_area_m2: number; passage_length_m: number; passage_ratio: number; unjustified_m2: number; unjustified_ratio: number;
+    redundant_segments: number; dead_ends: number; average_depth: number; max_depth: number; segments: PassageInfo[];
+  };
+  proportion_quality: number; usability: number;
+  entrance?: { room_type: string | null; via_lobby: boolean; lobby_area_m2: number; doors_to_stair: number | null; score: number } | null;
+  deficiencies: { code: string; severity: "major" | "minor"; message: string; level: number | null }[];
+  apartment: boolean;
+}
 
 export interface Candidate {
   id: string; rank: number; label: string; plan: BuildingPlan;
   validation: { valid: boolean; validator_version: string; checked_at: string; findings: Finding[] };
   vastu: VastuReport; score: CandidateScore; highlights: string[]; compromises: string[];
+  /** usable-area, circulation, usability, entrance and staircase measurements; absent on plans saved before they existed */
+  metrics?: LayoutMetrics | null;
+  /** why this option sits where it does among the options shown */
+  ranking?: string[];
+  /** why the layout is as it is (door, stairs, each passage and what it serves, area), from measurements */
+  trace?: string[];
 }
 
 export interface CandidateSummary {
@@ -258,6 +302,10 @@ export interface CandidateSummary {
   validation_counts: Partial<Record<Severity, number>>;
   vastu: { enabled: boolean; score: number | null; met: number; partly_met: number; not_met: number; total: number };
   highlights: string[]; compromises: string[]; family: string;
+  ranking?: string[];
+  /** "alternative": shown apart, a better layout that breaks more Vastu placements than the main options */
+  group?: "main" | "alternative";
+  layout?: { efficiency: number; circulation_ratio: number; passage_length_m: number; unjustified_m2: number; usability: number; major: number };
   floors: { level: number; name: string; rooms: { id: string; name: string; type: string; zone: string; size: string; area: string; area_m2: number; target_area_m2: number }[] }[];
   previews?: Record<string, string>;
 }
@@ -273,7 +321,12 @@ export interface Job {
     candidates?: CandidateSummary[]; stats?: any; dropped_rooms?: string[]; assumptions?: Assumption[];
     requirements_findings?: Finding[]; validation?: RequirementsValidation;
   };
-  error: null | { code: string; message: string; infeasibility?: Infeasibility };
+  error: null | { code: string; message: string; infeasibility?: Infeasibility; alternatives?: PlanAlternative[] };
+}
+
+/** A change to the request that was tested after a failed generation and produces plans. */
+export interface PlanAlternative {
+  key: string; title: string; detail: string; options: number; dropped_rooms: string[]; requirements: RequirementsInput;
 }
 
 export interface Infeasibility {

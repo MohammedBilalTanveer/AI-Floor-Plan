@@ -58,6 +58,16 @@ services:
         value: "0.2"
       - key: RATE_LIMIT_PER_MINUTE
         value: "30"
+      # resource limits (Starter = 512 MB): two plans at once, a short queue, and no new job once the process holds
+      # more than the budget less the headroom a job needs. The worst plan measured needs well under 200 MB.
+      - key: MAX_CONCURRENT_JOBS
+        value: "2"
+      - key: MAX_QUEUED_JOBS
+        value: "10"
+      - key: MEMORY_BUDGET_MB
+        value: "420"
+      - key: JOB_MEMORY_HEADROOM_MB
+        value: "80"
       # accounts (MongoDB Atlas)
       - key: MONGODB_URL
         sync: false

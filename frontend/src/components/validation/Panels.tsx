@@ -1,7 +1,8 @@
 import { ChevronDown } from "lucide-react";
+import { VASTU_MODES } from "../../lib/requirements";
 import { useState } from "react";
 import { ZONE_NAMES } from "../../lib/format";
-import type { CandidateScore, Finding, Severity, VastuReport } from "../../lib/types";
+import type { CandidateScore, Finding, LayoutMetrics, Severity, VastuReport } from "../../lib/types";
 import { Badge, cx, SEVERITY_META } from "../ui";
 
 const ORDER: { sev: Severity; title: string }[] = [
@@ -111,7 +112,10 @@ export function VastuPanel({ report, onFocus }: { report: VastuReport; onFocus?:
       <div className="flex items-center justify-between rounded-lg border border-line bg-sunken/60 p-3">
         <div>
           <p className="text-[13px] font-semibold">Profile {report.profile_id} v{report.profile_version}</p>
-          <p className="text-xs text-muted">Strength: {report.strength}. Soft preference — never overrides hard checks.</p>
+          <p className="text-xs text-muted">
+            Mode: {VASTU_MODES[(report.strength ?? "balanced") as keyof typeof VASTU_MODES]?.label ?? report.strength}.{" "}
+            {VASTU_MODES[(report.strength ?? "balanced") as keyof typeof VASTU_MODES]?.hint} Never overrides hard checks.
+          </p>
         </div>
         {report.score != null && <span className="font-display text-2xl">{Math.round(report.score)}<span className="text-sm text-muted">/100</span></span>}
       </div>
@@ -119,6 +123,14 @@ export function VastuPanel({ report, onFocus }: { report: VastuReport; onFocus?:
         The house is split into nine zones (north-east, south-west, …). A room counts as <b className="font-medium text-ink">met</b> when
         most of it lies in its preferred zones. Turn on the Vastu grid in Layers to see the zones on the drawing.
       </p>
+      {report.conflicts && report.conflicts.length > 0 && (
+        <div className="rounded-lg border border-line bg-sunken/60 p-3">
+          <p className="text-[13px] font-semibold">Competing corners</p>
+          <ul className="mt-1 list-disc space-y-0.5 pl-4 text-xs text-muted">
+            {report.conflicts.map((c) => <li key={c}>{c}</li>)}
+          </ul>
+        </div>
+      )}
       {vastuGroups(report.outcomes).map(([title, items]) => (
         <section key={title}>
           <h4 className="mt-1 text-[11px] font-semibold uppercase tracking-wide text-muted">{title}</h4>
@@ -140,6 +152,7 @@ export function VastuPanel({ report, onFocus }: { report: VastuReport; onFocus?:
                     <> · Also fine: {o.acceptable_zones.map((z) => ZONE_NAMES[z] ?? z).join(", ")}</>
                   )}
                 </p>
+                {o.why_not && <p className="mt-0.5 text-xs text-muted">{o.why_not}</p>}
                 {o.room_ids.length > 0 && onFocus && (
                   <button className="mt-1 text-xs font-medium text-accent hover:underline" onClick={() => onFocus(o.room_ids, o.level)}>Show on plan</button>
                 )}
@@ -153,13 +166,89 @@ export function VastuPanel({ report, onFocus }: { report: VastuReport; onFocus?:
   );
 }
 
-export function ScorePanel({ score }: { score: CandidateScore }) {
+const pct = (v: number) => `${Math.round(v * 100)}%`;
+
+/** Where the usable floor area goes, which passages earn their space, and why this option ranks where it does. */
+function LayoutAnalysis({ metrics, ranking }: { metrics?: LayoutMetrics | null; ranking?: string[] }) {
+  if (!metrics && !ranking?.length) return null;
+  const t = metrics?.total;
+  const parts = t ? [
+    { key: "Rooms you asked for", v: t.habitable_m2 + t.service_m2, cls: "bg-accent" },
+    { key: "Passages and lobbies", v: t.circulation_m2, cls: "bg-warn" },
+    { key: "Stairs and lift", v: t.core_m2, cls: "bg-ink/40" },
+  ] : [];
+  const flagged = metrics?.circulation.segments.filter((s) => s.unjustified_m2 >= 0.5) ?? [];
+  return (
+    <div className="space-y-4 rounded-lg border border-line bg-sunken/40 p-3">
+      {!!ranking?.length && (
+        <div>
+          <p className="text-[13px] font-semibold">Why this layout</p>
+          <ul className="mt-1 list-disc space-y-0.5 pl-4 text-xs text-muted">{ranking.map((r) => <li key={r}>{r}</li>)}</ul>
+        </div>
+      )}
+      {t && (
+        <div>
+          <p className="text-[13px] font-semibold">Where the usable area goes</p>
+          <div className="mt-2 flex h-2.5 overflow-hidden rounded-full bg-sunken" role="img"
+            aria-label={parts.map((p) => `${p.key} ${p.v.toFixed(0)} square metres`).join(", ")}>
+            {parts.map((p) => <div key={p.key} className={p.cls} style={{ width: `${(100 * p.v) / (t.net_m2 || 1)}%` }} />)}
+          </div>
+          <ul className="mt-1.5 flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-muted">
+            {parts.map((p) => <li key={p.key}><span className={cx("mr-1 inline-block h-2 w-2 rounded-full", p.cls)} />{p.key} {p.v.toFixed(0)} m² ({pct(p.v / (t.net_m2 || 1))})</li>)}
+          </ul>
+          <p className="mt-1 text-xs text-muted">
+            {pct(t.required_efficiency)} of the usable area is in the rooms asked for. Walls take another {t.walls_m2.toFixed(0)} m².
+            {metrics!.apartment ? " The shared corridor and core are part of an apartment building's design." : ""}
+          </p>
+        </div>
+      )}
+      {flagged.length > 0 && (
+        <div>
+          <p className="text-[13px] font-semibold">Passages that take more than they need</p>
+          <ul className="mt-1 space-y-0.5 text-xs text-muted">
+            {flagged.map((s) => (
+              <li key={s.room_id}>{s.name} · {s.length_m.toFixed(1)} × {s.width_m.toFixed(1)} m · serves {s.rooms_served} room{s.rooms_served === 1 ? "" : "s"} ({s.purpose}) — {s.unjustified_m2.toFixed(1)} m² more than it needs</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {!!metrics?.deficiencies.length && (
+        <div>
+          <p className="text-[13px] font-semibold">Things to know</p>
+          <ul className="mt-1 space-y-0.5 text-xs">
+            {metrics.deficiencies.map((d) => <li key={d.code + d.message} className={d.severity === "major" ? "text-warn" : "text-muted"}>{d.severity === "major" ? "Major: " : ""}{d.message}</li>)}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function ScorePanel({ score, metrics, ranking, trace }: {
+  score: CandidateScore; metrics?: LayoutMetrics | null; ranking?: string[]; trace?: string[];
+}) {
   return (
     <div className="space-y-3">
       <div className="flex items-baseline justify-between">
         <p className="text-[13px] font-semibold">Preference score</p>
         <p className="font-display text-2xl">{Math.round(score.total)}<span className="text-sm text-muted">/100</span></p>
       </div>
+      {score.functional != null && (
+        <p className="text-xs text-muted">
+          Functional quality {Math.round(score.functional)}/100
+          {score.preference != null ? ` · preferences (Vastu) ${Math.round(score.preference)}/100` : ""}
+          {score.penalty ? ` · −${Math.round(score.penalty)} for ${score.deficiencies?.join("; ")}` : ""}
+        </p>
+      )}
+      <LayoutAnalysis metrics={metrics} ranking={ranking} />
+      {trace && trace.length > 0 && (
+        <section>
+          <h4 className="text-[11px] font-semibold uppercase tracking-wide text-muted">Why this layout</h4>
+          <ul className="mt-1 list-disc space-y-1 pl-4 text-xs text-muted">
+            {trace.map((t) => <li key={t}>{t}</li>)}
+          </ul>
+        </section>
+      )}
       <p className="text-xs text-muted">Weighted soft-preference components. Only valid plans are scored; a high score never makes an invalid plan valid.</p>
       <ul className="space-y-3">
         {score.components.map((c) => (

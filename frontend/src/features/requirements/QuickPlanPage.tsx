@@ -1,4 +1,5 @@
 import { CircleAlert, CircleHelp, RotateCcw, SlidersHorizontal, Wand2 } from "lucide-react";
+import { BasementOptions } from "./BasementOptions";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api, ApiError } from "../../lib/api";
@@ -388,12 +389,13 @@ export function QuickPlanPage() {
             )}
             {kind !== "apartment" && <div className="mt-4">
               <Toggle label="Basement" info="basement" checked={!!req.building.basement}
-                description="A floor below ground for a home theatre, stores or a toilet. No windows; reached by the same staircase."
+                description="A parking or storage floor: below ground, or at ground level with your home on the floors above."
                 onChange={(v) => patch((d) => {
                   d.building.basement = v;
                   d.floors = v ? [{ level: -1, rooms: PRESETS.base_store.rooms.map((r) => ({ ...r })) }, ...d.floors.filter((f) => f.level >= 0)]
                     : d.floors.filter((f) => f.level >= 0);
                 }, ["building.basement", "floors.-1.rooms"])} />
+              <BasementOptions req={req} patch={patch} />
             </div>}
           </Section>
 

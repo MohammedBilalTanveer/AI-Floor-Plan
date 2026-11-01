@@ -302,7 +302,7 @@ export function furnitureParts(f: Frame, fl: FloorPlan, storey: number, elev: nu
     };
 
     if (room.type === "parking") {
-      cars(room, f, H, storey, roadSide, out);
+      cars(room, f, H, storey, roadSide, out, fl.car_lift ?? null);
       continue;
     }
     // furnished keeping a way through between its doors; when the room's main piece (the bed, the sofa, ...)
@@ -819,10 +819,14 @@ function terrace(ctx: Ctx, taken: R[], model: ModelPush, corner: (size: number) 
 }
 
 /** Parked cars in the 2D sheet's indicative bays (long side across the road, as cars drive in). */
-function cars(room: RoomGeometry, f: Frame, H: Heights, storey: number, roadSide: string, out: Part[]) {
-  // a ground-floor parking area is paved at the ground outside (no plinth under it)
-  const base = storey === 0 ? -H.plinth + 0.012 : storey * H.storey + 0.012;
-  const bays = carBays(room.rect, roadSide);
+function cars(room: RoomGeometry, f: Frame, H: Heights, storey: number, roadSide: string, out: Part[],
+  lift: { x: number; y: number; w: number; h: number } | null) {
+  // a ground-floor parking area is paved at the ground outside (no plinth under it); with a basement it is a floor
+  const base = storey === 0 && !lift ? -H.plinth + 0.012 : storey * H.storey + 0.012;
+  // below ground, the 2D sheet's bays along a drive aisle; none in the area beyond the stair core (two-wheelers)
+  const bays = storey < 0
+    ? (lift && !overlaps(room.clear, lift) ? [] : basementBays(room.clear, lift))
+    : carBays(room.rect, roadSide);
   bays.forEach((b, i) => {
     const longX = b.w >= b.h;
     const L = Math.min(4300, (longX ? b.w : b.h) * 0.85);
@@ -848,6 +852,37 @@ function cars(room: RoomGeometry, f: Frame, H: Heights, storey: number, roadSide
       add(rect(660, 220, dl * L * 0.32, dw * (W / 2 - 90)), 0, 0.66, "tyre", `Wheel${dl}${dw}`, { kind: "cyl", axis });
     }
   });
+}
+
+type Box2 = { x: number; y: number; w: number; h: number };
+const overlaps = (a: Box2, b: Box2) => Math.min(a.x + a.w, b.x + b.w) > Math.max(a.x, b.x) && Math.min(a.y + a.h, b.y + b.h) > Math.max(a.y, b.y);
+const BASEMENT_BAY: [number, number] = [2500, 5000]; // as the 2D sheet's basement bays
+const AISLE = 4000;
+const NARROW_AISLE = 3500;
+
+/** Basement bays as the 2D sheet draws them: square to the long wall with a drive aisle in front (two rows either
+ * side of it when wide enough), parallel to the wall in a narrow area; none on the car lift. */
+export function basementBays(area: Box2, lift: Box2 | null): Box2[] {
+  const [bw, bd] = BASEMENT_BAY;
+  const alongX = area.w >= area.h;
+  const [span, depth] = alongX ? [area.w, area.h] : [area.h, area.w];
+  const rect = (a0: number, a1: number, d0: number, d1: number): Box2 => alongX
+    ? { x: area.x + a0, y: area.y + d0, w: a1 - a0, h: d1 - d0 } : { x: area.x + d0, y: area.y + a0, w: d1 - d0, h: a1 - a0 };
+  let rows: [number, number, number][];
+  if (depth >= 2 * bd + AISLE) rows = [[0, bd, bw], [depth - bd, depth, bw]];
+  else if (depth >= bd + AISLE) rows = [[depth - bd, depth, bw]];
+  else if (depth >= bw + NARROW_AISLE) rows = [[depth - bw, depth, bd]];
+  else return lift && overlaps(area, lift) ? [] : [area];
+  const out: Box2[] = [];
+  for (const [d0, d1, length] of rows) {
+    for (let i = 0; i < Math.floor(span / length); i++) {
+      const b = rect(i * length, (i + 1) * length, d0, d1);
+      const hit = lift ? Math.max(0, Math.min(b.x + b.w, lift.x + lift.w) - Math.max(b.x, lift.x))
+        * Math.max(0, Math.min(b.y + b.h, lift.y + lift.h) - Math.max(b.y, lift.y)) : 0;
+      if (hit < 0.2 * b.w * b.h) out.push(b);
+    }
+  }
+  return out;
 }
 
 /** Indicative car spaces in a parking area: side by side along the road, one row behind another when deep enough. */

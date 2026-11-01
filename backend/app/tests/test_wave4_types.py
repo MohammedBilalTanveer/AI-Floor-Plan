@@ -62,11 +62,13 @@ def with_basement(rooms, floors=1):
                       + [{"level": lvl, "rooms": UP} for lvl in range(1, floors)])
 
 
-def test_basement_asks_for_rooms_and_refuses_parking():
+def test_basement_asks_for_rooms_and_plans_parking_with_a_car_lift():
     v = validate_requirements(make_input(building={"floors": 1, "basement": True}))
     assert [q.id for q in v.questions] == ["floors.-1.rooms"]
-    bad = validate_requirements(with_basement([{"type": "parking"}]))
-    assert any("ramp" in f.message for f in bad.findings)
+    # parking below ground: no ramp fits most plots, so the cars come down a car lift (no longer refused)
+    cars = validate_requirements(with_basement([{"type": "parking"}]))
+    assert not [f for f in cars.findings if f.severity == "fail"] and cars.normalized.basement_parking
+    assert any(a.id == "basement_parking" and "car lift" in a.message for a in cars.assumptions)
     dark = validate_requirements(with_basement([{"type": "bedroom"}, {"type": "bathroom"}]))
     assert any(f.code == "BASEMENT_DAYLIGHT" for f in dark.findings)
 

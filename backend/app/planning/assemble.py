@@ -9,6 +9,7 @@ from app.domain.orientation import dominant_zone_in
 from app.domain.plan import FloorPlan, Opening, PlotGeometry, RoomGeometry, StairGeometry, WallSpec
 from app.planning.openings import OpeningPlanner, RoomInfo
 from app.planning.walls import OPEN_TYPES, build_walls, clear_rects, exterior_sides
+from app.rules.vastu import main_door_target
 from app.schemas.requirements import RoomInstance
 
 MAX_RISER_MM = 175.0
@@ -19,6 +20,14 @@ FLOOR_LANDING_MM = 900.0  # the floor landing at the foot of a dog-leg: where fl
 MIN_FLOOR_LANDING_MM = 750.0  # rather than none, a floor landing a little short of the full 900
 ENTRY_ROOMS = ("living", "lobby", "dining", "family_lounge")  # where a main entrance opens, in order of preference
 SIDE_ENTRY_ROOMS = ENTRY_ROOMS + ("kitchen", "utility", "passage")
+
+
+def stair_min_long_mm(floor_to_floor_mm: float) -> float:
+    """The shortest well a dog-leg stair needs for that floor height: two flights of the narrowest permitted treads
+    (risers of at most MAX_RISER_MM), the half landing as deep as a 900 flight is wide, the shortest floor landing."""
+    risers = math.ceil(floor_to_floor_mm / MAX_RISER_MM - 1e-9)
+    risers += risers % 2
+    return (risers // 2 - 1) * MIN_TREAD_MM + 900.0 + MIN_FLOOR_LANDING_MM
 
 
 def stair_geometry(room_id: str, clear: Rect, access_opening: Opening | None, level: int, floors: int,
@@ -59,6 +68,47 @@ def stair_geometry(room_id: str, clear: Rect, access_opening: Opening | None, le
         connects=[level, level + 1] if level < floors - 1 else [level - 1, level] if level > lowest else [level, level + 1],
         goes_up=level < floors - 1 or (floors == 1 and lowest == 0), goes_down=level > lowest,
     )
+
+
+LANDING_TOL_MM = 60.0
+WALL_REACH_MM = 150.0  # a doorway's reference line to the face of its wall, about
+PERSON_MM = 700.0  # of a doorway onto a stair landing, at least this much must open onto the landing
+
+
+def floor_landing(st: StairGeometry) -> Rect:
+    """The stair's foot: the floor-level landing across the whole well, from its ``start_end`` wall to where the first
+    tread starts (where a well is too short for one, the first stretch of the flight, entered straight from the door).
+    A doorway into the stair is usable only onto it (elsewhere it opens onto the flights, behind their railing, or
+    onto the half landing half a storey up)."""
+    r = st.rect
+    long_side = r.h if st.axis == "y" else r.w
+    depth = max(PERSON_MM, long_side - st.landing_depth - st.treads_per_flight * st.tread_mm)
+    if st.axis == "y":
+        return Rect(x=r.x, y=r.y if st.start_end == "low" else r.y1 - depth, w=r.w, h=depth)
+    return Rect(x=r.x if st.start_end == "low" else r.x1 - depth, y=r.y, w=depth, h=r.h)
+
+
+def off_landing(fl: FloorPlan) -> list[Opening]:
+    """Doorways into a staircase that do not open onto its floor landing (see ``floor_landing``): the doorway must
+    stand against the landing and overlap it by at least a person's width (a doorway a little wider than the landing
+    may run past it beside the first step)."""
+    out: list[Opening] = []
+    for st in [fl.stair, *fl.extra_stairs]:
+        if st is None:
+            continue
+        zone = floor_landing(st)
+        for o in fl.openings:
+            if st.room_id not in o.rooms or o.kind in ("window", "ventilator"):
+                continue
+            x, y = o.center
+            along, line = (x, y) if o.orientation == "h" else (y, x)
+            zlo, zhi = (zone.x, zone.x1) if o.orientation == "h" else (zone.y, zone.y1)
+            plo, phi = (zone.y, zone.y1) if o.orientation == "h" else (zone.x, zone.x1)
+            overlap = min(along + o.width / 2, zhi) - max(along - o.width / 2, zlo)
+            beside = plo - WALL_REACH_MM - LANDING_TOL_MM <= line <= phi + WALL_REACH_MM + LANDING_TOL_MM
+            if not beside or overlap < min(PERSON_MM, o.width) - LANDING_TOL_MM:
+                out.append(o)
+    return out
 
 
 def _meets(cell: Rect, fp: Rect, direction: str) -> bool:
@@ -113,7 +163,10 @@ def build_floor(level: int, name: str, rooms: list[RoomInstance], cells: dict[st
     else:  # upstairs (and below ground) each home is entered from its own staircase
         hub = next((r.id for r in rooms if r.type in ("lobby", "family_lounge", "dining", "living")), None)
         starts = [s.id for s in stairs] or ([hub] if hub else [])
-    planner.plan_doors(starts, entrances, vastu)
+    aim = (lambda w, lo, hi: main_door_target(fp, w, lo, hi)) if vastu and entrances else None
+    def foot(stair_id: str, first: Opening) -> Rect:  # the floor landing the stair's first opening gives it
+        return floor_landing(stair_geometry(stair_id, clears[stair_id], first, level, floors, wall, lowest))
+    planner.plan_doors(starts, entrances, vastu, door_target=aim, stair_foot=foot)
     planner.plan_windows(ventilation)
 
     geoms: list[RoomGeometry] = []

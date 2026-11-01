@@ -211,12 +211,24 @@ def build_drawing(plan: BuildingPlan, floor: FloorPlan, opts: DrawOptions | None
     for r in floor.rooms:
         if not r.is_open:
             continue
-        if r.type == "parking":
+        if r.type == "parking" and floor.level < 0:  # below ground: bays along the walls, a drive aisle, no road
+            P.append(PolygonP("OPEN_PARKING", [_rect_ring(r.rect)], "open_parking"))
+            if floor.car_lift is not None and r.clear.intersection_area(floor.car_lift) <= 0:
+                continue  # beyond the stair core, out of the cars' way: two-wheelers and storage (see its label)
+            bays, aisle = basement_bays(r.clear, floor.car_lift)
+            for bay in bays:
+                P.append(PolylineP("OPEN_PARKING", _rect_ring(bay), "stair_outline", closed=True))
+                _car_prims(P, bay, plot.road_side, entry=False)
+            if aisle is not None:
+                _aisle_prims(P, aisle)
+        elif r.type == "parking":
             P.append(PolygonP("OPEN_PARKING", [_rect_ring(r.rect)], "open_parking"))
             for bay in car_bays(r.rect, plot.road_side):
                 _car_prims(P, bay, plot.road_side)
         else:
             P.append(PolygonP("OPEN_TERRACE", [_rect_ring(r.rect)], "open_terrace"))
+    if floor.car_lift is not None:
+        _car_lift_prims(P, floor.car_lift, floor.level, base, plot.road_side)
     for r in floor.rooms:
         if r.type == "lift":  # the car in its shaft, the counterweight behind it, the landing doors
             _lift_prims(P, r.clear, next((o for o in floor.openings if o.kind == "opening" and r.id in o.rooms), None))
@@ -312,8 +324,10 @@ def build_drawing(plan: BuildingPlan, floor: FloorPlan, opts: DrawOptions | None
             if above is not None and any(v.above == r.id for v in above.rooms if v.type == "void"):
                 note = "double height"
                 lines.append((note, _fit_text(note, h * 0.78, c.w * 0.92, 75.0), "label_note"))
-            if r.type == "parking" and len(car_bays(r.rect, plot.road_side)) > 1:
-                note = f"about {len(car_bays(r.rect, plot.road_side))} cars · bays indicative"
+            beyond = floor.level < 0 and floor.car_lift is not None and r.clear.intersection_area(floor.car_lift) <= 0
+            n_cars = (0 if beyond else len(basement_bays(r.clear, floor.car_lift)[0])) if floor.level < 0                 else len(car_bays(r.rect, plot.road_side))
+            if r.type == "parking" and n_cars > 1:
+                note = f"about {n_cars} cars · bays indicative"
                 lines.append((note, _fit_text(note, h * 0.78, c.w * 0.92, 75.0), "label_note"))
             if r.type != "staircase" or c.h > 4 * h:
                 lines += [(dims, dim_h, "label_sub"), (area_txt, dim_h * 0.92, "label_sub")]
@@ -365,8 +379,8 @@ def car_bays(area: Rect, road_side: str) -> list[Rect]:
     return out
 
 
-def _car_prims(P: list, r: Rect, road_side: str) -> None:
-    """A parked-car outline (long side along the bay's long side) and a car-entry arrow from the road."""
+def _car_prims(P: list, r: Rect, road_side: str, entry: bool = True) -> None:
+    """A parked-car outline (long side along the bay's long side) and (``entry``) a car-entry arrow from the road."""
     long_x = r.w >= r.h
     L, Wd = (r.w, r.h) if long_x else (r.h, r.w)
     cl, cw = min(4300.0, L * 0.8), min(1800.0, Wd * 0.62)
@@ -381,6 +395,8 @@ def _car_prims(P: list, r: Rect, road_side: str) -> None:
     P.append(PolylineP("OPEN_PARKING", [pt(a, b) for a, b in body], "car", closed=True))
     for a in (cl * 0.18, -cl * 0.26):  # windscreen and rear window
         P.append(LineP("OPEN_PARKING", pt(a, -cw * 0.38), pt(a, cw * 0.38), "car"))
+    if not entry:
+        return
     # entry arrow just inside the road-side edge, pointing into the bay
     ox, oy = OUTWARD.get(road_side, (0.0, -1.0))
     if road_side == "south":
@@ -397,6 +413,77 @@ def _car_prims(P: list, r: Rect, road_side: str) -> None:
     nx, ny = -oy, ox
     P.append(PolygonP("OPEN_PARKING", [[tip, (back[0] + nx * size * 0.55, back[1] + ny * size * 0.55),
                                         (back[0] - nx * size * 0.55, back[1] - ny * size * 0.55)]], "car_entry"))
+
+
+BASEMENT_BAY_MM = (2500.0, 5000.0)  # a parking bay below ground: width, depth
+AISLE_MM = 4000.0  # the narrowest drive aisle cars back out of a bay into (a home's basement: one car moving at a time)
+NARROW_AISLE_MM = 3500.0  # one way, along bays parked parallel to it
+
+
+def basement_bays(area: Rect, lift: Rect | None) -> tuple[list[Rect], Rect | None]:
+    """Indicative bays in a basement parking area and its drive aisle: bays square to the long wall with a 6 m aisle
+    in front of them (two rows either side of it when the area is wide enough), or bays parallel to the wall with a
+    3.5 m aisle in a narrow area. No bay on the car lift. (Columns, ramps and turning circles are not checked.)"""
+    bw, bd = BASEMENT_BAY_MM
+    along_x = area.w >= area.h  # bays line the long side
+    span, depth = (area.w, area.h) if along_x else (area.h, area.w)
+
+    def rect(a0: float, a1: float, d0: float, d1: float) -> Rect:
+        return (Rect(x=area.x + a0, y=area.y + d0, w=a1 - a0, h=d1 - d0) if along_x
+                else Rect(x=area.x + d0, y=area.y + a0, w=d1 - d0, h=a1 - a0))
+
+    rows: list[tuple[float, float, float]] = []  # (from, to across the area, bay length along the wall)
+    if depth >= 2 * bd + AISLE_MM:
+        rows = [(0.0, bd, bw), (depth - bd, depth, bw)]
+        aisle = (bd, depth - bd)
+    elif depth >= bd + AISLE_MM:
+        rows = [(depth - bd, depth, bw)]
+        aisle = (0.0, depth - bd)
+    elif depth >= bw + NARROW_AISLE_MM:
+        rows = [(depth - bw, depth, bd)]  # parallel: the bay's length along the wall
+        aisle = (0.0, depth - bw)
+    else:
+        return ([area] if not lift or area.intersection_area(lift) < 0.5 * area.area else []), None
+    bays = []
+    for d0, d1, length in rows:
+        n = int(span // length)
+        for i in range(n):
+            b = rect(i * length, (i + 1) * length, d0, d1)
+            if lift is None or b.intersection_area(lift) < 0.2 * b.area:
+                bays.append(b)
+    return bays, rect(0.0, span, aisle[0], aisle[1])
+
+
+def _aisle_prims(P: list, a: Rect) -> None:
+    """The drive aisle: a dashed centre line with an arrow at each end."""
+    along_x = a.w >= a.h
+    (x0, y0), (x1, y1) = (((a.x + 600, a.center[1]), (a.x1 - 600, a.center[1])) if along_x
+                          else ((a.center[0], a.y + 600), (a.center[0], a.y1 - 600)))
+    P.append(LineP("OPEN_PARKING", (x0, y0), (x1, y1), "swing"))
+    size = 350.0
+    for (tx, ty), (bx, by) in (((x1, y1), (x0, y0)), ((x0, y0), (x1, y1))):
+        ux, uy = (tx - bx, ty - by)
+        n = max(1.0, (ux * ux + uy * uy) ** 0.5)
+        ux, uy = ux / n, uy / n
+        back = (tx - ux * size * 1.6, ty - uy * size * 1.6)
+        P.append(PolygonP("OPEN_PARKING", [[(tx, ty), (back[0] - uy * size * 0.55, back[1] + ux * size * 0.55),
+                                            (back[0] + uy * size * 0.55, back[1] - ux * size * 0.55)]], "car_entry"))
+
+
+def _car_lift_prims(P: list, c: Rect, level: int, text_h: float, road_side: str) -> None:
+    """A car lift's platform: its outline, crossed, labelled with where it goes (near its road end, clear of the
+    label of the parking it stands in)."""
+    P.append(PolylineP("OPEN_PARKING", _rect_ring(c), "stair_outline", closed=True))
+    P.append(LineP("OPEN_PARKING", (c.x, c.y), (c.x1, c.y1), "stair_line"))
+    P.append(LineP("OPEN_PARKING", (c.x, c.y1), (c.x1, c.y), "stair_line"))
+    cx, cy = c.center
+    q = {"south": (0.0, -c.h / 4), "north": (0.0, c.h / 4), "west": (-c.w / 4, 0.0), "east": (c.w / 4, 0.0)}.get(road_side, (0.0, 0.0))
+    cx, cy = cx + q[0], cy + q[1]
+    th = _fit_text("CAR LIFT", text_h, min(c.w, c.h) * 0.9, 90.0)
+    P.append(TextP("ROOM_LABEL", (cx, cy + th * 0.7), "CAR LIFT", th, "label"))
+    note = "down to basement" if level >= 0 else "up to ground"
+    P.append(TextP("ROOM_LABEL", (cx, cy - th * 0.9), note, _fit_text(note, text_h * 0.78, min(c.w, c.h) * 0.9, 75.0),
+                   "label_note"))
 
 
 LIFT_GAP_MM = 90.0  # running clearance round the car

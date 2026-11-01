@@ -29,8 +29,13 @@ def candidate_summary(c: Candidate, plan_id: str, version: int, with_previews: b
                   "not_met": sum(1 for o in c.vastu.outcomes if o.outcome == "not_met"),
                   "total": len(c.vastu.outcomes)},
         "highlights": c.highlights, "compromises": c.compromises, "family": plan.generator.family,
-        "floors": floors,
+        "floors": floors, "ranking": c.ranking, "group": c.group,
     }
+    if c.metrics is not None:  # the figures the compare page sets side by side
+        m = c.metrics
+        out["layout"] = {"efficiency": m.total.required_efficiency, "circulation_ratio": m.total.circulation_ratio,
+                         "passage_length_m": m.circulation.passage_length_m, "unjustified_m2": m.circulation.unjustified_m2,
+                         "usability": m.usability, "major": len(m.major)}
     if with_previews:
         opts = DrawOptions(dimensions=False, north_arrow=True)
         out["previews"] = {str(f.level): render_floor_svg(plan, f.level, opts) for f in plan.floors}

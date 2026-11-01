@@ -1,10 +1,11 @@
 import { Car, Minus, Plus, Trash2 } from "lucide-react";
+import { BasementOptions } from "./BasementOptions";
 import { plotArea } from "../../lib/format";
 import {
   applyHouseType, DOUBLE_HEIGHT_TYPES, FLATS_PER_FLOOR, HOUSE_TYPES, isStiltGround, LIFT_FROM_FLOORS, MAX_APARTMENT_FLOORS, roomFloors,
   typeForFloors,
 } from "../../lib/houseTypes";
-import { EACH_FLAT, floorName, isIrregular, PRESETS, presetsFor, room, syncFloors, type PlotErrors } from "../../lib/requirements";
+import { EACH_FLAT, floorName, isIrregular, PRESETS, presetsFor, room, syncFloors, VASTU_MODES, type PlotErrors } from "../../lib/requirements";
 import { OutlineEditor } from "./OutlineEditor";
 import type { Direction, HouseType, RequirementsInput, RoomRequirement, RoomType } from "../../lib/types";
 import { ROOM_TYPES } from "../../lib/types";
@@ -160,13 +161,16 @@ export function BuildingStep({ req, patch, maxFloors }: { req: RequirementsInput
           description="A small home lift beside the staircase, stopping at every floor (about 1.5 × 1.5 m inside)."
           onChange={(v) => patch((d) => { d.building.lift = v; }, ["building.lift"])} />
       )}
-      {!apartment && <Toggle label="Basement" info="basement" checked={!!req.building.basement}
-        description="A floor below ground for a home theatre, stores or a toilet. No windows; reached by the same staircase."
+      {!apartment && <>
+      <Toggle label="Basement" info="basement" checked={!!req.building.basement}
+        description="A parking or storage floor: below ground, or at ground level with your home on the floors above."
         onChange={(v) => patch((d) => {
           d.building.basement = v;
           d.floors = v ? [{ level: -1, rooms: PRESETS.base_store.rooms.map((r) => ({ ...r })) }, ...d.floors.filter((f) => f.level >= 0)]
             : d.floors.filter((f) => f.level >= 0);
-        }, ["building.basement", "floors.-1.rooms"])} />}
+        }, ["building.basement", "floors.-1.rooms"])} />
+      <BasementOptions req={req} patch={patch} />
+      </>}
       <Field label="Type of house" info="building-type" hint={HOUSE_TYPES[req.building.house_type ?? "independent"].summary}>
         <Select aria-label="Type of house" value={req.building.house_type ?? "independent"}
           onChange={(e) => patch((d) => applyHouseType(d, e.target.value as HouseType),
@@ -327,10 +331,10 @@ export function PreferencesStep({ req, patch }: { req: RequirementsInput; patch:
           <div className="mt-4 grid gap-4 sm:grid-cols-2">
             <Field label="Rule profile"><Select value={p.vastu_profile} onChange={(e) => patch((d) => { d.preferences.vastu_profile = e.target.value; })}>
               <option value="vastu-common">Common residential preferences (v1)</option></Select></Field>
-            <Field label="Preference strength" info="vastu-strength">
+            <Field label="Vastu mode" info="vastu-strength" hint={VASTU_MODES[p.vastu_strength].hint}>
               <Segmented ariaLabel="Vastu strength" size="sm" value={p.vastu_strength}
                 onChange={(v) => patch((d) => { d.preferences.vastu_strength = v; }, ["preferences.vastu_strength"])}
-                options={[{ value: "low", label: "Low" }, { value: "balanced", label: "Balanced" }, { value: "high", label: "High" }]} />
+                options={(["low", "balanced", "high"] as const).map((k) => ({ value: k, label: VASTU_MODES[k].label }))} />
             </Field>
           </div>
         )}

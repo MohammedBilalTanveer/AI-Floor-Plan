@@ -139,6 +139,8 @@ class FloorPlan(BaseModel):
     access: list[AccessEdge] = Field(default_factory=list)
     entrance_room_id: str | None = None
     repeats: int = 1  # identical storeys this sheet stands for (an apartment's typical floor)
+    # a car lift's platform (basement parking): in the ground-floor parking, and the same place in the basement
+    car_lift: Rect | None = None
 
     def room(self, room_id: str) -> RoomGeometry | None:
         return next((r for r in self.rooms if r.id == room_id), None)

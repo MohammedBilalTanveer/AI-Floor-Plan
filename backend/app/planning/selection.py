@@ -5,8 +5,12 @@ from __future__ import annotations
 from typing import Protocol
 
 from app.domain.findings import Candidate, ValidationReport, VastuReport
+from app.domain.metrics import LayoutMetrics
 from app.domain.plan import BuildingPlan, FloorPlan
-from app.rules.vastu import not_met_text
+from app.planning.metrics import WALK_TO_STAIR_OK_M, analyse
+from app.planning.scoring import score_candidate
+from app.rules.vastu import ZONE_NAMES, not_met_text
+from app.schemas.requirements import Preferences
 
 
 class _HasFloor(Protocol):
@@ -70,15 +74,28 @@ def _lead(pool: list[Candidate]) -> Candidate:
     return best if best.vastu.score - top.vastu.score >= VASTU_TIE_MARGIN else top
 
 
+def vastu_tier(c: Candidate) -> int:
+    """How many placements strict Vastu rules out (0 when Vastu is off or only a gentle preference)."""
+    return len(c.vastu.violations) if c.vastu.enabled and c.vastu.strict else 0
+
+
+def rank_tier(c: Candidate) -> int:
+    """The order strict Vastu ranks plans in: its breaks, plus one for a plan with a major layout flaw (a huge lobby,
+    stairs reached through a bedroom ...), so one Vastu break fewer never buys a plan that does not work."""
+    flawed = c.metrics is not None and bool(c.metrics.major)
+    return vastu_tier(c) + (1 if flawed and c.vastu.enabled and c.vastu.strict else 0)
+
+
 def select_final(out: list[Candidate], k: int) -> list[Candidate]:
-    """The best few plans that are worth comparing (labelled Option A, B, ...): the top-scoring plan (or a
-    near-tie with clearly better Vastu), then repeatedly the plan with the best score-minus-similarity among
-    those within SCORE_WINDOW points of it.
+    """The best few plans that are worth comparing (labelled Option A, B, ...). With strict Vastu, the options are the
+    plans that break the fewest Vastu placements, whatever the rest of their score; plans that break more are shown
+    apart, as alternatives, when they work clearly better (see _layout_alternatives). Within that, the top-scoring plan (or a near-tie with clearly better Vastu) leads, then
+    repeatedly the plan with the best score-minus-similarity among those within SCORE_WINDOW points of it.
     Deterministic: ties fall back to tree signature and mirroring."""
     def tie(c: Candidate):
         return (c.plan.generator.tree_signatures.get(0, ""), c.plan.generator.mirrored)
 
-    out.sort(key=lambda c: (-c.score.total, *tie(c)))
+    out.sort(key=lambda c: (rank_tier(c), -c.score.total, *tie(c)))
     seen: set = set()
     unique: list[Candidate] = []
     for c in out:  # exact duplicates (same rooms in the same zones on every floor) never take a slot
@@ -88,10 +105,15 @@ def select_final(out: list[Candidate], k: int) -> list[Candidate]:
             unique.append(c)
     if not unique:
         return []
-    best = unique[0].score.total
-    pool = [c for c in unique if c.score.total >= best - SCORE_WINDOW]
+    top_tier = rank_tier(unique[0])
+    first = [c for c in unique if rank_tier(c) == top_tier]
+    best = first[0].score.total
+    pool = [c for c in first if c.score.total >= best - SCORE_WINDOW]
     if len(pool) < 2:
-        pool = unique[:2]  # always offer a second option when one exists
+        # always offer a second option when one exists (with strict Vastu, a plan that breaks more of it is offered as
+        # an alternative instead, apart from the options)
+        tiered = any(rank_tier(c) != top_tier for c in unique)
+        pool = first[:2] if len(first) >= 2 or tiered else unique[:2]
     lead = _lead(pool)
     picked = [lead]
     rest = [c for c in pool if c is not lead]
@@ -100,35 +122,192 @@ def select_final(out: list[Candidate], k: int) -> list[Candidate]:
                                        -unique.index(c)))
         picked.append(nxt)
         rest.remove(nxt)
-    picked = [lead] + sorted(picked[1:], key=lambda c: (-c.score.total, *tie(c)))
+    picked = [lead] + sorted(picked[1:], key=lambda c: (rank_tier(c), -c.score.total, *tie(c)))
     if lead is not pool[0]:
         lead.highlights = [LEAD_NOTE, *lead.highlights]
     for i, c in enumerate(picked):
         c.rank = i + 1
         c.label = f"Option {chr(65 + i)}"
-    return picked
+        c.group = "main"
+    alts = _layout_alternatives(unique, picked)
+    for i, c in enumerate(alts):
+        c.rank = len(picked) + i + 1
+        c.label = f"Alternative {i + 1}"
+        c.group = "alternative"
+    everyone = picked + alts
+    for c in everyone:
+        c.ranking = ranking_reasons(c, everyone)
+    for c in picked:
+        note = stair_conflict_note(c, alts)
+        if note:
+            c.ranking.append(note)
+            c.compromises = [*c.compromises, note][:10]
+    if all(vastu_tier(c) > 0 for c in picked):  # strict Vastu could not be met by any layout found: say so first
+        for c in picked:
+            c.ranking = [VASTU_UNMET_NOTE, *c.ranking]
+            c.compromises = [VASTU_UNMET_NOTE, *[x for x in c.compromises if x != VASTU_UNMET_NOTE]][:10]
+    return everyone
 
 
-def highlights(plan: BuildingPlan, vastu: VastuReport, score) -> list[str]:
+# With strict Vastu the options follow Vastu first. A plan that breaks more of it but works clearly better (stairs near
+# the door, less passage, roomier rooms) is still worth seeing: up to this many are shown after them, labelled
+# "Alternative", when they beat every option on functional quality by at least ALT_MIN_GAIN points.
+MAX_ALTERNATIVES = 2
+ALT_MIN_GAIN = 3.0
+ALT_NOTE = "Alternative: a better layout than the Vastu options, but it does not follow every Vastu placement."
+ALT_OTHER_NOTE = "Alternative: another layout to compare; it does not follow every Vastu placement."
+
+
+def _functional(c: Candidate) -> float:
+    return c.score.functional if c.score.functional is not None else c.score.total
+
+
+def _layout_alternatives(unique: list[Candidate], picked: list[Candidate]) -> list[Candidate]:
+    if not any(c.vastu.enabled and c.vastu.strict for c in picked):
+        return []
+    bar = max(_functional(c) for c in picked) + ALT_MIN_GAIN
+    others = [c for c in sorted(unique, key=lambda c: -_functional(c))
+              if c not in picked and vastu_tier(c) > 0  # a plan that follows Vastu is never an "alternative"
+              and not any(similarity(c, p) >= 0.9 for p in picked)]
+    out: list[Candidate] = []
+    for c in others:
+        if len(out) >= MAX_ALTERNATIVES or _functional(c) < bar:
+            break
+        if not any(similarity(c, o) >= 0.9 for o in out):
+            out.append(c)
+    if not out and len(picked) < 2 and others:
+        out = others[:1]  # a single Vastu option: the best other plan is still worth seeing, apart
+    return out
+
+
+# A main option's stairs this much further from the door than an alternative's are worth explaining
+STAIR_CONFLICT_GAP_M = 3.0
+
+
+def _walk(c: Candidate) -> float | None:
+    e = c.metrics.entrance if c.metrics is not None else None
+    return e.walk_to_stair_m if e is not None else None
+
+
+def stair_conflict_note(c: Candidate, alts: list[Candidate]) -> str | None:
+    """When following Vastu keeps the stairs far from the main door and an alternative has them close: say so,
+    with both walks and the zone the nearer stairs stand in (the guide's anchor conflict, made visible)."""
+    walk = _walk(c)
+    if walk is None or walk <= WALK_TO_STAIR_OK_M:
+        return None
+    near = [(w, a) for a in alts if (w := _walk(a)) is not None and w <= walk - STAIR_CONFLICT_GAP_M]
+    if not near:
+        return None
+    w, a = min(near, key=lambda x: x[0])
+    stair = next((o for o in a.vastu.outcomes if o.rule_id == "V-STAIR" and o.actual_zone), None)
+    where = ""
+    if stair is not None:
+        z = stair.actual_zone
+        why = (", a zone Vastu advises against" if z in stair.avoid_zones else
+               ", which Vastu does not recommend for stairs" if z not in stair.preferred_zones + stair.acceptable_zones else "")
+        where = f", but that puts them in the {ZONE_NAMES[z]}{why}"
+    return (f"Vastu and convenience pull apart here: the stairs are {walk:.0f} m from the main door. "
+            f"{a.label} has them {w:.0f} m away{where}.")
+
+
+VASTU_UNMET_NOTE = ("No layout found for this plot and room list follows every key Vastu placement; the options shown "
+                    "break the fewest. A wider plot, parking that is not at the front, or fewer rooms on the ground floor "
+                    "gives Vastu more room.")
+
+
+# components that differ by fewer points than this are not worth mentioning when two options are compared
+MATERIAL_GAP = 4.0
+
+
+def ranking_reasons(c: Candidate, picked: list[Candidate]) -> list[str]:
+    """Plain-language reasons for where ``c`` sits among the options shown: the biggest differences from the lead
+    option, the layout facts behind them, and the stage (functional quality, then preferences) that decided it."""
+    lead = picked[0]
+    out: list[str] = []
+    if c.group == "alternative":
+        better = _functional(c) >= _functional(lead) + ALT_MIN_GAIN
+        out.append((ALT_NOTE if better else ALT_OTHER_NOTE)
+                   + f" Functional quality {_functional(c):.0f}/100 against {_functional(lead):.0f}/100 for {lead.label}.")
+    if c is lead:
+        out.append(f"Highest overall score of the options shown ({c.score.total:.0f}/100).")
+        if len(picked) > 1:
+            nxt = picked[1]
+            gains = _diffs(c, nxt)
+            if gains:
+                out.append(f"Ahead of {nxt.label} mainly on {' and '.join(gains)}.")
+    else:
+        gap = lead.score.total - c.score.total
+        behind, ahead = _diffs(lead, c), _diffs(c, lead)
+        out.append(f"{abs(gap):.1f} point{'s' if abs(gap) != 1 else ''} {'behind' if gap > 0 else 'ahead of'} {lead.label}"
+                   + (f", mainly on {' and '.join(behind)}" if behind and gap > 0 else "") + ".")
+        if ahead:
+            out.append(f"Better than {lead.label} on {' and '.join(ahead)}.")
+        if similarity(c, lead) < 0.5:
+            out.append(f"Shown because it is laid out differently from {lead.label}.")
+    if c.vastu.enabled and c.vastu.strict:
+        if c.vastu.violations:
+            out.append(f"Breaks {len(c.vastu.violations)} Vastu placement{'s' if len(c.vastu.violations) > 1 else ''}: "
+                       + "; ".join(v.removeprefix("Vastu: ") for v in c.vastu.violations[:3]) + ".")
+        else:
+            out.append("Follows every key Vastu placement (entrance, kitchen, master bedroom, staircase, pooja, centre).")
+    sc = c.score
+    if sc.preference is not None and sc.functional is not None:
+        out.append(f"Functional quality {sc.functional:.0f}/100; preference (Vastu) {sc.preference:.0f}/100.")
+    if sc.penalty:
+        out.append(f"{sc.penalty:.0f} points taken off for: {'; '.join(sc.deficiencies)}")
+    m = c.metrics
+    if m is not None:
+        out.append(f"{m.total.required_efficiency * 100:.0f}% of the usable area is in the rooms asked for; passages and lobbies take "
+                   f"{m.total.circulation_ratio * 100:.0f}%.")
+    return out
+
+
+def _diffs(a: Candidate, b: Candidate) -> list[str]:
+    """Labels of the components where ``a`` beats ``b`` by a material margin, biggest first."""
+    other = {x.key: x.score for x in b.score.components}
+    gaps = [(x.score - other[x.key], x.label.lower()) for x in a.score.components if x.key in other]
+    return [f"{label} (+{g:.0f})" for g, label in sorted(gaps, reverse=True) if g >= MATERIAL_GAP][:2]
+
+
+def highlights(plan: BuildingPlan, vastu: VastuReport, score, metrics: LayoutMetrics | None = None) -> list[str]:
     out = []
     best = sorted(score.components, key=lambda c: -c.score)[:2]
     for c in best:
         out.append(f"{c.label}: {c.score:.0f}/100")
+    if metrics is not None and metrics.total.net_m2:
+        out.append(f"{metrics.total.required_efficiency * 100:.0f}% of the usable area is in the rooms asked for")
     if vastu.enabled:
         scored = [o for o in vastu.outcomes if o.outcome != "not_evaluated"]
         met = [o for o in scored if o.outcome == "met"]
+        if vastu.strict and not vastu.violations:
+            out.append("Vastu: no placement Vastu advises against")
         if met:
             out.append(f"Vastu: {len(met)} of {len(scored)} placements as preferred")
     return out
 
 
-def compromises(plan: BuildingPlan, report: ValidationReport, vastu: VastuReport, dropped: list[str]) -> list[str]:
+def compromises(plan: BuildingPlan, report: ValidationReport, vastu: VastuReport, dropped: list[str],
+                metrics: LayoutMetrics | None = None) -> list[str]:
     out = list(dropped)
     for f in report.findings:
         if f.severity == "warning":
             out.append(f.message)
+    if metrics is not None:
+        out += [d.message for d in metrics.major]
     if vastu.enabled:
+        out += vastu.violations  # strict Vastu: what it rules out comes first
         for o in vastu.outcomes:
-            if o.outcome == "not_met":
+            if o.outcome == "not_met" and not_met_text(o) not in out:
                 out.append(not_met_text(o))
     return out[:10]
+
+
+def assemble_candidate(plan: BuildingPlan, report: ValidationReport, vastu: VastuReport, prefs: Preferences,
+                       dropped: list[str], notes: list[str] | None = None) -> Candidate:
+    """A validated plan with its measurements, explainable score, highlights and compromises. The one place a
+    candidate is put together, so houses, twins and apartments are scored the same way."""
+    m = analyse(plan, sum(1 for f in report.findings if f.code == "DOOR_BLOCKS_WAY"))
+    score = score_candidate(plan, report, vastu, prefs, metrics=m)
+    return Candidate(id=plan.id, rank=0, label="", plan=plan, validation=report, vastu=vastu, score=score,
+                     highlights=[*(notes or []), *highlights(plan, vastu, score, m)],
+                     compromises=compromises(plan, report, vastu, dropped, m), metrics=m)

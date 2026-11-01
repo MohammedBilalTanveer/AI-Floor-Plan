@@ -276,7 +276,7 @@ export function WorkspacePage({ demoMode = false }: { demoMode?: boolean }) {
                 : <FloorSummary candidate={cand!} level={floor.level} />)}
               {tab === "validation" && <ValidationPanel findings={cand!.validation.findings} valid={cand!.validation.valid} onFocus={focus} assumptions={plan.assumptions} />}
               {tab === "vastu" && <VastuPanel report={cand!.vastu} onFocus={focus} />}
-              {tab === "score" && <ScorePanel score={cand!.score} />}
+              {tab === "score" && <ScorePanel score={cand!.score} metrics={cand!.metrics} ranking={cand!.ranking} trace={cand!.trace} />}
             </div>
           </div>
         </aside>

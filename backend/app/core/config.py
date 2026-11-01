@@ -35,6 +35,12 @@ class Settings(BaseSettings):
     solver_deterministic_time_per_tree: float = 0.2
     generation_workers: int = 4
     rate_limit_per_minute: int = 30
+    # ---- resource limits for generation (sized for the host: one process, its memory and CPU)
+    max_concurrent_jobs: int = 2  # plans generated at the same time; each runs its own solver threads
+    max_queued_jobs: int = 20  # jobs allowed to wait behind them; more are turned away with SERVER_BUSY (0 = no limit)
+    memory_budget_mb: int = 0  # resident memory the process may use (0 = no limit): new jobs are turned away above it
+    job_memory_headroom_mb: int = 80  # what a starting job is expected to need on top of what is resident
+    suggest_alternatives: bool = True  # when nothing fits, test likely changes and offer the ones that work
 
     max_prompt_chars: int = 4000
 

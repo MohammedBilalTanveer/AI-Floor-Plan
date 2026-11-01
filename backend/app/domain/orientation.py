@@ -119,6 +119,22 @@ def point_zone_on_edge_in(frame: Rect, x: float, y: float) -> Zone:
                             min(max(y, frame.y), frame.y + frame.h - 1e-6))
 
 
+def edge_of_point_in(frame: Rect, x: float, y: float) -> Direction:
+    """The side of ``frame`` nearest to a point on its boundary (a main door's side of the house)."""
+    gaps: dict[Direction, float] = {"south": abs(y - frame.y), "north": abs(frame.y1 - y),
+                                    "west": abs(x - frame.x), "east": abs(frame.x1 - x)}
+    return min(gaps, key=gaps.get)  # type: ignore[arg-type]
+
+
+def pada_of_point(frame: Rect, x: float, y: float, side: Direction, count: int = 8) -> int:
+    """Which of the ``count`` equal entrance segments (padas) of that side a point is in, 1-based, counted
+    clockwise round the house from the north-east corner, as the traditional pada grid is: the east side north to
+    south, the south side east to west, the west side south to north, the north side west to east."""
+    t = {"east": (frame.y1 - y) / frame.h, "south": (frame.x1 - x) / frame.w,
+         "west": (y - frame.y) / frame.h, "north": (x - frame.x) / frame.w}[side]
+    return min(count, max(1, int(t * count) + 1))
+
+
 # plot-based wrappers (kept for callers that use the whole plot as the frame)
 def zone_of_point(x: float, y: float, plot_w: float, plot_h: float) -> Zone:
     return zone_of_point_in(Rect(x=0, y=0, w=plot_w, h=plot_h), x, y)

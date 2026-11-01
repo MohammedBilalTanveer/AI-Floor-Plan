@@ -14,9 +14,10 @@ or leave the way clear. Failing that it opens into the other room.
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 
-from app.domain.catalog import ACCESS_FROM, CATALOG, HUB_TYPES
+from app.domain.catalog import CATALOG, HUB_TYPES, access_from
 from app.domain.footprint import COMMON, may_enter, unit_of
 from app.domain.geometry import Rect
 from app.domain.plan import AccessEdge, Opening, WallSegment
@@ -40,6 +41,10 @@ WINDOW_RULES: dict[str, tuple[float, float, str]] = {
     "store": (600, 450, "ventilator"),
     "pooja": (600, 450, "ventilator"),
 }
+CORE_LOBBY_SUFFIX = "_clobby"  # id suffix of a stair core's lobby (planning/topology.py)
+LANDING_PERSON_MM = 700.0  # of a doorway onto a stair's floor landing, at least this much opens onto it
+# tried in turn round a door's target point: there, then a little either side of it
+TARGET_STEPS_MM = (0.0, -300.0, 300.0, -600.0, 600.0)
 
 
 @dataclass
@@ -61,6 +66,8 @@ class OpeningPlanner:
         self.access: list[AccessEdge] = []
         self.swings: dict[str, list[Rect]] = {}
         self.n = 0
+        # each staircase's floor landing, once its first opening has fixed which end is its foot
+        self.stair_foot: dict[str, Rect] = {}
 
     # ------------------------------------------------------------ geometry
     def usable(self, w: WallSegment) -> tuple[float, float]:
@@ -126,13 +133,21 @@ class OpeningPlanner:
 
     def place(self, w: WallSegment, kind: str, width: float, prefer: str = "start",
               swing_room: str | None = None, corner_gap: float = 100.0, min_width: float | None = None,
-              strict: bool = True) -> Opening | None:
-        """With ``strict``, a door that would swing open across a hall is not placed (see ``_hinge``)."""
-        lo, hi = self.usable(w)
+              strict: bool = True, target: float | None = None,
+              within: tuple[float, float] | None = None) -> Opening | None:
+        """With ``strict``, a door that would swing open across a hall is not placed (see ``_hinge``).
+        ``target``: a point along the wall the opening should sit at (or as near as it fits) before ``prefer``.
+        ``within``: a staircase's floor landing along the wall: the opening must open onto it by at least a person's
+        width (one a little wider than the landing may run past it beside the first step)."""
+        lo0, hi0 = self.usable(w)
         widths = [width]
         if min_width is not None and min_width < width:
             widths.append(min_width)
         for wd in widths:
+            lo, hi = lo0, hi0
+            if within is not None:
+                spill = max(0.0, wd - LANDING_PERSON_MM)
+                lo, hi = max(lo, within[0] - spill), min(hi, within[1] + spill)
             if hi - lo < wd + 2 * 50 - TOL_MM:
                 continue
             gap = corner_gap if hi - lo >= wd + 2 * corner_gap else 50.0
@@ -143,10 +158,21 @@ class OpeningPlanner:
                      "center": ["center", "start", "end"],
                      "start_flush": ["start_flush", "end_flush", "start", "end", "center"],
                      "end_flush": ["end_flush", "start_flush", "end", "start", "center"]}[prefer]
+            if target is not None:
+                t = min(max(target, lo + gap + wd / 2), hi - gap - wd / 2)
+                near = [f"target{i}" for i in range(len(TARGET_STEPS_MM))]
+                pos.update({k: t + off for k, off in zip(near, TARGET_STEPS_MM)})
+                order = near + order
             if swing_room is not None:
                 # a door: first where its leaf folds back against a wall, in the usual order of preference
                 order = order + ["start_flush", "end_flush"]
-                order = sorted(order, key=lambda k: self._hinge(w, pos[k], wd, swing_room)[0] is None)
+                if target is None:
+                    order = sorted(order, key=lambda k: self._hinge(w, pos[k], wd, swing_room)[0] is None)
+                else:  # with a target: anywhere the open leaf leaves the way clear, the target first
+                    def rank(k: str) -> tuple[bool, bool, bool]:
+                        fold, blocks = self._hinge(w, pos[k], wd, swing_room)
+                        return blocks, not k.startswith("target"), fold is None
+                    order = sorted(order, key=rank)
             for key in order:
                 c = pos[key]
                 if c - wd / 2 < lo + 50 - TOL_MM or c + wd / 2 > hi - 50 + TOL_MM:
@@ -186,9 +212,12 @@ class OpeningPlanner:
         return None
 
     # ------------------------------------------------------------ doors
-    def plan_doors(self, starts: list[str] | str | None, entrances: list[tuple[str, str, str]], vastu: bool) -> None:
+    def plan_doors(self, starts: list[str] | str | None, entrances: list[tuple[str, str, str]], vastu: bool,
+                   door_target: Callable[[WallSegment, float, float], float | None] | None = None,
+                   stair_foot: Callable[[str, Opening], Rect] | None = None) -> None:
         """``starts``: where people arrive on an upper floor (its staircases); ``entrances`` = (room_id, world
-        direction, door kind) on the ground floor, main entrance first."""
+        direction, door kind) on the ground floor, main entrance first. ``door_target(wall, lo, hi)``: where
+        along that wall's free span the main door should sit (Vastu's good entrance segment), if anywhere."""
         starts = [starts] if isinstance(starts, str) else list(starts or [])
         reachable: set[str] = set()
         for rid, direction, kind in entrances:
@@ -197,13 +226,19 @@ class OpeningPlanner:
                    and w.kind in ("exterior", "corridor")]
             ext.sort(key=lambda w: -(w.end - w.start))
             prefer = "end" if vastu else "center"
+
+            def aim(w: WallSegment) -> float | None:
+                return door_target(w, *self.usable(w)) if door_target is not None and kind == "main_door" else None
             # hung so it does not stand open across the hall it opens into; failing that, as it fits
-            if not any(self.place(w, kind, 1000.0, prefer=prefer, swing_room=rid, corner_gap=450.0) for w in ext):
-                any(self.place(w, kind, 1000.0, prefer=prefer, swing_room=rid, corner_gap=450.0, strict=False) for w in ext)
+            if not any(self.place(w, kind, 1000.0, prefer=prefer, swing_room=rid, corner_gap=450.0, target=aim(w))
+                       for w in ext):
+                any(self.place(w, kind, 1000.0, prefer=prefer, swing_room=rid, corner_gap=450.0, strict=False,
+                               target=aim(w)) for w in ext)
             reachable.add(rid)
         reachable |= set(starts)
         # parking is reached from the road
-        reachable |= {r.id for r in self.rooms.values() if r.type == "parking"}
+        if self.level >= 0:  # (below ground it gets a door from the halls)
+            reachable |= {r.id for r in self.rooms.values() if r.type == "parking"}
 
         def link(a: str, b: str, kind: str, width: float, swing: str | None, min_width: float | None = None) -> bool:
             cands = sorted(self.links(a, b), key=lambda w: -(self.usable(w)[1] - self.usable(w)[0]))
@@ -216,8 +251,17 @@ class OpeningPlanner:
             if swing is not None and self.rooms[other].type not in ("staircase", "lift"):
                 tries.append((other, True))
             tries.append((swing, False))
+            foot = self.stair_foot.get(stair) if stair is not None else None
             for sw, strict in tries:
                 for w in cands:
+                    within = None
+                    if foot is not None:
+                        # the stair's foot is fixed: a further way in must open onto its floor landing, not onto the
+                        # flights or the half landing (unusable, though it looks like a way in on the drawing)
+                        across = (foot.y, foot.y1) if w.orientation == "h" else (foot.x, foot.x1)
+                        if not across[0] - w.thickness - 1.0 <= w.line <= across[1] + w.thickness + 1.0:
+                            continue
+                        within = (foot.x, foot.x1) if w.orientation == "h" else (foot.y, foot.y1)
                     if stair is not None and kind == "opening":
                         # into a staircase: flush against the stair's nearer side wall, so the opening stands in front
                         # of the first step (the stair is laid out from where its opening is)
@@ -225,9 +269,12 @@ class OpeningPlanner:
                         c = self.rooms[stair].clear
                         s_lo, s_hi = (c.x, c.x1) if w.orientation == "h" else (c.y, c.y1)
                         prefer = "start_flush" if lo - s_lo <= s_hi - hi else "end_flush"
-                    op = self.place(w, kind, width, prefer=prefer, swing_room=sw, min_width=min_width, strict=strict)
+                    op = self.place(w, kind, width, prefer=prefer, swing_room=sw, min_width=min_width, strict=strict,
+                                    within=within)
                     if op is not None:
                         self.access.append(AccessEdge(a=a, b=b, opening_id=op.id))
+                        if stair is not None and kind == "opening" and foot is None and stair_foot is not None:
+                            self.stair_foot[stair] = stair_foot(stair, op)
                         return True
                 if swing is None:
                     break
@@ -247,7 +294,9 @@ class OpeningPlanner:
                 ta = self.rooms[a].type
                 if ta not in HUB_TYPES and not (ta == "staircase" and a in starts):
                     continue
-                for b, rb in self.rooms.items():
+                # the stair core's own lobby first: a staircase's first way in fixes which end is its foot, and that is
+                # the end its lobby stands at on every floor
+                for b, rb in sorted(self.rooms.items(), key=lambda kv: not kv[0].endswith(CORE_LOBBY_SUFFIX)):
                     if b in reachable or not self.links(a, b) or not may(a, b):
                         continue
                     if unit_of(rb.unit) != unit_of(self.rooms[a].unit):
@@ -270,7 +319,7 @@ class OpeningPlanner:
                 if r.attached_to:
                     allowed: list[str] = [r.attached_to]
                 else:
-                    order = list(ACCESS_FROM.get(r.type, ()))
+                    order = list(access_from(r.type, r.id))
                     if r.type == "terrace":
                         order.append("bedroom")
                     if r.type == "lift" and unit_of(r.unit) == COMMON:  # a building's lift opens onto its lobby

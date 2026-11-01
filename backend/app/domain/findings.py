@@ -6,6 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from app.domain.metrics import LayoutMetrics
 from app.domain.plan import BuildingPlan
 
 Severity = Literal["pass", "info", "warning", "fail", "unverified"]
@@ -69,6 +70,10 @@ class VastuOutcome(BaseModel):
     credit: float | None = None
     share_pct: float | None = None
     room_name: str | None = None
+    # a key room not fully in its preferred zone: what stands there instead, in words
+    why_not: str | None = None
+    # set when the room lost its preferred zone to another key room Vastu also wants there
+    conflict: str | None = None
 
 
 class VastuReport(BaseModel):
@@ -78,6 +83,12 @@ class VastuReport(BaseModel):
     strength: str | None = None
     score: float | None = None  # 0..100 weighted
     outcomes: list[VastuOutcome] = Field(default_factory=list)
+    # strict Vastu (strength balanced or high): placements Vastu rules out, in words. A plan with fewer of them is
+    # always shown before one with more, whatever the rest of its score.
+    strict: bool = False
+    violations: list[str] = Field(default_factory=list)
+    # two key rooms that want the same corner, in words: which one has it (the planning guide's anchor conflict)
+    conflicts: list[str] = Field(default_factory=list)
     disclaimer: str = (
         "Vastu is applied as a user-selected design preference using a simplified 3x3 "
         "directional grid over the house (building footprint). Interpretations vary between practitioners; "
@@ -94,8 +105,14 @@ class ScoreComponent(BaseModel):
 
 
 class CandidateScore(BaseModel):
+    """Stage 2 (functional quality) and stage 3 (preferences such as Vastu) are kept apart so a ranking can be
+    explained; ``total`` is the stages combined, less the penalty for major deficiencies."""
     total: float
     components: list[ScoreComponent]
+    functional: float | None = None  # how well the building works, before preferences
+    preference: float | None = None  # the preference stage (Vastu), when one was asked for
+    penalty: float = 0.0  # points taken off for major deficiencies
+    deficiencies: list[str] = Field(default_factory=list)  # the major ones, in words
 
 
 class Candidate(BaseModel):
@@ -108,3 +125,9 @@ class Candidate(BaseModel):
     score: CandidateScore
     highlights: list[str] = Field(default_factory=list)
     compromises: list[str] = Field(default_factory=list)
+    metrics: LayoutMetrics | None = None  # usable-area, circulation, usability, entrance and staircase measurements
+    ranking: list[str] = Field(default_factory=list)  # why this option sits where it does among the options shown
+    trace: list[str] = Field(default_factory=list)  # why the layout is as it is: door, stairs, passages, area (measured)
+    # "main": an option ranked by the full rules (Vastu first when it is strict); "alternative": shown beside them for
+    # working clearly better while breaking more Vastu placements
+    group: Literal["main", "alternative"] = "main"

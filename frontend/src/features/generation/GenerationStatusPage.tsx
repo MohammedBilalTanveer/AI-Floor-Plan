@@ -1,9 +1,10 @@
-import { ArrowRight, Check, CircleSlash, Columns3, Loader2, PencilLine, TriangleAlert } from "lucide-react";
+import { ArrowRight, Check, CircleSlash, Columns3, Loader2, PencilLine, TriangleAlert, Wand2 } from "lucide-react";
 import { useState } from "react";
-import { Link, useParams } from "react-router-dom";
-import { api } from "../../lib/api";
-import { STAGE_LABELS } from "../../lib/format";
-import type { CandidateSummary, Infeasibility, Job } from "../../lib/types";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { api, ApiError } from "../../lib/api";
+import { STAGE_LABELS, uid } from "../../lib/format";
+import { saveDraft } from "../../lib/requirements";
+import type { CandidateSummary, Infeasibility, Job, PlanAlternative } from "../../lib/types";
 import { PlanThumb } from "../../components/floor-plan/PlanViewer";
 import { Alert, Badge, Button, buttonCls, Card, cx, EmptyState, Skeleton } from "../../components/ui";
 import { useJob } from "../../lib/useJob";
@@ -44,6 +45,7 @@ export function GenerationStatusPage() {
                       {st?.seconds != null && `${st.seconds.toFixed(1)} s`}
                       {running && info?.floor != null && ` · floor ${String(info.floor)}`}
                       {running && info?.retry_without != null && ` · retrying without ${String(info.retry_without)}`}
+                      {running && info?.checking_fix != null && ` · trying: ${String(info.checking_fix)}`}
                       {name === "rendering" && info?.candidates != null && ` · ${String(info.candidates)} options`}
                     </p>
                   </div>
@@ -84,7 +86,8 @@ function headline(job: Job): string {
 
 function body(job: Job) {
   if (job.state === "completed" && job.result?.candidates) {
-    const cands = job.result.candidates;
+    const cands = job.result.candidates.filter((c) => c.group !== "alternative");
+    const alternatives = job.result.candidates.filter((c) => c.group === "alternative");
     return (
       <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -100,6 +103,20 @@ function body(job: Job) {
         <div className="grid gap-4 md:grid-cols-2">
           {cands.map((c) => <CandidateCard key={c.plan_id} c={c} jobId={job.id} />)}
         </div>
+        {alternatives.length > 0 && (
+          <section aria-label="Alternatives" className="space-y-3 pt-4">
+            <div>
+              <h2 className="font-display text-xl">Alternatives: Vastu not fully met</h2>
+              <p className="max-w-2xl text-sm text-muted">
+                Other layouts to compare. They break some Vastu placements (each card lists which); open one to see whether
+                it works better as a home, for example a shorter walk to the stairs or less passage.
+              </p>
+            </div>
+            <div className="grid gap-4 md:grid-cols-2">
+              {alternatives.map((c) => <CandidateCard key={c.plan_id} c={c} jobId={job.id} />)}
+            </div>
+          </section>
+        )}
       </div>
     );
   }
@@ -116,7 +133,9 @@ function body(job: Job) {
       </Card>
     );
   }
-  if (job.state === "failed" && job.error?.infeasibility) return <InfeasibilityReport r={job.error.infeasibility} />;
+  if (job.state === "failed" && job.error?.infeasibility) {
+    return <InfeasibilityReport r={job.error.infeasibility} alternatives={job.error.alternatives ?? []} projectId={job.project_id} />;
+  }
   if (job.state === "failed") {
     return <EmptyState title="Something went wrong" action={<Link to="/new" className={buttonCls("secondary")}>Back to requirements</Link>}>{job.error?.message}</EmptyState>;
   }
@@ -172,12 +191,52 @@ function CandidateCard({ c, jobId }: { c: CandidateSummary; jobId: string }) {
   );
 }
 
-function InfeasibilityReport({ r }: { r: Infeasibility }) {
+/** Changes that were tested after the failure and do produce plans: one click generates with the change. */
+function Alternatives({ items, projectId }: { items: PlanAlternative[]; projectId: string | null }) {
+  const nav = useNavigate();
+  const [busy, setBusy] = useState<string | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const apply = async (a: PlanAlternative) => {
+    setBusy(a.key);
+    setFailed(null);
+    try {
+      saveDraft(a.requirements); // "Adjust requirements" then opens the changed request
+      const job = await api.generate(a.requirements, projectId, uid());
+      nav(`/jobs/${job.job_id}`);
+    } catch (e) {
+      setFailed(e instanceof ApiError ? e.message : "Could not start generation.");
+      setBusy(null);
+    }
+  };
+  return (
+    <section className="mt-6" aria-label="Changes that would work">
+      <h3 className="text-sm font-semibold">Changes that would work</h3>
+      <p className="mt-0.5 text-xs text-muted">Each was tried on this plot and gives valid plans. Nothing changes unless you pick one.</p>
+      <ul className="mt-3 grid gap-3 sm:grid-cols-2">
+        {items.map((a) => (
+          <li key={a.key} className="flex flex-col rounded-lg border border-accent/30 bg-accent/5 p-3">
+            <p className="text-sm font-medium">{a.title}</p>
+            <p className="mt-0.5 text-xs text-muted">{a.detail}</p>
+            <p className="mt-1 text-xs text-ok">{a.options} plan option{a.options === 1 ? "" : "s"} found</p>
+            {a.dropped_rooms.length > 0 && <p className="mt-0.5 text-xs text-warn">{a.dropped_rooms.join("; ")}</p>}
+            <Button className="mt-3 w-full" size="sm" loading={busy === a.key} disabled={busy !== null} onClick={() => apply(a)}>
+              <Wand2 className="h-4 w-4" /> Generate with this change
+            </Button>
+          </li>
+        ))}
+      </ul>
+      {failed && <p className="mt-2 text-xs text-bad">{failed}</p>}
+    </section>
+  );
+}
+
+function InfeasibilityReport({ r, alternatives = [], projectId = null }: { r: Infeasibility; alternatives?: PlanAlternative[]; projectId?: string | null }) {
   return (
     <Card className="p-6">
       <Alert tone="bad" title={r.message}>
         No partial or invalid drawing is shown. The footprint is {(r.footprint.width_mm / 1000).toFixed(2)} × {(r.footprint.depth_mm / 1000).toFixed(2)} m ({r.footprint.area_m2} m²).
       </Alert>
+      {alternatives.length > 0 && <Alternatives items={alternatives} projectId={projectId} />}
       <h3 className="mt-6 text-sm font-semibold">What would help</h3>
       <ul className="mt-2 space-y-2 text-sm">
         {r.suggestions.map((s) => <li key={s} className="flex gap-2"><ArrowRight className="mt-0.5 h-4 w-4 shrink-0 text-accent" />{s}</li>)}

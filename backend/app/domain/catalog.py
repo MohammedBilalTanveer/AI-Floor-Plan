@@ -98,6 +98,28 @@ CATALOG: dict[str, RoomTypeSpec] = {
 HUB_TYPES = frozenset(t for t, s in CATALOG.items() if s.is_hub)
 
 # Which rooms a room may be entered from (first = preferred).
+# a stilt floor's open areas (ids start with this); kept for storage, they open off the lobby, the stairs or each other
+STILT_OPEN_PREFIX = "f0_park"
+STILT_STORAGE_FROM = ("lobby", "staircase", "store")
+
+
+BASEMENT_PREFIX = "f-1_"  # ids of a basement's rooms
+BASEMENT_PARKING_ID = "f-1_park1"
+BASEMENT_PARKING_FROM = ("lobby", "staircase", "passage", "family_lounge", "living", "dining")
+CAR_LIFT_MM = (2800.0, 5800.0)  # a car lift's platform with its guides (across, along the car)
+
+
+def access_from(room_type: str, room_id: str) -> tuple[str, ...]:
+    """The room types ``room_type`` may be entered from (first = preferred)."""
+    if room_type == "store" and room_id.startswith(STILT_OPEN_PREFIX):
+        return STILT_STORAGE_FROM
+    if room_type == "parking" and room_id.startswith(BASEMENT_PREFIX):
+        return BASEMENT_PARKING_FROM
+    if room_type == "lobby" and room_id.startswith(BASEMENT_PREFIX):
+        return (*ACCESS_FROM["lobby"], "parking")  # a basement's hall may open off its parking
+    return ACCESS_FROM.get(room_type, ())
+
+
 ACCESS_FROM: dict[str, tuple[str, ...]] = {
     "bedroom": ("passage", "lobby", "family_lounge", "dining", "living"),
     "bathroom": ("passage", "lobby", "family_lounge", "dining", "living"),

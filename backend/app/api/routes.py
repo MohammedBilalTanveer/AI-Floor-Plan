@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 
-from fastapi import APIRouter, Depends, Header, Query, Response
+from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from pydantic import BaseModel, Field
 
 from app.auth.routes import current_user
@@ -45,8 +45,9 @@ APP_VERSION = "0.1.0"
 
 # ---------------------------------------------------------------- system
 @router.get("/health", tags=["system"])
-def health() -> dict:
-    return {"status": "ok", "version": APP_VERSION}
+def health(request: Request) -> dict:
+    jobs = getattr(request.app.state, "jobs", None)
+    return {"status": "ok", "version": APP_VERSION, **({"load": jobs.stats()} if jobs is not None else {})}
 
 
 @router.get("/capabilities", tags=["system"])

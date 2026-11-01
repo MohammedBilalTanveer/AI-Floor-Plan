@@ -13,6 +13,7 @@ from app.domain.geometry import Rect
 from app.domain.plan import BuildingPlan
 from app.domain.units import TOL_MM
 from app.planning.assemble import build_floor
+from app.planning.metrics import analyse
 from app.planning.scoring import score_candidate
 from app.rules.vastu import evaluate_vastu
 from app.schemas.requirements import Preferences, RoomInstance
@@ -136,7 +137,8 @@ def apply_edit(candidate: Candidate, cmd) -> Candidate:
         raise AppError(ErrorCode.EDIT_REJECTED, "The edit breaks a hard constraint and was not applied.", 422,
                        details=[f.model_dump() for f in report.findings if f.severity == "fail"])
     vastu = evaluate_vastu(plan, prefs.vastu_enabled, prefs.vastu_profile, prefs.vastu_strength)
-    score = score_candidate(plan, report, vastu, prefs)
+    metrics = analyse(plan, sum(1 for f in report.findings if f.code == "DOOR_BLOCKS_WAY"))
+    score = score_candidate(plan, report, vastu, prefs, metrics=metrics)
     return Candidate(id=candidate.id, rank=candidate.rank, label=candidate.label, plan=plan, validation=report,
-                     vastu=vastu, score=score, highlights=candidate.highlights,
+                     vastu=vastu, score=score, highlights=candidate.highlights, metrics=metrics,
                      compromises=[f.message for f in report.findings if f.severity == "warning"][:10])

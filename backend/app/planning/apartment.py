@@ -31,8 +31,7 @@ from app.domain.footprint import COMMON, Entrance, FootprintSpec
 from app.domain.plan import ApartmentFlat, ApartmentSummary, BuildingPlan, FloorPlan, GeneratorInfo, Rect
 from app.domain.units import format_area, format_length_with_unit
 from app.planning.assemble import build_floor
-from app.planning.scoring import score_candidate
-from app.planning.selection import compromises, highlights, select_final
+from app.planning.selection import assemble_candidate, select_final
 from app.planning.topology import snapshot
 from app.rules.vastu import evaluate_vastu
 from app.schemas.requirements import NormalizedFloor, RoomInstance
@@ -381,13 +380,10 @@ class ApartmentPlanner:
                 if not report.valid:
                     continue
                 vastu = evaluate_vastu(plan, prefs.vastu_enabled, prefs.vastu_profile, prefs.vastu_strength)
-                score = score_candidate(plan, report, vastu, prefs)
                 a = plan.apartment
                 note = (f"{a.flats_per_floor} flats per floor × {a.typical_floors} floor{'s' if a.typical_floors > 1 else ''}"
                         f" = {a.total_flats} flats")
-                out.append(Candidate(id=plan.id, rank=0, label="", plan=plan, validation=report, vastu=vastu,
-                                     score=score, highlights=[note] + highlights(plan, vastu, score),
-                                     compromises=compromises(plan, report, vastu, dropped)))
+                out.append(assemble_candidate(plan, report, vastu, prefs, dropped, [note]))
         stats = self._stats(len(classes), len(good), len(out))
         if not out:
             return GenerationOutcome([], self._infeasible("the flats could not be joined to the corridor and core "

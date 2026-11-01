@@ -1,11 +1,16 @@
 {
   "profile_id": "vastu-common",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "title": "Common residential Vastu preferences (simplified)",
   "grid": "3x3 directional grid over the house footprint (NW N NE / W C E / SW S SE)",
   "grid_basis": "footprint",
   "grading": {"met": 0.85, "partly": 0.4, "acceptable_factor": 0.5, "full_credit_share": 0.6, "stair_multi_storey_factor": 1.5, "avoid_penalty": 1.0},
   "source_notes": "Placements frequently cited in popular residential Vastu guidance. Interpretations vary between practitioners; this profile is a configurable design preference, not an authority.",
+  "entrance_padas": {
+    "count": 8,
+    "good": {"north": [3, 4, 5], "east": [3, 4], "south": [3, 4], "west": [3, 4]},
+    "note": "Each side of the house is split into 8 padas, counted clockwise from the north-east corner (east side north to south, south side east to west, west side south to north, north side west to east). The padas listed are the ones commonly cited as good for a main door (N3-N5 Mukhya / Bhallat / Soma, E3-E4 Jayant / Indra, S3-S4 Vitatha / Grihakshat, W3-W4 Sugriva / Pushpadant); schools differ."
+  },
   "rules": [
     {"id": "V-ENTRANCE", "title": "Main entrance toward north / east / north-east", "applies_to": "main_entrance",
      "preferred": ["NE", "N", "E"], "acceptable": ["NW", "SE"], "avoid": ["SW"], "weight": 3,

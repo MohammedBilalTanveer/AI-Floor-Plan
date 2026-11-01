@@ -1,16 +1,23 @@
 """Explainable soft-preference scoring for *valid* candidates only."""
 from __future__ import annotations
 
-from collections import deque
-
 from app.domain.catalog import CATALOG, PRIORITY_WEIGHT
 from app.domain.findings import CandidateScore, ScoreComponent, ValidationReport, VastuReport
-from app.domain.plan import BuildingPlan, FloorPlan
+from app.domain.metrics import LayoutMetrics
+from app.domain.plan import BuildingPlan
+from app.planning.metrics import analyse
 from app.schemas.requirements import Preferences
 from app.validation.validator import wall_alignment_ratio
 
 LEVEL_FACTOR = {"low": 0.6, "medium": 1.0, "high": 1.5}
 VASTU_WEIGHT = {"low": 0.10, "balanced": 0.35, "high": 0.60}
+# Vastu (a user preference) is a second stage on top of the functional score: it gets w / (w + this) of the total,
+# whatever the number of functional components, so adding a measurement never waters a Vastu setting down.
+FUNCTIONAL_REF_WEIGHT = 0.85
+# A major functional deficiency (see planning/metrics.py) costs this many points, up to the cap: more than what
+# the minor improvements and the preference stage can win back, so it cannot be traded away.
+MAJOR_PENALTY = 8.0
+MAX_PENALTY = 24.0
 WET = {"bathroom", "kitchen", "utility"}
 
 
@@ -18,9 +25,15 @@ def _clamp(v: float) -> float:
     return max(0.0, min(100.0, v))
 
 
+# A room short of its target costs more than the same area beyond it: a cramped kitchen hurts more than a generous
+# bedroom (and a room swelling with the floor's leftover space usually leaves another short)
+UNDER_FACTOR = 1.5
+OVER_FACTOR = 0.75
+
+
 def area_fit(plan: BuildingPlan) -> tuple[float, str]:
-    """1 - (weighted absolute area deviation / weighted area). Area-weighted, so one
-    room swallowing surplus space is penalised in proportion to the space involved."""
+    """1 - (weighted area deviation / weighted area). Area-weighted, so one room swallowing surplus space is penalised
+    in proportion to the space involved; shortfalls weigh UNDER_FACTOR, surplus OVER_FACTOR."""
     dev_sum = base_sum = 0.0
     worst = None
     for fl in plan.floors:
@@ -33,7 +46,7 @@ def area_fit(plan: BuildingPlan) -> tuple[float, str]:
             w = PRIORITY_WEIGHT.get(r.spec.priority, 1.0)
             # circulation counts only when it exceeds its (small) target
             d = max(0.0, a - t) if cat.category == "circulation" else abs(a - t)
-            dev_sum += w * d
+            dev_sum += w * d * (1.0 if cat.category == "circulation" else UNDER_FACTOR if a < t else OVER_FACTOR)
             base_sum += w * max(a, t)
             dev = d / t
             if worst is None or dev > worst[0]:
@@ -75,40 +88,53 @@ def daylight(plan: BuildingPlan) -> tuple[float, str]:
     return score, f"{cross} of {hab} habitable rooms/kitchens have windows on two sides (cross-ventilation)."
 
 
-def _depths(fl: FloorPlan) -> dict[str, int]:
-    start = fl.entrance_room_id or next((r.id for r in fl.rooms if r.type == "staircase"), None)
-    g: dict[str, set[str]] = {}
-    for e in fl.access:
-        g.setdefault(e.a, set()).add(e.b)
-        g.setdefault(e.b, set()).add(e.a)
-    d = {start: 0} if start else {}
-    dq = deque([start] if start else [])
-    while dq:
-        c = dq.popleft()
-        for n in g.get(c, ()):
-            if n not in d:
-                d[n] = d[c] + 1
-                dq.append(n)
-    return d
+def circulation(m: LayoutMetrics) -> tuple[float, str]:
+    """How well the circulation works: short routes, no dead ends, no space that serves one room, and not too much of
+    the floor. How much of it is *more than its purpose needs* is the 'space use' component, so it is not counted twice."""
+    c = m.circulation
+    ratio = m.total.circulation_ratio
+    score = _clamp(100 - 10 * max(0.0, c.average_depth - 1.8) - 12 * c.dead_ends - 5 * max(0, c.redundant_segments - c.dead_ends)
+                   - 60 * max(0.0, ratio - 0.16) - 25 * len(c.unreachable_rooms))
+    return score, (f"Passages and lobbies are {ratio * 100:.0f}% of the usable area; average {c.average_depth:.1f} doors from the "
+                   f"entrance" + (f"; {c.dead_ends} dead end(s)" if c.dead_ends else "")
+                   + (f"; {c.redundant_segments - c.dead_ends} serve a single room" if c.redundant_segments > c.dead_ends else "") + ".")
 
 
-def circulation(plan: BuildingPlan) -> tuple[float, str]:
-    total = circ = 0.0
-    depth_sum = n = 0
-    for fl in plan.floors:
-        for r in fl.rooms:
-            if r.is_open:
-                continue
-            total += r.clear_area_m2
-            if r.type in ("passage", "lobby"):
-                circ += r.clear_area_m2
-        for rid, dpt in _depths(fl).items():
-            depth_sum += dpt
-            n += 1
-    ratio = circ / total if total else 0
-    avg = depth_sum / n if n else 0
-    score = _clamp(100 - 150 * ratio - 10 * max(0.0, avg - 1.8))
-    return score, f"Dedicated corridor/lobby area {ratio * 100:.0f}% of floor area; average {avg:.1f} doors from the entrance."
+def space_use(m: LayoutMetrics) -> tuple[float, str]:
+    """Usable area that earns little: circulation beyond what it serves, and awkwardly shaped rooms."""
+    net = m.total.net_m2
+    whole = m.total.residual_m2 / net if net else 0.0
+    # the worst floor counts as much as the whole building: one floor's wasted corridor is not hidden by tidy floors
+    worst = max((f.residual_m2 / f.net_m2 for f in m.floors if f.net_m2), default=whole)
+    ratio = 0.5 * (whole + worst)
+    eff = m.total.required_efficiency
+    # half the waste (circulation beyond need, awkward rooms), half the share of the floor that is in the rooms asked for
+    # (0.60 and below scores 0, 0.88 and above 100); efficiency alone never wins: circulation, privacy and usability weigh in
+    return 0.5 * _clamp(100 - 250 * ratio) + 0.5 * _clamp((eff - 0.60) / 0.28 * 100), (
+        f"{m.total.residual_m2:.1f} m² ({whole * 100:.0f}% of the usable area; {worst * 100:.0f}% on the worst floor) is "
+        f"circulation beyond what it needs or a long, narrow room; "
+        f"{m.total.required_efficiency * 100:.0f}% of the usable area is in the rooms asked for.")
+
+
+def usability(m: LayoutMetrics) -> tuple[float, str]:
+    flags = [f for r in m.rooms for f in r.flags][:2]
+    return m.usability, ("Rooms are wide enough for their furniture." if not flags else "; ".join(flags) + ".")
+
+
+def entrance(m: LayoutMetrics) -> tuple[float, str]:
+    e = m.entrance
+    assert e is not None
+    how = {"living": "straight into the living room", "lobby": "into a lobby", "passage": "into a passage"}.get(
+        e.room_type or "", f"into the {e.room_type}")
+    stair = (f"; staircase {e.doors_to_stair} door(s) away" if e.doors_to_stair is not None else "") + (
+        f", about {e.walk_to_stair_m:.0f} m from the main door" if e.walk_to_stair_m is not None else "")
+    return e.score, f"The main door opens {how}{stair}."
+
+
+def stairs(m: LayoutMetrics) -> tuple[float, str]:
+    sc = sum(s.score for s in m.stairs) / len(m.stairs)
+    s0 = m.stairs[0]
+    return sc, f"Riser {s0.riser_mm:.0f} mm, tread {s0.tread_mm:.0f} mm (step {s0.stride_mm:.0f} mm), flights {s0.flight_width_mm:.0f} mm wide."
 
 
 def privacy(plan: BuildingPlan) -> tuple[float, str]:
@@ -158,9 +184,15 @@ def plumbing(plan: BuildingPlan) -> tuple[float, str]:
     return score, f"{clustered} of {wet} wet rooms share a wall with another wet room (shorter plumbing runs)."
 
 
-def score_candidate(plan: BuildingPlan, report: ValidationReport, vastu: VastuReport, prefs: Preferences) -> CandidateScore:
+def score_candidate(plan: BuildingPlan, report: ValidationReport, vastu: VastuReport, prefs: Preferences,
+                    metrics: LayoutMetrics | None = None) -> CandidateScore:
+    """Two stages. Functional quality (how well the building works) is a weighted mean of its components; user
+    preferences (Vastu) then take their share on top. A major deficiency subtracts a fixed penalty from the result,
+    so a good Vastu score or a big living room can never pay for an unusable layout. ``metrics``: the plan's
+    measurements, when the caller already has them."""
     if not report.valid:
         raise ValueError("Only valid candidates may be scored")
+    m = metrics or analyse(plan, sum(1 for f in report.findings if f.code == "DOOR_BLOCKS_WAY"))
     comps: list[ScoreComponent] = []
 
     def add(key, label, fn_result, weight):
@@ -169,18 +201,33 @@ def score_candidate(plan: BuildingPlan, report: ValidationReport, vastu: VastuRe
 
     add("area_fit", "Room size fit", area_fit(plan), 0.25)
     add("daylight", "Daylight & ventilation", daylight(plan), 0.15 * LEVEL_FACTOR[prefs.ventilation_priority])
-    add("circulation", "Circulation efficiency", circulation(plan), 0.15 * LEVEL_FACTOR[prefs.circulation_priority])
+    add("circulation", "Circulation efficiency", circulation(m), 0.15 * LEVEL_FACTOR[prefs.circulation_priority])
+    add("space_use", "Space use", space_use(m), 0.12)
     add("privacy", "Privacy", privacy(plan), 0.10 * LEVEL_FACTOR[prefs.privacy_priority])
     add("compactness", "Room proportions", compactness(plan), 0.10)
+    add("usability", "Furniture usability", usability(m), 0.06)
     add("plumbing", "Plumbing grouping", plumbing(plan), 0.05)
+    if m.entrance is not None:
+        add("entrance", "Entrance & access", entrance(m), 0.06)
+    if m.stairs:
+        add("stairs", "Staircase quality", stairs(m), 0.04)
     if len(plan.floors) > 1:
         ratios = [wall_alignment_ratio(a, b) for a, b in zip(plan.floors, plan.floors[1:])]
         add("stacking", "Wall stacking between floors", (100 * sum(ratios) / len(ratios),
                                                           "Share of upper-floor interior walls sitting on walls below."), 0.08)
-    if vastu.enabled and vastu.score is not None:
-        add("vastu", "Vastu preferences", (vastu.score, f"Weighted share of selected Vastu preferences met "
-                                                        f"(profile {vastu.profile_id} v{vastu.profile_version})."),
-            VASTU_WEIGHT[prefs.vastu_strength])
     wsum = sum(c.weight for c in comps)
-    total = sum(c.score * c.weight for c in comps) / wsum if wsum else 0.0
-    return CandidateScore(total=round(total, 1), components=comps)
+    functional = sum(c.score * c.weight for c in comps) / wsum if wsum else 0.0
+    total, preference = functional, None
+    if vastu.enabled and vastu.score is not None:
+        wv = VASTU_WEIGHT[prefs.vastu_strength]
+        comps.append(ScoreComponent(
+            key="vastu", label="Vastu preferences", score=round(vastu.score, 1), weight=round(wv, 3),
+            explanation=f"Weighted share of selected Vastu preferences met (profile {vastu.profile_id} v{vastu.profile_version})."))
+        preference = vastu.score
+        p = wv / (wv + FUNCTIONAL_REF_WEIGHT)
+        total = (1 - p) * functional + p * vastu.score
+    major = m.major
+    penalty = min(MAX_PENALTY, MAJOR_PENALTY * len(major))
+    return CandidateScore(total=round(max(0.0, total - penalty), 1), components=comps, functional=round(functional, 1),
+                          preference=round(preference, 1) if preference is not None else None, penalty=penalty,
+                          deficiencies=[d.message for d in major])

@@ -212,3 +212,10 @@ export function clearDraft(): void {
     /* ignore */
   }
 }
+
+/** Vastu strength as the modes users choose between (the stored value stays low / balanced / high). */
+export const VASTU_MODES: Record<"low" | "balanced" | "high", { label: string; hint: string }> = {
+  low: { label: "Flexible", hint: "Vastu counts in the ranking, with more room for layout and land use." },
+  balanced: { label: "Balanced", hint: "Plans that follow the key Vastu placements come first; a clearly better layout that does not is shown apart, with each compromise explained." },
+  high: { label: "Strict", hint: "Only the plans breaking the fewest key Vastu placements are offered; when none follows them all, the plan says so first." },
+};

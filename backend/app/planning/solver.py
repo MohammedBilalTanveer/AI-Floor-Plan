@@ -22,11 +22,16 @@ from ortools.sat.python import cp_model
 from app.domain.catalog import CATALOG, PRIORITY_WEIGHT
 from app.domain.footprint import unit_of
 from app.domain.plan import WallSpec
+from app.planning.metrics import PREFERRED_SHORT_MM
 from app.planning.topology import CORE_LOBBY, AccessRequirement
 from app.planning.tree import Leaf, Node, Split, neighbours_by_side, potential_adjacencies, touching
 from app.schemas.requirements import RoomInstance
 
 OPEN_TYPES = frozenset({"parking", "terrace"})
+# Soft preference for rooms wide enough for their furniture (PREFERRED_SHORT_MM): a living room that is 3.0 m wide when
+# 3.3 m was possible costs this much per grid unit short, relative to the squareness term. Never a constraint: the
+# catalogue minimum is the hard limit. 0 switches the term off.
+PREFERRED_WIDTH_WEIGHT = 0.7
 
 
 @dataclass
@@ -83,10 +88,13 @@ def solve_tree(
     max_time: float = 5.0,
     seed: int = 7,
     sides: Mapping[str, str] | None = None,
+    contain: dict[str, tuple[int, int, int, int]] | None = None,
 ) -> SizingResult:
+    """``contain``: rooms that must enclose a rectangle (grid units), e.g. basement parking round a car lift."""
     t0 = time.perf_counter()
     m = cp_model.CpModel()
-    built = _model_tree(m, tree, rooms, access, fp_w_units, fp_d_units, grid_mm, wall, snap_units, fixed, caps, sides)
+    built = _model_tree(m, tree, rooms, access, fp_w_units, fp_d_units, grid_mm, wall, snap_units, fixed, caps, sides,
+                        contain)
     if built is None:
         return SizingResult("PRUNED", wall_time=time.perf_counter() - t0)
     leaf_vars, objective_terms = built
@@ -153,6 +161,26 @@ def _solver(deterministic_time: float, max_time: float, seed: int) -> cp_model.C
     return solver
 
 
+def stairs_beside_lobby(tree: Node) -> set[str]:
+    """Staircases standing right beside their core lobby in a row along the road (a Vastu arrangement): the flights run
+    along the road, so the lobby meets their short end."""
+    out: set[str] = set()
+
+    def walk(n: Node) -> None:
+        if isinstance(n, Leaf):
+            return
+        if n.axis == "u":
+            for a, b in zip(n.children, n.children[1:]):
+                for s, lob in ((a, b), (b, a)):
+                    if isinstance(s, Leaf) and "stair" in s.room and isinstance(lob, Leaf) and lob.room.endswith(CORE_LOBBY):
+                        out.add(s.room)
+        for c in n.children:
+            walk(c)
+
+    walk(tree)
+    return out
+
+
 def stairs_behind_lobby(tree: Node) -> set[str]:
     """Staircases standing right behind their core lobby (in front of them in a front-to-rear split)."""
     out: set[str] = set()
@@ -179,7 +207,8 @@ def _model_tree(m: cp_model.CpModel, tree: Node, rooms: dict[str, RoomInstance],
                 W: int, D: int, grid_mm: float, wall: WallSpec, snap_units: int | None,
                 fixed: dict[str, tuple[int, int, int, int]] | None,
                 caps: dict[str, tuple[float | None, float | None]] | None,
-                sides: Mapping[str, str] | None = None):
+                sides: Mapping[str, str] | None = None,
+                contain: dict[str, tuple[int, int, int, int]] | None = None):
     """Add one floor's sizing model to ``m``. Returns (leaf variables x/y/w/h per room, objective terms),
     or None when the arrangement can never work (a room has no possible door partner, a pinned room is absent)."""
     nodes: dict[int, tuple] = {}
@@ -250,6 +279,7 @@ def _model_tree(m: cp_model.CpModel, tree: Node, rooms: dict[str, RoomInstance],
 
     collect(tree)
     runs_back = stairs_behind_lobby(tree)
+    runs_along = stairs_beside_lobby(tree)
     insets = side_insets_mm(tree, rooms, wall, sides)
     g2 = grid_mm * grid_mm
     objective_terms = []
@@ -274,6 +304,10 @@ def _model_tree(m: cp_model.CpModel, tree: Node, rooms: dict[str, RoomInstance],
             # flights start and arrive, and is the floor landing on every storey
             m.Add(ch >= ml)
             m.Add(ch >= cw)
+        elif rid in runs_along:
+            # beside its lobby along the road: the flights run along the road, the lobby at their short end
+            m.Add(cw >= ml)
+            m.Add(cw >= ch)
         elif ml > ms:
             o = m.NewBoolVar("")
             m.Add(cw >= ml).OnlyEnforceIf(o)
@@ -311,6 +345,15 @@ def _model_tree(m: cp_model.CpModel, tree: Node, rooms: dict[str, RoomInstance],
             shape_w = 0.5 if cat.category == "wet" else 1.0  # gentle for baths: long baths are acceptable
             ca = max(1, int(round(1.2e6 * prio * shape_w / math.sqrt(target))))
             objective_terms.append(ca * diff)
+            pref = PREFERRED_SHORT_MM.get(r.type)
+            if PREFERRED_WIDTH_WEIGHT > 0 and pref is not None and pref > r.spec.min_short_mm:
+                # the room's short side, and how far it falls short of the width its furniture likes
+                p_units = math.ceil(pref / grid_mm - 1e-9)
+                short = m.NewIntVar(0, max(W, D), "")
+                m.AddMinEquality(short, [cw, ch])
+                gap = m.NewIntVar(0, p_units, "")
+                m.Add(gap >= p_units - short)
+                objective_terms.append(max(1, int(round(PREFERRED_WIDTH_WEIGHT * 1.2e6 * prio * shape_w / math.sqrt(target)))) * gap)
 
     # access (door-width shared boundaries)
     adj_line: dict[tuple[str, str], str] = {}
@@ -359,5 +402,13 @@ def _model_tree(m: cp_model.CpModel, tree: Node, rooms: dict[str, RoomInstance],
         m.Add(y == fy)
         m.Add(w == fw)
         m.Add(h == fh)
+    for rid, (cx, cy, cw, ch) in (contain or {}).items():
+        if rid not in leaf_nodes:
+            return None
+        x, y, w, h = nodes[id(leaf_nodes[rid])]
+        m.Add(x <= cx)
+        m.Add(y <= cy)
+        m.Add(x + w >= cx + cw)
+        m.Add(y + h >= cy + ch)
 
     return {rid: nodes[id(leaf)] for rid, leaf in leaf_nodes.items()}, objective_terms

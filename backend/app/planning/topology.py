@@ -27,9 +27,10 @@ import itertools
 from dataclasses import dataclass, field
 from typing import Callable
 
-from app.domain.catalog import ACCESS_FROM, CATALOG, HUB_TYPES
+from app.domain.catalog import CATALOG, HUB_TYPES, STILT_OPEN_PREFIX, access_from
 from app.domain.footprint import COMMON, HOME, may_enter, unit_of
 from app.domain.plan import RoomSpecSnapshot, WallSpec
+from app.planning.circulation import corridor_alternatives
 from app.planning.tree import (
     Leaf,
     Node,
@@ -66,6 +67,9 @@ class LayoutVariant:
     tree: Node
     family: str
     extra_rooms: list[RoomInstance] = field(default_factory=list)
+    # a circulation alternative of the tree before it (planning/circulation.py): tried on top of the search, outside
+    # its cap and early stop, so it can only add options
+    alternative: bool = False
 
 
 @dataclass(frozen=True)
@@ -115,7 +119,8 @@ def access_requirements(rooms: list[RoomInstance], tree: Node, level: int, wall:
     kitchen_ids = {r.id for r in rooms if r.type == "kitchen"}
     reqs: list[AccessRequirement] = []
     for r in rooms:
-        if r.type in ("parking", "void") or r.id in roots:
+        # parking is reached from the road (below ground, from the halls: see access_from)
+        if (r.type == "parking" and level >= 0) or r.type == "void" or r.id in roots:
             continue
         if r.attached_to:
             allowed = {r.attached_to}
@@ -125,8 +130,10 @@ def access_requirements(rooms: list[RoomInstance], tree: Node, level: int, wall:
             allowed = {x.id for x in rooms if x.type in HUB_TYPES and x.id != r.id}
             if level != 0:  # upstairs and in a basement, halls open off the staircase
                 allowed |= {x.id for x in rooms if x.type == "staircase"}
+            if level < 0:  # and a basement's halls off its parking
+                allowed |= {x.id for x in rooms if x.type == "parking"}
         else:
-            types = set(ACCESS_FROM.get(r.type, ())) | ({"bedroom"} if r.type == "terrace" else set())
+            types = set(access_from(r.type, r.id)) | ({"bedroom"} if r.type == "terrace" else set())
             allowed = {x.id for x in rooms if x.type in types and x.id != r.id}
         partners = tuple(sorted(x for x in adj[r.id] & allowed
                                 if may_enter(by_id[x].unit, by_id[x].type, r.unit, r.type, HUB_TYPES)))
@@ -317,6 +324,33 @@ def _orders(groups: list[Group], rooms_by_id: dict[str, RoomInstance], upper: bo
     return out[:cap]
 
 
+# Vastu wants the master bedroom, the kitchen and the staircase on the same side of the house (south-west, south-east,
+# south / west), which is rarely the area-balanced split of the rooms into two columns. With Vastu on, these groups
+# (and pairs of them) are also offered as a column of their own; mirroring and pre-ranking pick the right side.
+VASTU_SIDE_KINDS = ("master", "kitchen", "staircase")
+# below this footprint width, a bedroom may share the front row with the hall (front-band family)
+NARROW_FRONT_MM = 9000.0
+
+
+def _vastu_partitions(groups: list[Group], rooms_by_id: dict[str, RoomInstance]) -> list[tuple[list[Group], list[Group]]]:
+    def kind(g: Group) -> str | None:
+        r = rooms_by_id[g.ids[0]]
+        if r.type == "bedroom" and r.is_master:
+            return "master"
+        return r.type if r.type in ("kitchen", "staircase") else None
+
+    out = []
+    seen: set[frozenset] = set()
+    for want in (set(VASTU_SIDE_KINDS), {"master", "kitchen"}, {"master", "staircase"}, {"kitchen", "staircase"}):
+        side = [g for g in groups if kind(g) in want]
+        rest = [g for g in groups if g not in side]
+        key = frozenset(tuple(g.ids) for g in side)
+        if len(side) >= 2 and rest and key not in seen:
+            seen.add(key)
+            out.append((side, rest))
+    return out
+
+
 def _column(order: list[Group], prefix: list[Node] | None = None) -> Node:
     nodes: list[Node] = list(prefix or [])
     bed_idx = [i for i, g in enumerate(order) if g.kind == "bed"]
@@ -476,18 +510,26 @@ def _stilt_family(rooms: list[RoomInstance], wall: WallSpec) -> list[LayoutVaria
     behind the lobby, behind the lobby and the rear parking, or on the road beside the lobby, so upper floors
     have several staircase positions to meet. Mirroring after solving puts the core on the other side."""
     lobby = next((r for r in rooms if r.type == "lobby"), None)
-    parkings = [r for r in rooms if r.type == "parking"]
+    # the open areas: parking, or the same open floor kept for storage (a basement at ground level)
+    parkings = [r for r in rooms if r.type == "parking" or (r.type == "store" and r.id.startswith(STILT_OPEN_PREFIX))]
     core = next((g for g in _groups(rooms, set(), wall) if g.kind in ("core", "lobbycore") or rooms_type(rooms, g.ids[0]) == "staircase"), None)
     if lobby is None or not parkings or core is None:
         return []
     main, behind = parkings[0], parkings[1:]  # open parking beside the core, and behind it
-    services = [Leaf(r.id) for r in rooms if r.type in ("store", "bathroom")]
+    # everything else stands in the core's column: stores, a toilet, and (a basement) its own hall
+    used = set(core.ids) | {r.id for r in parkings} | ({lobby.id} if core.kind != "lobbycore" else set())
+    services = [Leaf(r.id) for r in rooms if r.id not in used]
     out = []
 
     def add(column: Node) -> None:
         out.append(LayoutVariant(split("u", [column, Leaf(main.id)]), "stilt", []))
 
     c, rear = _group_node(core, False), [Leaf(r.id) for r in behind]
+    if len(behind) == 1:
+        # the core column between the two open areas (a stair set in the middle of the house above)
+        cols = [c] + ([split("v", services + [c]), split("v", [c] + services)] if services else [])
+        for col in cols:
+            out.append(LayoutVariant(split("u", [Leaf(main.id), col, rear[0]]), "stilt", []))
     if core.kind == "lobbycore":
         # the core carries its own lobby (in front, on the road, the lift beside it): the same core as on every
         # floor above, so the staircase and lift stand in one place all the way up
@@ -500,6 +542,7 @@ def _stilt_family(rooms: list[RoomInstance], wall: WallSpec) -> list[LayoutVaria
         add(split("v", [split("u", [c, svc])] + rear))
         add(split("v", [split("u", [svc, c])] + rear))
         add(split("v", [c] + services + rear))
+        add(split("v", services + [c] + rear))  # the core behind them (a basement under a stair set back)
         if rear:
             add(split("v", [c, split("u", services + rear)]))
         return out
@@ -510,6 +553,25 @@ def _stilt_family(rooms: list[RoomInstance], wall: WallSpec) -> list[LayoutVaria
         if rear:
             add(split("v", [split("u", [front] + rear), c]))
             add(split("v", [split("u", [c, front])] + rear))
+    return out
+
+
+def _with_circulation_alternatives(chosen: list[LayoutVariant], rooms: list[RoomInstance]) -> list[LayoutVariant]:
+    """Each chosen tree with a passage cut across the whole house is followed by the same rooms with a short connector
+    or with no passage at all (planning/circulation.py), so the corridor has to win rather than be the default. The
+    alternatives come on top of the capped list: the trees tried before are all still tried, in the same order."""
+    base = {r.id: r for r in rooms}
+    seen = {canonical_signature(v.tree) for v in chosen}
+    out: list[LayoutVariant] = []
+    for v in chosen:
+        out.append(v)
+        rmap = {**base, **{r.id: r for r in v.extra_rooms}}
+        for tree, _kind, dropped in corridor_alternatives(v.tree, rmap):
+            sig = canonical_signature(tree)
+            if sig in seen:
+                continue
+            seen.add(sig)
+            out.append(LayoutVariant(tree, v.family, [r for r in v.extra_rooms if r.id != dropped], alternative=True))
     return out
 
 
@@ -527,6 +589,9 @@ def enumerate_layouts(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_
     cap keeps the most promising ones (used for Vastu). ``use="parking"``: a stilt floor."""
     families = {"stilt": _stilt_family(rooms, wall)} if use == "parking" else \
         _enumerate(rooms, level, fp_w_mm, fp_d_mm, wall, vastu)
+    if level < 0 and use != "parking" and any(r.type == "parking" for r in rooms):
+        # basement parking: laid out like a stilt floor (the stair core in a column, the cars beside it)
+        families = {"stilt": _stilt_family(rooms, wall), **families}
 
     def interleave(fams: dict[str, list[LayoutVariant]]) -> list[LayoutVariant]:
         # interleave families so a cap keeps diversity
@@ -547,7 +612,8 @@ def enumerate_layouts(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_
 
     if rank is None:  # unchanged order: interleave first, then each tree followed by its mirror
         base = interleave(families)
-        return with_mirrors(base, set())[: max_trees * 2] if include_mirrors else base[:max_trees]
+        chosen = with_mirrors(base, set())[: max_trees * 2] if include_mirrors else base[:max_trees]
+        return _with_circulation_alternatives(chosen, rooms)
     # Ranked order, but alternate it with the original order so half the cap still holds the arrangements
     # that would have been tried without ranking: ranking can then only add good options, never lose a
     # brief that used to be solvable.
@@ -570,7 +636,7 @@ def enumerate_layouts(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_
                 out.append(v)
         if len(out) >= cap:
             break
-    return out[:cap]
+    return _with_circulation_alternatives(out[:cap], rooms)
 
 
 def _enumerate(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_d_mm: float,
@@ -588,7 +654,7 @@ def _enumerate(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_d_mm: f
     need = sum(r.spec.target_area_m2 for r in rooms)
     # a basement with a small program gets open storage for the rest of the floor (upstairs, a terrace does that)
     storage = None
-    if level < 0 and need < 0.70 * fp_area:
+    if level < 0 and need < 0.70 * fp_area and parking is None:  # (a parking basement: the cars take the rest)
         storage = RoomInstance(id=f"f{level}_stor_auto", type="store", name="Open Storage", level=level,
                                provenance="inferred", unit=floor_unit(rooms), spec=snapshot("store").model_copy(update={
                                    "max_aspect": 10.0, "target_area_m2": round(fp_area - need, 1)}))
@@ -610,7 +676,12 @@ def _enumerate(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_d_mm: f
             return
         for order in _orders(groups, rooms_by_id, upper, 3, vastu):
             yield [order]
-        for left, right in _partitions(groups, 4):
+        parts = _partitions(groups, 4)
+        if vastu:  # the side Vastu wants for the master bedroom, kitchen and stairs, as a column of its own
+            balanced = {(frozenset(tuple(g.ids) for g in a), frozenset(tuple(g.ids) for g in b)) for a, b in parts}
+            parts += [(a, b) for a, b in _vastu_partitions(groups, rooms_by_id)
+                      if (frozenset(tuple(g.ids) for g in a), frozenset(tuple(g.ids) for g in b)) not in balanced]
+        for left, right in parts:
             for ol in _orders(left, rooms_by_id, upper, 2, vastu):
                 for orr in _orders(right, rooms_by_id, upper, 2, vastu):
                     yield [ol, orr]
@@ -655,11 +726,21 @@ def _enumerate(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_d_mm: f
                 fronts = [([fh], [])]
                 if terrace is not None:
                     fronts += [([fh, Leaf(terrace.id)], [terrace]), ([Leaf(terrace.id), fh], [terrace])]
+            # (front row, rooms it adds, the group it takes from the body)
+            band_rows: list[tuple[list[Node], list[RoomInstance], Group | None]] = [(f, x, None) for f, x in fronts]
+            if fp_w_mm < NARROW_FRONT_MM:
+                # a narrow home: a bedroom (with its bath) in the front row beside the hall, so the rooms behind need
+                # less depth and the staircase can stand right behind the hall, near the door, on every floor
+                used_w = front_hub.spec.min_short_mm + hub_wall
+                for g in groups:
+                    if g.kind != "bed" or used_w + g.min_w > fp_w_mm:
+                        continue
+                    band_rows += [([fh, _group_node(g, False)], [], g), ([_group_node(g, False), fh], [], g)]
             for hub_leaves, extra, hub_min_w in hub_variants(body_hubs):
                 hub_col = split("v", hub_leaves + tail)
-                for front, fextra in fronts:
+                for front, fextra, taken in band_rows:
                     band = split("u", list(front))
-                    for cols in side_structures(groups):
+                    for cols in side_structures([g for g in groups if g is not taken]):
                         if sum(max(g.min_w for g in c) for c in cols) + hub_min_w > fp_w_mm:
                             continue
                         nodes = [_column(c) for c in cols]
@@ -704,6 +785,17 @@ def _enumerate(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_d_mm: f
                         pair = [_core_node(core_group, core_left), Leaf(entry.id)] if core_left \
                             else [Leaf(entry.id), _core_node(core_group, False)]
                         fronts += [[filler] + pair, pair + [filler]] if filler is not None else [pair]
+                    if vastu and len(core_group.ids) == 2:
+                        # Vastu: the staircase *beside* the lobby along the road, not behind it, so the entrance can be
+                        # in its preferred corner while the stairs stand in theirs (on a west road: door in the
+                        # north-west, stairs in the west). The flights run along the road from the lobby.
+                        stair_id, lobby_id = core_group.ids
+                        beside_w = (rooms_by_id[stair_id].spec.min_long_mm + rooms_by_id[lobby_id].spec.min_short_mm
+                                    + entry.spec.min_short_mm + 3 * hub_wall + filler_w)
+                        if beside_w <= fp_w_mm:
+                            for row in ([Leaf(stair_id), Leaf(lobby_id), Leaf(entry.id)],
+                                        [Leaf(entry.id), Leaf(lobby_id), Leaf(stair_id)]):
+                                fronts += [[filler] + row, row + [filler]] if filler is not None else [row]
                     if entry is not foyer:
                         # first the classic house behind the band: a corridor across, and a back row with the
                         # bedrooms against the two side walls (their windows) and the kitchen and the rest between

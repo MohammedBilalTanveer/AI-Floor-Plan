@@ -94,6 +94,24 @@ def yardstick(plan) -> dict:
     return {"score": round(100 * sum(items.values()) / len(items), 1) if items else None, "items": items}
 
 
+# Strict-Vastu yardstick, from the graded zones alone (so it reads the same on every engine version): a room mostly in a
+# zone its rule avoids, toilets / stairs / kitchen filling the centre, or a key placement not even acceptable.
+STRICT_KEY_RULES = ("V-ENTRANCE", "V-KITCHEN", "V-MASTER", "V-STAIR", "V-POOJA")
+
+
+def strict_vastu_breaks(cand) -> int | None:
+    if not cand.vastu.enabled:
+        return None
+    n = 0
+    for o in cand.vastu.outcomes:
+        if o.outcome == "not_evaluated":
+            continue
+        if (o.actual_zone is not None and o.actual_zone in o.avoid_zones) or (o.rule_id == "V-CENTRE" and o.outcome == "not_met") \
+                or (o.rule_id in STRICT_KEY_RULES and o.outcome == "not_met"):
+            n += 1
+    return n
+
+
 def plan_metrics(cand) -> dict:
     plan = cand.plan
     fp = plan.plot.footprint
@@ -106,7 +124,27 @@ def plan_metrics(cand) -> dict:
             key = "master" if (r.type == "bedroom" and r.is_master) else r.type
             if key in ("staircase", "kitchen", "master") and f"{key}" not in where:
                 where[key] = _main_zone(r.rect, fp)
+    from app.planning.metrics import analyse
+
+    lm = analyse(plan)
+    stairs = [s.score for s in lm.stairs]
+    layout = {
+        # where the floor area goes (see app/domain/metrics.py): all measured by the same code on every engine version
+        "efficiency": lm.total.required_efficiency,
+        "circ_ratio": lm.total.circulation_ratio,
+        "unjustified_ratio": lm.circulation.unjustified_ratio,
+        "passage_len_m": lm.circulation.passage_length_m,
+        "residual_ratio": round(lm.total.residual_m2 / lm.total.net_m2, 4) if lm.total.net_m2 else 0.0,
+        "usability": lm.usability,
+        "proportion": lm.proportion_quality,
+        "entrance": lm.entrance.score if lm.entrance else None,
+        "stair": round(sum(stairs) / len(stairs), 1) if stairs else None,
+        "major": len(lm.major),
+        "deficiencies": sorted({d.code for d in lm.deficiencies}),
+        "vastu_breaks": strict_vastu_breaks(cand),
+    }
     return {
+        **layout,
         "score": cand.score.total,
         "area_fit": comps.get("area_fit"),
         "vastu_engine": cand.vastu.score if cand.vastu.enabled else None,
@@ -133,7 +171,9 @@ def _check_circulation_capped(out, cands) -> str | None:
 
 
 def _check_max_4(out, cands) -> str | None:
-    return None if len(cands) <= 4 else f"{len(cands)} options (max 4)"
+    main = [c for c in cands if getattr(c, "group", "main") == "main"]  # alternatives are shown apart, at most 2
+    alts = len(cands) - len(main)
+    return None if len(main) <= 4 and alts <= 2 else f"{len(main)} options (max 4) + {alts} alternatives (max 2)"
 
 
 def _check_stair_not_ne(out, cands) -> str | None:
@@ -162,6 +202,7 @@ def run_one(sc: dict) -> dict:
 
     logging.disable(logging.CRITICAL)
     from app.core.config import Settings
+    from app.core.memory import MemorySampler
     from app.drawing.dxf import render_dxf
     from app.drawing.pdf import render_pdf
     from app.drawing.svg import render_floor_svg
@@ -183,7 +224,10 @@ def run_one(sc: dict) -> dict:
         else:
             # app defaults, ignoring any local .env so results are reproducible
             s = Settings(_env_file=None, llm_provider="rules", generation_workers=2, auth_store="memory")
-            out = LayoutGenerator(v.normalized, s).run()
+            with MemorySampler() as mem:
+                out = LayoutGenerator(v.normalized, s).run()
+            res["mem_peak_mb"] = round(mem.peak_mb)
+            res["mem_growth_mb"] = round(mem.growth_mb, 1)
             res["options"] = len(out.candidates)
             if not out.candidates:
                 res["outcome"] = "fails"
@@ -217,6 +261,9 @@ def run_one(sc: dict) -> dict:
                 best = out.candidates[0]
                 res["metrics"] = plan_metrics(best)
                 res["metrics"]["max_circulation_all_m2"] = max(plan_metrics(c)["max_circulation_m2"] for c in out.candidates)
+                breaks = [strict_vastu_breaks(c) for c in out.candidates]
+                if breaks[0] is not None:  # options that follow strict Vastu, of those shown
+                    res["metrics"]["vastu_clean_options"] = sum(1 for b in breaks if b == 0)
                 for f in best.plan.floors:
                     render_floor_svg(best.plan, f.level)
                 assert render_pdf(best.plan, candidate=best).startswith(b"%PDF")
@@ -269,6 +316,26 @@ def compare(results: list[dict], base_path: Path) -> None:
         print(f"Largest lobby/passage: mean change {sum(circ_d) / len(circ_d):+.1f} m2, worst {max(circ_d):+.1f} m2")
     if time_r:
         print(f"Time ratio vs baseline: mean x{sum(time_r) / len(time_r):.2f}, worst x{max(time_r):.2f}")
+    # layout metrics of the best option, averaged over the scenarios that work in both runs (higher is better
+    # except where marked): the numbers that say whether the plans got better, not just different
+    keys = [("efficiency", "required-room efficiency", 1), ("circ_ratio", "circulation share (lower)", -1),
+            ("unjustified_ratio", "unjustified circulation (lower)", -1), ("passage_len_m", "passage length m (lower)", -1),
+            ("residual_ratio", "residual area (lower)", -1), ("usability", "room usability", 1),
+            ("proportion", "room proportions", 1), ("entrance", "entrance", 1), ("stair", "staircase", 1),
+            ("major", "major deficiencies (lower)", -1), ("vastu_breaks", "strict-Vastu breaks, best option (lower)", -1),
+            ("vastu_clean_options", "options following strict Vastu", 1), ("score", "overall score", 1)]
+    both = [(r["metrics"], base[r["name"]]["metrics"]) for r in results
+            if r.get("metrics") and r["name"] in base and base[r["name"]].get("metrics")]
+    for key, label, _sign in keys:
+        pairs = [(m[key], bm[key]) for m, bm in both if m.get(key) is not None and bm.get(key) is not None]
+        if pairs:
+            now, before = (sum(p[i] for p in pairs) / len(pairs) for i in (0, 1))
+            better = sum(1 for a, b in pairs if (a - b) * _sign > 1e-9)
+            worse = sum(1 for a, b in pairs if (a - b) * _sign < -1e-9)
+            print(f"{label:<34} {before:8.3f} -> {now:8.3f}   better in {better}, worse in {worse}, of {len(pairs)}")
+    growth = [r["mem_growth_mb"] for r in results if r.get("mem_growth_mb") is not None]
+    if growth:
+        print(f"Memory growth during generation: mean {sum(growth) / len(growth):.1f} MB, worst {max(growth):.1f} MB")
     print(f"Regressions (works -> other): {len(regress)}")
 
 

@@ -12,11 +12,13 @@ import traceback
 from concurrent.futures import ThreadPoolExecutor
 
 from app.core.config import Settings
-from app.core.errors import ErrorCode
+from app.core.errors import AppError, ErrorCode
 from app.core.logging import get_logger
+from app.core.memory import collect, over_budget, rss_mb
 from app.persistence.store import Store
 from app.planning.generator import GenerationCancelled, LayoutGenerator
 from app.schemas.requirements import RequirementsInput
+from app.services.alternatives import find_working
 from app.services.requirements import validate_requirements
 from app.services.serialize import candidate_summary
 
@@ -27,11 +29,50 @@ TERMINAL = {"completed", "needs_clarification", "failed", "cancelled"}
 
 
 class JobManager:
+    """Runs generation jobs on a bounded pool. Admission is limited three ways so the server degrades gracefully
+    instead of exhausting its memory: at most ``max_concurrent_jobs`` run at once, at most ``max_queued_jobs`` wait
+    behind them, and no job starts while resident memory is above ``memory_budget_mb`` (less the headroom a job needs).
+    Every job releases what it held when it ends, whether it succeeded, failed or was cancelled."""
+
     def __init__(self, store: Store, settings: Settings) -> None:
         self.store = store
         self.s = settings
-        self.pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="gen")
+        self.slots = max(1, settings.max_concurrent_jobs)
+        self.pool = ThreadPoolExecutor(max_workers=self.slots, thread_name_prefix="gen")
         self.cancel_flags: dict[str, threading.Event] = {}
+        self._lock = threading.Lock()
+        self._active = 0  # accepted and not finished: running + waiting
+        self._running = 0
+
+    # ------------------------------------------------------------------ load
+    def stats(self) -> dict:
+        """What a monitor wants to know: jobs running and waiting, resident memory against its budget."""
+        with self._lock:
+            running, active = self._running, self._active
+        return {"running": running, "queued": max(0, active - running), "slots": self.slots,
+                "memory_mb": round(rss_mb()), "memory_budget_mb": self.s.memory_budget_mb or None}
+
+    def _admit(self) -> None:
+        """Take a place in the queue, or refuse the job in words the user can act on."""
+        with self._lock:
+            if self.s.max_queued_jobs > 0 and self._active >= self.slots + self.s.max_queued_jobs:
+                raise AppError(ErrorCode.SERVER_BUSY, "Many plans are being generated right now.", 429,
+                               suggestion="Please try again in a minute.")
+            if self.s.memory_budget_mb > 0 and over_budget(self.s.memory_budget_mb, self.s.job_memory_headroom_mb):
+                # what is resident may be the leftovers of finished jobs: give it back before turning anyone away
+                collect()
+                if over_budget(self.s.memory_budget_mb, self.s.job_memory_headroom_mb):
+                    log.warning("memory budget reached: %.0f MB resident of %d MB", rss_mb(), self.s.memory_budget_mb)
+                    raise AppError(ErrorCode.SERVER_BUSY, "The server is short of memory for another plan right now.", 429,
+                                   suggestion="Please try again in a minute.")
+            self._active += 1
+
+    def _job_settings(self) -> Settings:
+        """One solver thread per job when memory is getting tight (each thread builds its own models)."""
+        budget = self.s.memory_budget_mb
+        if budget > 0 and self.s.generation_workers > 1 and rss_mb() > 0.7 * budget:
+            return self.s.model_copy(update={"generation_workers": 1})
+        return self.s
 
     def submit(self, inp: RequirementsInput, project_id: str | None, idem: str | None,
                owner_id: str | None = None) -> dict:
@@ -39,9 +80,15 @@ class JobManager:
             existing = self.store.job_by_idempotency(idem)
             if existing:
                 return existing
-        job = self.store.create_job(project_id, inp.model_dump(), idem, owner_id=owner_id)
-        self.cancel_flags[job["id"]] = threading.Event()
-        self.pool.submit(self._run, job["id"], inp, project_id, owner_id)
+        self._admit()
+        try:
+            job = self.store.create_job(project_id, inp.model_dump(), idem, owner_id=owner_id)
+            self.cancel_flags[job["id"]] = threading.Event()
+            self.pool.submit(self._run_guarded, job["id"], inp, project_id, owner_id)
+        except BaseException:
+            with self._lock:
+                self._active -= 1
+            raise
         return job
 
     def cancel(self, job_id: str) -> bool:
@@ -53,9 +100,26 @@ class JobManager:
         return True
 
     # ------------------------------------------------------------------ worker
+    def _run_guarded(self, job_id: str, inp: RequirementsInput, project_id: str | None, owner_id: str | None) -> None:
+        with self._lock:
+            self._running += 1
+        before = rss_mb()
+        try:
+            self._run(job_id, inp, project_id, owner_id)
+        finally:
+            with self._lock:
+                self._running -= 1
+                self._active -= 1
+            collect()  # a big job leaves freed-but-resident memory behind; hand it back
+            log.info("job %s released: %.0f MB resident (was %.0f at start)", job_id, rss_mb(), before)
+
     def _run(self, job_id: str, inp: RequirementsInput, project_id: str | None, owner_id: str | None = None) -> None:
         stages: list[dict] = []
         cancel = self.cancel_flags[job_id]
+        if cancel.is_set():  # cancelled while it waited its turn
+            self.store.update_job(job_id, state="cancelled", stages=stages)
+            self.cancel_flags.pop(job_id, None)
+            return
         current = {"name": None, "t0": 0.0}
 
         def enter(name: str, info: dict | None = None) -> None:
@@ -86,16 +150,21 @@ class JobManager:
                     "validation": v.model_dump(mode="json")})
                 return
             norm = v.normalized
-            gen = LayoutGenerator(norm, self.s, cancel=cancel.is_set,
+            gen = LayoutGenerator(norm, self._job_settings(), cancel=cancel.is_set,
                                   progress=lambda stage, info: enter(stage, info))
             enter("generating_candidates")
             outcome = gen.run()
             if not outcome.candidates:
+                alternatives: list[dict] = []
+                if self.s.suggest_alternatives:
+                    # try the changes most likely to make it fit, so the user can pick one that is known to work
+                    alternatives = find_working(inp, self._job_settings(), cancel.is_set,
+                                                progress=lambda title: enter("generating_candidates", {"checking_fix": title}))
                 finish_stage()
                 self.store.update_job(job_id, state="failed", stages=stages, error={
                     "code": ErrorCode.NO_FEASIBLE_LAYOUT.value,
                     "message": "No layout satisfied every hard constraint.",
-                    "infeasibility": outcome.infeasibility, "stats": outcome.stats,
+                    "infeasibility": outcome.infeasibility, "stats": outcome.stats, "alternatives": alternatives,
                 })
                 return
             enter("rendering", {"candidates": len(outcome.candidates)})

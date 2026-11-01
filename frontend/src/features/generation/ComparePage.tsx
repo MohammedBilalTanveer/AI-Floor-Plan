@@ -53,6 +53,15 @@ export function ComparePage() {
             <Row label="Hard constraints">{cands.map((c) => <td key={c.plan_id} className="p-3">{c.valid ? <span className="inline-flex items-center gap-1 text-ok"><Check className="h-4 w-4" /> All pass</span> : <span className="inline-flex items-center gap-1 text-bad"><X className="h-4 w-4" /> Fails</span>}</td>)}</Row>
             <Row label="Warnings">{cands.map((c) => <td key={c.plan_id} className="p-3 tabular-nums">{c.validation_counts.warning ?? 0}</td>)}</Row>
             <Row label="Preference score">{cands.map((c) => <td key={c.plan_id} className="p-3 font-semibold tabular-nums">{Math.round(c.score.total)}</td>)}</Row>
+            {cands.every((c) => c.layout) && (
+              <>
+                <Row label="Usable area in the rooms asked for" sub>{cands.map((c) => <td key={c.plan_id} className="p-3 tabular-nums">{Math.round(c.layout!.efficiency * 100)}%</td>)}</Row>
+                <Row label="Passages and lobbies (share of usable area)" sub>{cands.map((c) => <td key={c.plan_id} className="p-3 tabular-nums" title={`${c.layout!.passage_length_m.toFixed(1)} m of passage in all`}>{Math.round(c.layout!.circulation_ratio * 100)}%</td>)}</Row>
+              </>
+            )}
+            {cands.some((c) => c.ranking?.length) && (
+              <Row label="Why this order">{cands.map((c) => <td key={c.plan_id} className="p-3 align-top text-xs text-muted">{c.ranking?.slice(0, 2).join(" ")}</td>)}</Row>
+            )}
             {compKeys.map((k) => (
               <Row key={k} label={cands[0].score.components.find((x) => x.key === k)!.label} sub>
                 {cands.map((c) => {

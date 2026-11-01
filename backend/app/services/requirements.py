@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections import Counter
 
 from app.core.errors import ErrorCode
-from app.domain.catalog import CATALOG
+from app.domain.catalog import BASEMENT_PARKING_ID, CAR_LIFT_MM, CATALOG
 from app.domain.findings import Finding
 from app.domain.footprint import COMMON
 from app.domain.house_types import (
@@ -21,13 +21,14 @@ from app.domain.house_types import (
     apartment_core,
     separate_entry,
 )
-from app.domain.plan import RoomSpecSnapshot
+from app.domain.plan import RoomSpecSnapshot, WallSpec
 from app.domain.plot_shape import fit_plot, outline_polygon
 from app.domain.units import area_to_m2, from_mm, m2_to_area, to_mm
 from app.schemas.requirements import (
     ApartmentSpec,
     Assumption,
     ClarificationQuestion,
+    FloorRequirements,
     NormalizedFloor,
     NormalizedRequirements,
     RequirementsInput,
@@ -113,7 +114,48 @@ def _spec_for(req: RoomRequirement | None, room_type: str, unit: str, findings: 
     )
 
 
+def basement_at_ground(inp: RequirementsInput) -> RequirementsInput:
+    """A basement at ground level is the ground floor given to parking (or storage), with the home on the floors
+    above: planned as a stilt house. Every floor moves up one storey and the basement's rooms (stores) go to the new
+    ground floor. Anything else is returned as it is."""
+    b = inp.building
+    if not b.basement or b.basement_level != "ground" or b.house_type not in ("independent", "duplex", "triplex"):
+        return inp
+    below = next((f for f in inp.floors if f.level < 0), None)
+    floors = [f.model_copy(update={"level": f.level + 1}) for f in inp.floors if f.level >= 0]
+    ground = FloorRequirements(level=0, use="parking",
+                               rooms=[r for r in (below.rooms if below else []) if r.type in STILT_ROOMS])
+    storeys = (b.floors or max([f.level for f in floors], default=0)) + 1
+    parking = b.basement_use == "parking"
+    building = b.model_copy(update={"house_type": "stilt", "basement": False, "floors": storeys,
+                                    "parking": parking, "parking_required": parking})  # (basement_level/use kept)
+    return inp.model_copy(update={"building": building, "floors": [ground, *floors]})
+
+
+def basement_parking_below(inp: RequirementsInput) -> RequirementsInput:
+    """Parking below ground: the cars go down by a car lift standing in the ground-floor parking, so that parking is
+    needed. Anything else is returned as it is."""
+    b = inp.building
+    if not (b.basement and b.basement_level == "below" and b.basement_use == "parking"):
+        return inp
+    return inp.model_copy(update={"building": b.model_copy(update={"parking": True, "parking_required": True})})
+
+
+RAMP_SLOPE = 8.0  # 1 in 8: the steepest car ramp commonly allowed
+RAMP_EXTRA_MM = 450.0  # the plinth: a ramp starts at the road, below the ground floor
+
+
+def _stair_spec(unit: str, findings: list[Finding], level: int) -> RoomSpecSnapshot:
+    """The staircase reserved before slicing: at least as long as the floor height needs (see stair_min_long_mm)."""
+    from app.planning.assemble import stair_min_long_mm
+
+    spec = _spec_for(None, "staircase", unit, findings, level)
+    return spec.model_copy(update={"min_long_mm": max(spec.min_long_mm, stair_min_long_mm(WallSpec().floor_to_floor_mm))})
+
+
 def validate_requirements(inp: RequirementsInput) -> RequirementsValidation:
+    ground_basement = inp.building.basement and inp.building.basement_level == "ground"
+    inp = basement_parking_below(basement_at_ground(inp))
     findings: list[Finding] = []
     questions: list[ClarificationQuestion] = []
     assumptions: list[Assumption] = []
@@ -129,6 +171,11 @@ def validate_requirements(inp: RequirementsInput) -> RequirementsValidation:
         assumptions.append(a)
         if requires_confirmation and not a.confirmed:
             ask(f"confirm:{aid}", field or aid, message + " Please confirm.", kind="confirm", options=["Confirm"])
+
+    if ground_basement and inp.building.house_type == "stilt":
+        assume("basement_ground", "Basement at ground level: the ground floor holds the "
+               + ("parking" if inp.building.parking else "stores")
+               + " with the entrance lobby and staircase; your floors start on the first floor.", "building.basement_level")
 
     plot = inp.plot
     # ---------------------------------------------------------------- plot
@@ -315,6 +362,7 @@ def validate_requirements(inp: RequirementsInput) -> RequirementsValidation:
 
     # ---------------------------------------------------------------- floors
     basement = inp.building.basement or any(f.level < 0 and f.rooms for f in inp.floors)
+    basement_parking = False
     levels_given = sorted({f.level for f in inp.floors if f.rooms and f.level >= 0})
     if floors is None:
         if levels_given:
@@ -383,12 +431,29 @@ def validate_requirements(inp: RequirementsInput) -> RequirementsValidation:
     if basement and not apartment and floors is not None and floors <= MAX_FLOORS_SUPPORTED and plannable:
         below = floor_reqs.get(-1)
         rooms = below.rooms if below else []
-        if not rooms:
+        cars = inp.building.basement_use == "parking" or any(r.type == "parking" for r in rooms)
+        if not rooms and not cars:
             ask("floors.-1.rooms", "floors.-1.rooms", "Which rooms do you want in the basement (store, home theatre, ...)?")
-        elif any(r.type == "parking" for r in rooms):
-            findings.append(Finding(code=ErrorCode.UNSUPPORTED_FEATURE.value, severity="fail", category="program", level=-1,
-                                    message="Basement parking needs a ramp, which is not planned.",
-                                    suggestion="Use stilt parking or parking on the ground floor instead."))
+        elif cars:
+            floor = _expand_floor(-1, [r for r in rooms if r.type != "parking"], unit, floors, inp, findings, assumptions, assume)
+            spec = _spec_for(None, "parking", unit, findings, -1).model_copy(update={
+                "required": True, "priority": "high", "max_aspect": 6.0, "min_short_mm": CAR_LIFT_MM[0],
+                "min_long_mm": CAR_LIFT_MM[1], "min_area_m2": CAR_LIFT_MM[0] * CAR_LIFT_MM[1] / 1e6,
+                "target_area_m2": max(CATALOG["parking"].target_area_m2, round(0.6 * (fp_m2 or 0.0), 1))})
+            floor.rooms.insert(0, RoomInstance(id=BASEMENT_PARKING_ID, type="parking", name="Basement Parking", level=-1,
+                                               spec=spec))
+            # the parking floor continues on the stair core's other side (or behind it), as on a stilt floor
+            rest = spec.model_copy(update={"min_short_mm": 1200.0, "min_long_mm": 1200.0, "min_area_m2": 1.5,
+                                           "max_aspect": 20.0, "target_area_m2": round(max(3.0, 0.2 * (fp_m2 or 0.0)), 1)})
+            floor.rooms.insert(1, RoomInstance(id=BASEMENT_PARKING_ID[:-1] + "2", type="parking", name="Two-wheelers / Storage",
+                                               level=-1, spec=rest))
+            norm_floors.insert(0, floor)
+            basement_parking = True
+            ramp_m = (WallSpec().floor_to_floor_mm + RAMP_EXTRA_MM) * RAMP_SLOPE / 1000
+            assume("basement_parking",
+                   f"Basement parking: cars go down by a car lift (about {CAR_LIFT_MM[0] / 1000:g} × {CAR_LIFT_MM[1] / 1000:g} m) "
+                   f"standing in the ground-floor parking, and park round it below. A ramp would need about {ramp_m:.0f} m "
+                   f"of slope at 1 in {RAMP_SLOPE:g}, more than most plots have.", "building.basement_use")
         else:
             dark = sorted({CATALOG[r.type].label.lower() for r in rooms if r.type in BASEMENT_DAYLIT})
             if dark:
@@ -470,6 +535,7 @@ def validate_requirements(inp: RequirementsInput) -> RequirementsValidation:
         normalized = NormalizedRequirements(
             project_name=inp.project_name or f"{plot.width:g}×{plot.length:g} {plot.unit} {facing}-facing {noun}",
             house_type=inp.building.house_type,
+            basement_parking=basement_parking,
             unit=plot.unit,
             frontage_mm=to_mm(plot.width, plot.unit),
             depth_mm=to_mm(plot.length, plot.unit),
@@ -802,15 +868,22 @@ def _expand_floor(level, rooms, unit, floors, inp, findings, assumptions, assume
         spec = _spec_for(None, "parking", unit, findings, level).model_copy(update={
             "required": True, "priority": "high", "max_aspect": 6.0,
             "target_area_m2": max(CATALOG["parking"].target_area_m2, round(stilt_fp_m2 * STILT_PARKING_SHARE, 1))})
-        out.insert(0, RoomInstance(id="f0_park1", type="parking", name="Stilt Parking", level=0, spec=spec))
+        # a basement at ground level kept for storage: the same open floor, as storage instead of parking
+        store = inp.building.basement_level == "ground" and inp.building.basement_use == "storage"
+        kind, names = ("store", ("Open Storage", "Storage (behind core)")) if store else ("parking", ("Stilt Parking", "Parking (behind core)"))
+        out.insert(0, RoomInstance(id="f0_park1", type=kind, name=names[0], level=0, spec=spec))
         # the open floor continues behind the entrance core (the two open areas are drawn as one parking floor)
         rear = spec.model_copy(update={"min_short_mm": 1200.0, "min_long_mm": 1200.0, "min_area_m2": 1.5,
                                        "max_aspect": 20.0, "target_area_m2": round(max(3.0, stilt_fp_m2 * 0.25), 1)})
-        out.insert(1, RoomInstance(id="f0_park2", type="parking", name="Parking (behind core)", level=0, spec=rear))
+        out.insert(1, RoomInstance(id="f0_park2", type=kind, name=names[1], level=0, spec=rear))
     elif level == 0 and (inp.building.parking or types_present.get("parking")):
         req = next((r for r in rooms if r.type == "parking"), None)
         required = inp.building.parking_required if inp.building.parking else (req.required if req else True)
         spec = _spec_for(req, "parking", unit, findings, level).model_copy(update={"required": required, "priority": "low" if not required else "medium"})
+        if inp.building.basement and inp.building.basement_level == "below" and inp.building.basement_use == "parking":
+            # it holds the car lift down to the basement parking
+            spec = spec.model_copy(update={"min_short_mm": max(spec.min_short_mm, CAR_LIFT_MM[0]),
+                                           "min_long_mm": max(spec.min_long_mm, CAR_LIFT_MM[1])})
         out.insert(0, RoomInstance(id="f0_park1", type="parking", name="Car Parking", level=0, spec=spec))
 
     # staircase on every floor of a multi-storey house (a basement counts as a floor)
@@ -819,7 +892,7 @@ def _expand_floor(level, rooms, unit, floors, inp, findings, assumptions, assume
         out = [r.model_copy(update={"spec": r.spec.model_copy(update={"exterior": "none"})}) for r in out]
     if (floors > 1 or basement) and not any(r.type == "staircase" for r in out):
         out.append(RoomInstance(id=new_id("staircase"), type="staircase", name="Staircase", level=level,
-                                provenance="inferred", spec=_spec_for(None, "staircase", unit, findings, level)))
+                                provenance="inferred", spec=_stair_spec(unit, findings, level)))
         where = ("in the entrance lobby, outside the home" if stair_core(inp, floors)
                  else "inside the home")
         assume(f"stair_f{level}", f"{floor_name(level)}: a dog-leg staircase is added {where} "

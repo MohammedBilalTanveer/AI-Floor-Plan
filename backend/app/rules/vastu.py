@@ -28,13 +28,19 @@ from pathlib import Path
 from app.domain.findings import VastuOutcome, VastuReport
 from app.domain.footprint import COMMON, unit_of
 from app.domain.geometry import Rect
-from app.domain.orientation import dominant_zone_in, point_zone_on_edge_in, zone_area_shares_in, zone_rects_in
+from app.domain.orientation import (Direction, Zone, dominant_zone_in, edge_of_point_in, pada_of_point,
+                                    point_zone_on_edge_in, zone_area_shares_in, zone_rects_in)
+from app.domain.plan import WallSegment
 from app.domain.plan import BuildingPlan
 
 PROFILE_DIR = Path(__file__).parent / "vastu_profiles"
 VALUE = {"met": 1.0, "partly_met": 0.5, "not_met": 0.0}
 ZONE_NAMES = {"N": "north", "S": "south", "E": "east", "W": "west", "NE": "north-east", "NW": "north-west",
               "SE": "south-east", "SW": "south-west", "C": "centre"}
+# The placements strict Vastu insists on: a plan that does not even reach an acceptable zone for one of them breaks it
+KEY_RULES = frozenset({"V-ENTRANCE", "V-KITCHEN", "V-MASTER", "V-STAIR", "V-POOJA"})
+STRICT_STRENGTHS = frozenset({"balanced", "high"})  # "low" stays a gentle preference
+
 DEFAULT_GRADING = {"met": 0.85, "partly": 0.4, "acceptable_factor": 0.5, "full_credit_share": 0.6,
                    "stair_multi_storey_factor": 1.5, "avoid_penalty": 1.0}
 
@@ -57,6 +63,71 @@ def available_profiles() -> list[dict]:
 
 def grading(profile: dict) -> dict:
     return {**DEFAULT_GRADING, **profile.get("grading", {})}
+
+
+def entrance_grade(prof: dict, rule: dict, frame: Rect, x: float, y: float,
+                   side: Direction | None) -> tuple[str, Zone, int | None, bool]:
+    """(outcome, zone, pada, good pada) of a main door at (x, y) on the ``side`` edge of ``frame``. With a pada
+    table in the profile the door's own segment decides: a good pada is met wherever it falls; any other spot is
+    at best partly met (a door in a preferred zone but off its good padas)."""
+    zone = point_zone_on_edge_in(frame, x, y)
+    res = "met" if zone in rule["preferred"] else "partly_met" if zone in rule["acceptable"] else "not_met"
+    table = prof.get("entrance_padas")
+    if not table or side is None:
+        return res, zone, None, False
+    pada = pada_of_point(frame, x, y, side, table["count"])
+    good = pada in table["good"].get(side, [])
+    if good:
+        res = "met"
+    elif res == "met":
+        res = "partly_met"
+    return res, zone, pada, good
+
+
+def _entrance_credit(res: str, zone: Zone, good: bool, rule: dict, g: dict) -> float:
+    return -g["avoid_penalty"] if zone in rule.get("avoid", []) and not good else VALUE[res]
+
+
+DOOR_STEP_MM = 100.0
+
+
+def door_spot(frame: Rect, side: Direction, orientation: str, line: float, lo: float, hi: float,
+              width: float = 1000.0, profile_id: str = "vastu-common",
+              step: float = DOOR_STEP_MM) -> tuple[float, float] | None:
+    """The best main-door position along an outside wall on the ``side`` edge (its free span ``lo``..``hi`` on the
+    reference ``line``): (entrance credit there, -1..1, position along the wall). A good pada first, else the best
+    zone the wall reaches; the middle of the best stretch. None when the wall is too short for the door."""
+    if hi - lo < width:
+        return None
+    prof = load_profile(profile_id)
+    rule = next((r for r in prof["rules"] if r["applies_to"] == "main_entrance"), None)
+    if rule is None:
+        return None
+    g = grading(prof)
+    best: list[float] = []
+    top = credit = -9.0
+    c = lo + width / 2
+    while c <= hi - width / 2 + 1e-6:
+        x, y = (c, line) if orientation == "h" else (line, c)
+        res, zone, _, good = entrance_grade(prof, rule, frame, x, y, side)
+        cr = _entrance_credit(res, zone, good, rule, g)
+        score = cr + (0.25 if good else 0.0)
+        if score > top + 1e-9:
+            top, credit, best = score, cr, [c]
+        elif abs(score - top) <= 1e-9:
+            best.append(c)
+        c += step
+    return (credit, best[len(best) // 2]) if best else None
+
+
+def main_door_target(frame: Rect, w: WallSegment, lo: float, hi: float, width: float = 1000.0,
+                     profile_id: str = "vastu-common") -> float | None:
+    """Where along an outside wall (its free span ``lo``..``hi``) the main door best sits for Vastu (see
+    ``door_spot``). None when the wall is too short to choose or has no outside direction."""
+    if w.exterior_direction is None:
+        return None
+    spot = door_spot(frame, w.exterior_direction, w.orientation, w.line, lo, hi, width, profile_id)
+    return spot[1] if spot else None
 
 
 def zone_frame(plan: BuildingPlan, profile: dict) -> Rect:
@@ -118,8 +189,44 @@ def evaluate_vastu(plan: BuildingPlan, enabled: bool, profile_id: str = "vastu-c
     total_w = sum(o.weight for o in scored)
     score = round(max(0.0, 100 * sum((o.credit if o.credit is not None else VALUE[o.outcome]) * o.weight
                                      for o in scored) / total_w), 1) if total_w else None
+    strict = strength in STRICT_STRENGTHS
     return VastuReport(enabled=True, profile_id=prof["profile_id"], profile_version=prof["version"],
-                       strength=strength, score=score, outcomes=outcomes)
+                       strength=strength, score=score, outcomes=outcomes, strict=strict,
+                       violations=[violation_text(o) for o in violations(outcomes)] if strict else [],
+                       conflicts=list(dict.fromkeys(o.title.split(": ")[0] + ": " + o.conflict if ": " in o.title else o.conflict
+                                                    for o in outcomes if o.conflict)))
+
+
+def centre_contents(rooms, centre: Rect) -> str:
+    """What the centre (Brahmasthan) of a floor holds, measured: each room's share of it and the rest (walls, gaps)."""
+    parts = sorted(((r.name, r.clear.intersection_area(centre) / centre.area) for r in rooms), key=lambda x: -x[1])
+    parts = [(n, s) for n, s in parts if s >= 0.01]
+    rest = max(0.0, 1.0 - sum(s for _, s in parts))
+    listed = ", ".join(f"{n.lower()} {100 * s:.0f}%" for n, s in parts)
+    return f"In the centre: {listed}{', walls ' + format(100 * rest, '.0f') + '%' if rest >= 0.01 else ''}."
+
+
+def violations(outcomes: list[VastuOutcome]) -> list[VastuOutcome]:
+    """What strict Vastu does not accept: a room mostly in a zone its rule says to avoid (a north-east kitchen or
+    toilet, a south-west entrance, a staircase in the centre ...), toilets / stairs / kitchen filling the centre of
+    the house, and a key placement (entrance, kitchen, master bedroom, staircase, pooja) not even in an acceptable zone."""
+    out = []
+    for o in outcomes:
+        if o.outcome == "not_evaluated":
+            continue
+        if o.actual_zone is not None and o.actual_zone in o.avoid_zones:
+            out.append(o)
+        elif o.rule_id == "V-CENTRE" and o.outcome == "not_met":
+            out.append(o)
+        elif o.rule_id in KEY_RULES and o.outcome == "not_met":
+            out.append(o)
+    return out
+
+
+def violation_text(o: VastuOutcome) -> str:
+    if o.rule_id == "V-CENTRE":
+        return f"Vastu: {o.title.split(': ')[-1]} is taken up by {o.explanation.split(' take up')[0]}"
+    return not_met_text(o)
 
 
 def _outcomes(plan: BuildingPlan, prof: dict, g: dict, frame: Rect, unit: str | None, prefix: str) -> list[VastuOutcome]:
@@ -152,14 +259,22 @@ def _outcomes(plan: BuildingPlan, prof: dict, g: dict, frame: Rect, unit: str | 
                                              outcome="not_evaluated", preferred_zones=pref, acceptable_zones=acc,
                                              weight=rule["weight"], explanation="No main entrance was placed."))
                 continue
-            zone = point_zone_on_edge_in(frame, door.center[0], door.center[1])
-            res = "met" if zone in pref else "partly_met" if zone in acc else "not_met"
+            x, y = door.center
+            # a flat's front door opens off the common lobby inside: only its zone counts, no outside pada
+            side = edge_of_point_in(frame, x, y) if where == "house" else None
+            res, zone, pada, good = entrance_grade(prof, rule, frame, x, y, side)
+            expl = f"The main door is in the {ZONE_NAMES[zone]} part of the {where}; Vastu prefers {zones_text(pref)}."
+            if pada is not None and side is not None:
+                table = prof["entrance_padas"]
+                fine = ", ".join(str(p) for p in table["good"].get(side, [])) or "none"
+                expl += (f" On the {side} side it is in pada {pada} of {table['count']} (counted clockwise from the "
+                         f"north-east corner); padas {fine} on this side are traditionally good"
+                         f"{' — this door is on one' if good else ''}.")
             outcomes.append(VastuOutcome(
                 rule_id=rule["id"], title=f"{prefix}Main entrance", room_ids=[door.id], level=level, outcome=res,  # type: ignore[arg-type]
-                preferred_zones=pref, acceptable_zones=acc, avoid_zones=avoid, actual_zone=zone, weight=rule["weight"],
-                credit=-g["avoid_penalty"] if zone in avoid else VALUE[res], room_name="Main entrance",
-                explanation=f"The main door is in the {ZONE_NAMES[zone]} part of the {where}; "
-                            f"Vastu prefers {zones_text(pref)}. {rule['note']}"))
+                preferred_zones=pref, acceptable_zones=acc, avoid_zones=[] if good else avoid, actual_zone=zone,
+                weight=rule["weight"], credit=_entrance_credit(res, zone, good, rule, g), room_name="Main entrance",
+                explanation=f"{expl} {rule['note']}"))
             continue
         if target == "centre":
             centre = zone_rects_in(frame)["C"]
@@ -171,6 +286,7 @@ def _outcomes(plan: BuildingPlan, prof: dict, g: dict, frame: Rect, unit: str | 
                 res = "met" if not hits else ("partly_met" if share < 0.25 else "not_met")
                 expl = ("The centre of the house is free of toilets, stairs and kitchen." if not hits else
                         f"{', '.join(r.name for r, _ in hits)} take up {share * 100:.0f}% of the centre of the house.")
+                expl += " " + centre_contents(mine(fl.rooms), centre)
                 outcomes.append(VastuOutcome(rule_id=rule["id"], title=f"{prefix}Centre of the house ({fl.name})",
                                              room_ids=[r.id for r, _ in hits], level=fl.level, outcome=res,  # type: ignore[arg-type]
                                              preferred_zones=[], weight=rule["weight"] / len(plan.floors),
@@ -195,7 +311,44 @@ def _outcomes(plan: BuildingPlan, prof: dict, g: dict, frame: Rect, unit: str | 
                     credit=round(credit, 3), share_pct=round(100 * share), room_name=r.name,
                     explanation=f"{100 * share:.0f}% of the {r.name.lower()} is in the {zones_text(pref)} part of the "
                                 f"house; most of it is in the {ZONE_NAMES[actual]}.{warn} {rule['note']}"))
+    _why_not(plan, frame, outcomes, mine, lowest)
     return outcomes
+
+
+# The key rooms whose placement decides a Vastu plan; when one misses its zone, say what holds that zone
+ANCHOR_RULES = ("V-MASTER", "V-KITCHEN", "V-STAIR", "V-POOJA")
+HOLDS_ZONE = 0.3  # a room holding at least this share of a zone is what stands there
+
+
+def _why_not(plan: BuildingPlan, frame: Rect, outcomes: list[VastuOutcome], mine, lowest: int) -> None:
+    """For each key room not fully in its preferred zone, add to its explanation what stands in that zone instead.
+    When that is another key room that Vastu wants there too, it is an anchor conflict: both cannot have the
+    corner. Mutates ``outcomes`` (explanations) in place."""
+    zones = zone_rects_in(frame)
+    anchors = {rid: o for o in outcomes if o.rule_id in ANCHOR_RULES for rid in o.room_ids}
+    for o in outcomes:
+        if o.rule_id not in ANCHOR_RULES or o.outcome == "met" or not o.room_ids:
+            continue
+        fl = plan.floor(o.level if o.level is not None else lowest)
+        if fl is None:
+            continue
+        for z in o.preferred_zones:
+            zr = zones[z]
+            share, occ = max(((r.rect.intersection_area(zr) / zr.area, r) for r in mine(fl.rooms)
+                              if r.id not in o.room_ids and r.rect.intersection_area(zr) > 0),
+                             default=(0.0, None), key=lambda x: x[0])
+            if occ is None or share < HOLDS_ZONE:
+                continue
+            rival = anchors.get(occ.id)
+            name = (o.room_name or "room").lower()
+            if rival is not None and z in rival.preferred_zones:
+                o.why_not = (f"Why not the {ZONE_NAMES[z]}: the {occ.name.lower()} is there, and Vastu wants it "
+                             f"there too, so the two compete for that corner.")
+                o.conflict = f"The {name} and the {occ.name.lower()} both prefer the {ZONE_NAMES[z]}; the {occ.name.lower()} has it."
+            else:
+                o.why_not = f"Why not the {ZONE_NAMES[z]}: the {occ.name.lower()} takes it."
+            o.explanation += " " + o.why_not
+            break
 
 
 def not_met_text(o: VastuOutcome) -> str:

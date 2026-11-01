@@ -11,6 +11,7 @@
 """
 from __future__ import annotations
 
+import dataclasses
 import math
 import time
 import uuid
@@ -21,17 +22,19 @@ from typing import Callable
 
 from app.core.config import Settings
 from app.core.logging import get_logger
-from app.domain.catalog import CATALOG, BATH_CAP_M2, PASSAGE_MAX_WIDTH_MM, lobby_cap_m2
+from app.domain.catalog import BASEMENT_PARKING_ID, BATH_CAP_M2, CAR_LIFT_MM, CATALOG, PASSAGE_MAX_WIDTH_MM, lobby_cap_m2
 from app.domain.findings import Candidate, ValidationReport
 from app.domain.geometry import Rect
 from app.domain.footprint import COMMON, HOME, VERTICAL_TYPES, Entrance, FootprintSpec, unit_of
 from app.domain.orientation import LocalFrame
 from app.domain.plan import BuildingPlan, FloorPlan, GeneratorInfo, PlotGeometry
-from app.domain.units import floor_units, format_area, snap_step_units, solver_grid_mm
+from app.domain.units import floor_units, format_area, format_length, snap_step_units, solver_grid_mm
 from app.planning.assemble import build_floor
-from app.planning.prerank import VastuEstimator
+from app.planning.halls import name_wide_halls
+from app.planning.trace import Explored, explain, passage_m2
+from app.planning.prerank import WASTED_PASSAGE_RANK, AnchorEstimator, VastuEstimator, wasted_passages
 from app.planning.scoring import score_candidate
-from app.planning.selection import compromises, diverse, highlights, select_final
+from app.planning.selection import assemble_candidate, diverse, select_final
 from app.planning.solver import JointPart, solve_joint, solve_tree
 from app.planning.topology import (
     LayoutVariant,
@@ -46,7 +49,7 @@ from app.planning.topology import (
     structural_check,
 )
 from app.planning.tree import mirror, relabel, signature, touching
-from app.rules.vastu import evaluate_vastu, grading, load_profile, room_credit
+from app.rules.vastu import STRICT_STRENGTHS, evaluate_vastu, grading, load_profile, room_credit
 from app.schemas.requirements import Assumption, NormalizedRequirements, RoomInstance
 from app.services.requirements import floor_name
 from app.validation.validator import validate_floor, validate_plan, wall_alignment_ratio
@@ -58,6 +61,9 @@ GENERATOR_VERSION = "1.2.0"
 STAIR_VASTU_BONUS = {"low": 4.0, "balanced": 8.0, "high": 14.0}
 # distinct ground-floor staircase positions to try for multi-storey houses (each costs one upper-floor search)
 MAX_STAIR_POSITIONS = 40
+# how much the anchor estimate (stairs near the door, off its hall; kitchen off the dining) weighs in the
+# pre-ranking, next to the Vastu estimate (-1..1) and the wasted-passage penalty
+ANCHOR_RANK = 0.6
 # above this many solver-grid units along the longer footprint side, the grid is coarsened
 MAX_GRID_UNITS = 600
 # stop searching ground-floor arrangements once this many valid layouts exist
@@ -83,7 +89,16 @@ TWIN_NOTES = {
 }
 BASEMENT_ROOM_CAP = 2.0  # x the room's usual target area
 MAX_JOINT_PAIRS = 60
+# below this buildable width a lift (which stands behind the staircase) is the usual reason nothing fits
+LIFT_NARROW_MM = 9000.0
 JOINT_DETERMINISTIC_TIME = 0.5
+# strict Vastu: a floor layout loses this much of its ranking score per placement Vastu rules out, so the stacks built
+# first (and the single-floor options kept) follow Vastu. (A wider second search when every option still broke Vastu
+# was measured on the scenario matrix: it cost time and found no better plan, so there is none.)
+STRICT_FLOOR_PENALTY = 15.0
+# with strict Vastu the plans built first all follow Vastu; this many more are built from the floor layouts that work best,
+# Vastu aside, so a clearly better layout can be shown beside them as an alternative
+LAYOUT_FIRST_STACKS = 3
 
 
 class GenerationCancelled(Exception):
@@ -100,7 +115,12 @@ class FloorCandidate:
     floor: FloorPlan
     objective: float
     status: str
-    score: float = 0.0
+    score: float = 0.0  # what the search ranks floor layouts by (with strict Vastu, its breaks cost)
+    functional: float = 0.0  # how well the floor works, before any preference
+
+    def with_car_lift(self, at: Rect) -> "FloorCandidate":
+        """This floor with a car lift's platform at ``at`` (world mm): a copy, the floor may be shared."""
+        return dataclasses.replace(self, floor=self.floor.model_copy(update={"car_lift": at}))
 
 
 @dataclass
@@ -246,6 +266,8 @@ class LayoutGenerator:
         # circulation caps apply on the first try; if a floor cannot be planned within them, the search is
         # repeated without caps and the plan carries a CIRCULATION_OVERSIZED warning instead of failing
         self.strict_caps = True
+        self._rank_cache: dict[tuple, float] = {}  # pre-ranking of trees, kept across stair positions
+        self.explored: dict[int, list[Explored]] = {}  # every valid floor layout found (compact: for the trace)
         self._ground_ok = False  # the ground floor had layouts (so a relaxed retry of the upper floors can help)
         self._ground_cache: dict[tuple, list[FloorCandidate]] = {}
 
@@ -280,16 +302,25 @@ class LayoutGenerator:
         prefs = self.req.preferences
         # Vastu counts on every floor (upper-floor bedrooms and baths have preferred zones too)
         vastu = evaluate_vastu(tmp, prefs.vastu_enabled, prefs.vastu_profile, prefs.vastu_strength)
-        return score_candidate(tmp, rep, vastu, prefs).total
+        sc = score_candidate(tmp, rep, vastu, prefs)
+        fc.functional = sc.functional if sc.functional is not None else sc.total
+        # strict Vastu: a floor that breaks it is tried after the floors that follow it (never removed)
+        return sc.total - STRICT_FLOOR_PENALTY * len(vastu.violations)
 
-    def _caps(self, level: int) -> dict[str, tuple[float | None, float | None]] | None:
+    def _caps(self, level: int, ground_room_caps: bool = True) -> dict[str, tuple[float | None, float | None]] | None:
         # oversized circulation happens upstairs, around the pinned staircase, and on stilt floors (the parking
-        # should take the space); ordinary ground floors are unchanged. The relaxed retry lifts these caps.
+        # should take the space). The relaxed retry lifts these caps.
         if not self.strict_caps:
             return None
         vertical = {"staircase": (STAIR_CAP_M2, None), "lift": (LIFT_CAP_M2, None)}
         if level == 0 and self.floor_use.get(0) != "parking":
-            return vertical  # an ordinary ground floor's halls may be as large as the plan makes them
+            # an ordinary ground floor's halls may be as large as the plan makes them (a wide one is named as the
+            # dining or family area it is, planning/halls.py); but spare space must not pile into a bathroom (a
+            # 300 sq ft bath). Lifted for a ground floor that finds no layout with it (solve_floor), so a brief that
+            # worked still works.
+            if not ground_room_caps:
+                return vertical
+            return vertical | {"bathroom": (BATH_CAP_M2, None)}
         caps = {"lobby": (lobby_cap_m2(self.wfp * self.dfp / 1e6), None), "passage": (None, PASSAGE_MAX_WIDTH_MM),
                 "bathroom": (BATH_CAP_M2, None)} | vertical
         if level < 0:  # basement: rooms keep a sensible size and the open storage takes the rest (the hall the
@@ -312,24 +343,51 @@ class LayoutGenerator:
         return STAIR_VASTU_BONUS.get(prefs.vastu_strength, 8.0) * (n_floors - 1) * credit
 
     def _ranker(self, level: int, n_floors: int, rooms: list[RoomInstance], pinned: bool):
-        """Vastu pre-ranking of arrangements (None when Vastu is off: the search order stays as before)."""
+        """Pre-ranking of arrangements, best first: those whose passage can only ever lead to one room come last, and
+        with Vastu on, the estimate of where the key rooms land decides first. It only orders the search (half of
+        every batch still follows the original order), so it never removes an arrangement."""
         prefs = self.req.preferences
-        if not prefs.vastu_enabled:
-            return None
-        est = VastuEstimator(prefs.vastu_profile, self.frame, self.u0, self.v0, self.wfp, self.dfp,
-                             self.plot.footprint, n_floors if level == 0 else 1, ground=level == 0)
+        est = None
+        if prefs.vastu_enabled:
+            est = VastuEstimator(prefs.vastu_profile, self.frame, self.u0, self.v0, self.wfp, self.dfp,
+                                 self.plot.footprint, n_floors if level == 0 else 1, ground=level == 0)
+        anchors = None
+        if level == 0 and self.entry_side == "front":
+            anchors = AnchorEstimator(self.frame, self.u0, self.v0, self.wfp, self.dfp, self.plot.footprint,
+                                      prefs.vastu_profile if prefs.vastu_enabled else None)
         base = {r.id: r for r in rooms}
+        program_key = (level, pinned, n_floors, tuple(sorted(base)))
 
         def rank(v: LayoutVariant) -> float:
-            rmap = {**base, **{r.id: r for r in v.extra_rooms}}
-            return est.estimate(v.tree, rmap) if pinned else est.best_orientation(v.tree, rmap)
+            # the same floor is ranked again for every stair position tried: a tree's rank never changes, so keep it
+            key = (program_key, signature(v.tree), tuple(sorted(r.id for r in v.extra_rooms)))
+            hit = self._rank_cache.get(key)
+            if hit is None:
+                hit = self._rank_cache[key] = self._rank(v, base, est, anchors, pinned, self.wfp, self.dfp)
+            return hit
 
         return rank
+
+    @staticmethod
+    def _rank(v: LayoutVariant, base: dict[str, RoomInstance], est, anchors, pinned: bool,
+              w_mm: float, d_mm: float) -> float:
+        rmap = {**base, **{r.id: r for r in v.extra_rooms}}
+        score = -WASTED_PASSAGE_RANK * wasted_passages(v.tree, rmap)
+        if est is None and anchors is None:
+            return score
+        if pinned:
+            score += (est.estimate(v.tree, rmap) if est else 0.0) + \
+                (ANCHOR_RANK * anchors.estimate(v.tree, rmap) if anchors else 0.0)
+        else:  # unpinned floors are mirrored after solving: a tree is as good as its better orientation
+            score += max((est.estimate(v.tree, rmap, m) if est else 0.0) +
+                         (ANCHOR_RANK * anchors.estimate(v.tree, rmap, m) if anchors else 0.0) for m in (False, True))
+        return score
 
     # ------------------------------------------------------------------ floors
     def solve_floor(self, level: int, rooms: list[RoomInstance], n_floors: int,
                     fixed: dict[str, tuple[int, int, int, int]] | None = None,
-                    enough: int | None = None) -> list[FloorCandidate]:
+                    enough: int | None = None, ground_room_caps: bool = True,
+                    contain: dict[str, tuple[int, int, int, int]] | None = None) -> list[FloorCandidate]:
         """Size every candidate topology of one floor. With ``enough``, stop solving new topologies once
         that many valid floor layouts exist (arrangements are interleaved across families, so the
         early ones are already diverse)."""
@@ -362,12 +420,13 @@ class LayoutGenerator:
             jobs.append((v, all_rooms, access))
 
         found = [0]
+        caps = self._caps(level, ground_room_caps)
 
         def run(job):
             v, all_rooms, access = job
             if self.cancel() or time.monotonic() > self.deadline:
                 return job, None
-            kwargs = dict(fixed=fixed, caps=self._caps(level), deterministic_time=self.s.solver_deterministic_time_per_tree,
+            kwargs = dict(fixed=fixed, contain=contain, caps=caps, deterministic_time=self.s.solver_deterministic_time_per_tree,
                           max_time=self.s.solver_time_limit_seconds,
                           sides=self.local_sides if level >= 0 else self.below_sides)
             rooms_map = {r.id: r for r in all_rooms}
@@ -390,6 +449,10 @@ class LayoutGenerator:
                 results = list(pool.map(run, batch))
                 self._accept(results, level, n_floors, fixed, st, out, found)
         st.seconds += time.perf_counter() - t0
+        if (not out and ground_room_caps and caps != self._caps(level, False) and not self.cancel()
+                and time.monotonic() < self.deadline):
+            # no ground floor keeps its bathrooms and passages within bounds: plan it as before, without those caps
+            return self.solve_floor(level, rooms, n_floors, fixed, enough, ground_room_caps=False, contain=contain)
         out.sort(key=lambda c: (-c.score, c.objective, signature(c.variant.tree), c.mirrored))
         return out
 
@@ -405,20 +468,27 @@ class LayoutGenerator:
                 continue
             for mirrored in ((False,) if fixed or not self.mirror_free else (False, True)):
                 cells = self._cells_world(res.rects, mirrored)
-                floor = build_floor(level, floor_name(level), all_rooms, cells, self.plot, self.wall,
-                                    floors=n_floors, vastu=self.req.preferences.vastu_enabled,
-                                    ventilation=self.req.preferences.ventilation_priority, lowest=self.lowest)
-                tmp = self._plan([floor], GeneratorInfo(), [])
-                fails = [x for x in validate_floor(tmp, floor, n_floors + (self.lowest < 0)) if x.severity == "fail"]
+                # a passage left far wider than a walkway is named as the hall it is; kept as a passage if that fails
+                named = name_wide_halls(all_rooms, cells, level, self.wall.interior_mm)
+                for rooms_try in ([named, all_rooms] if named is not all_rooms else [all_rooms]):
+                    floor = build_floor(level, floor_name(level), rooms_try, cells, self.plot, self.wall,
+                                        floors=n_floors, vastu=self.req.preferences.vastu_enabled,
+                                        ventilation=self.req.preferences.ventilation_priority, lowest=self.lowest)
+                    tmp = self._plan([floor], GeneratorInfo(), [])
+                    fails = [x for x in validate_floor(tmp, floor, n_floors + (self.lowest < 0)) if x.severity == "fail"]
+                    if not fails:
+                        break
                 if fails:
                     for x in fails:
                         st.invalid[x.code] += 1
                     continue
-                fc = FloorCandidate(level, v, mirrored, all_rooms, res.rects, floor, res.objective or 0.0, res.status)
+                fc = FloorCandidate(level, v, mirrored, rooms_try, res.rects, floor, res.objective or 0.0, res.status)
                 fc.score = self._floor_score(fc, n_floors)
+                self.explored.setdefault(level, []).append(Explored(signature(v.tree), fc.score, passage_m2(floor)))
                 out.append(fc)
                 st.valid += 1
-                found[0] += 1
+                if not v.alternative:  # (circulation alternatives come on top of the early stop)
+                    found[0] += 1
 
     def _pinned_mismatch(self, tree, fixed: dict[str, tuple[int, int, int, int]] | None) -> str | None:
         """A pinned room (the staircase) can only land where its slot touches exactly the same footprint
@@ -499,6 +569,8 @@ class LayoutGenerator:
 
             return ApartmentPlanner(self).run()
         out = self._run_house()
+        for c in out.candidates:
+            c.trace = explain(c, self.explored)
         if out.candidates:
             return out
         # a plot too tight for a proper staircase: first a compact one (its run falls back further by itself), else
@@ -548,6 +620,10 @@ class LayoutGenerator:
         }
         infeasible = None if candidates else self._infeasibility(floors_req)
         return GenerationOutcome(candidates, infeasible, stats, dropped)
+
+    def _strict_vastu(self) -> bool:
+        prefs = self.req.preferences
+        return prefs.vastu_enabled and prefs.vastu_strength in STRICT_STRENGTHS
 
     def _attempt(self, floors_req: dict[int, list[RoomInstance]], dropped: list[str]) -> list[Candidate]:
         below = floors_req.get(-1)
@@ -624,6 +700,20 @@ class LayoutGenerator:
                 combos = self._upper_led(floors_req, n_floors, want)
             if not combos and time.monotonic() < self.deadline:
                 combos = self._joint(floors_req, n_floors, want, ground)
+        if self._strict_vastu() and combos:
+            # the best layouts on how they work alone (stairs near the door, little passage), whatever Vastu says
+            built = {id(c[0]) for c in combos}
+            added = 0
+            for g in sorted(ground, key=lambda g: -g.functional):
+                if added >= LAYOUT_FIRST_STACKS or time.monotonic() > self.deadline:
+                    break
+                if id(g) in built:
+                    continue
+                chain = [g] if n_floors == 1 else stack(g)
+                if chain:
+                    combos.append(chain)
+                    built.add(id(g))
+                    added += 1
 
         if below is not None:
             combos = self._with_basement(combos, below, n_floors)
@@ -647,10 +737,7 @@ class LayoutGenerator:
             if not report.valid:
                 continue
             vastu = evaluate_vastu(plan, prefs.vastu_enabled, prefs.vastu_profile, prefs.vastu_strength)
-            score = score_candidate(plan, report, vastu, prefs)
-            out.append(Candidate(id=plan.id, rank=0, label="", plan=plan, validation=report, vastu=vastu, score=score,
-                                 highlights=highlights(plan, vastu, score),
-                                 compromises=compromises(plan, report, vastu, dropped)))
+            out.append(assemble_candidate(plan, report, vastu, prefs, dropped))
         self.progress("scoring", {"valid": len(out)})
         return select_final(out, self.s.max_candidates)
 
@@ -668,6 +755,12 @@ class LayoutGenerator:
                             entrances=[Entrance(direction=self.req.road_side)])
         half = LayoutGenerator(half_req, self.s, self.cancel, self.progress, context=ctx).run()
         if not half.candidates:
+            if half.infeasibility is not None:  # each home only has half the plot: say so, it is the first thing to change
+                tip = (f"Each home of a twin house gets half the plot ({format_length(half_mm, self.unit)} wide, with no "
+                       "windows on the shared wall). Planned as one independent house, or with fewer rooms per floor, this "
+                       "program has more room.")
+                sug = half.infeasibility.get("suggestions", [])
+                half.infeasibility["suggestions"] = sug[:1] + [tip] + sug[1:] if sug and "lift" in sug[0] else [tip] + sug
             return half
 
         # the frontage runs along world x (south / north roads) or y (east / west roads)
@@ -723,10 +816,7 @@ class LayoutGenerator:
                 if not report.valid:
                     continue
                 vastu = evaluate_vastu(plan, prefs.vastu_enabled, prefs.vastu_profile, prefs.vastu_strength)
-                score = score_candidate(plan, report, vastu, prefs)
-                out.append(Candidate(id=plan.id, rank=0, label="", plan=plan, validation=report, vastu=vastu, score=score,
-                                     highlights=[TWIN_NOTES[mode]] + highlights(plan, vastu, score),
-                                     compromises=compromises(plan, report, vastu, half.dropped_rooms)))
+                out.append(assemble_candidate(plan, report, vastu, prefs, half.dropped_rooms, [TWIN_NOTES[mode]]))
         stats = {**half.stats, "twin": {"half_options": len(half.candidates), "valid": len(out)}}
         return GenerationOutcome(select_final(out, self.s.max_candidates), None if out else half.infeasibility, stats,
                                  half.dropped_rooms)
@@ -742,19 +832,49 @@ class LayoutGenerator:
             fixed = self._pins(rooms, core)
             if fixed is None:
                 continue
-            if core not in cache:
+            lift = None
+            if self.req.basement_parking:
+                # the car lift stands in the ground-floor parking's road-side corner; the basement parking reaches
+                # under it, so a car comes down onto the parking floor
+                lift = self._car_lift(chain[0])
+                if lift is None:
+                    continue
+            contain = {BASEMENT_PARKING_ID: lift} if lift else None
+            key = (core, lift)
+            if key not in cache:
                 self.progress("generating_candidates", {"floor": -1})
-                cache[core] = self.solve_floor(-1, rooms, n_floors, fixed=fixed, enough=PINNED_ENOUGH)
-                if not cache[core] and self.strict_caps:
+                cache[key] = self.solve_floor(-1, rooms, n_floors, fixed=fixed, enough=PINNED_ENOUGH, contain=contain)
+                if not cache[key] and self.strict_caps:
                     # relax the size caps for the basement alone rather than re-planning the whole house
                     self.strict_caps = False
                     try:
-                        cache[core] = self.solve_floor(-1, rooms, n_floors, fixed=fixed, enough=PINNED_ENOUGH)
+                        cache[key] = self.solve_floor(-1, rooms, n_floors, fixed=fixed, enough=PINNED_ENOUGH,
+                                                      contain=contain)
                     finally:
                         self.strict_caps = True
-            if cache[core]:
-                out.append([cache[core][0]] + chain)
+            if cache[key]:
+                base = cache[key][0]
+                if lift is not None:
+                    at = self._cells_world({"lift": lift}, False)["lift"].rounded()
+                    chain = [chain[0].with_car_lift(at)] + chain[1:]
+                    base = base.with_car_lift(at)
+                out.append([base] + chain)
         return out
+
+    def _car_lift(self, ground: FloorCandidate) -> tuple[int, int, int, int] | None:
+        """The car lift's platform in the ground-floor parking (grid units, in the final, mirrored local frame): at the
+        road, in the parking's corner against the house's side wall. None when no parking is big enough for it."""
+        lw, ld = (math.ceil(v / self.grid - 1e-9) for v in CAR_LIFT_MM)
+        for r in ground.rooms:
+            if r.type != "parking" or r.id not in ground.cells_g:
+                continue
+            x, y, w, h = ground.cells_g[r.id]
+            if ground.mirrored:
+                x = self.W - x - w
+            if y != 0 or w < lw or h < ld:
+                continue
+            return (x + w - lw, 0, lw, ld) if x + w == self.W and x != 0 else (x, 0, lw, ld)
+        return None
 
     def _upper_led(self, floors_req: dict[int, list[RoomInstance]], n_floors: int, want: int) -> list[list[FloorCandidate]]:
         """Fallback when no ground layout's staircase position works upstairs (typical on compact plots):
@@ -902,6 +1022,17 @@ class LayoutGenerator:
                              key=lambda r: r.spec.priority)[:1]
             for r in biggest:
                 suggestions.append(f"Try without '{r.name}' on {floor_name(lvl)} or lower its target size.")
+        kitchens = sorted(lvl for lvl, rooms in floors_req.items() if any(r.type == "kitchen" for r in rooms))
+        if len(kitchens) > 1 and self.req.house_type not in ("flats_per_floor", "apartment"):
+            # one family's home rarely needs a kitchen on every floor, and each one takes a room's worth of space
+            suggestions.insert(1 if suggestions and "lift" in suggestions[0] else 0,
+                               f"There is a kitchen on {len(kitchens)} floors. One kitchen (on the ground floor) leaves "
+                               "room upstairs for the other rooms.")
+        if self.wfp < LIFT_NARROW_MM and any(r.type == "lift" for rs in floors_req.values() for r in rs):
+            # the usual cause on a narrow home: the lift stands right behind the staircase, one block ~2 m x 5.3 m
+            suggestions.insert(0, f"The lift stands behind the staircase as one block about 2 m wide and 5.3 m deep; on a "
+                                  f"{format_length(self.wfp, self.unit)} wide home that leaves too little room for the other "
+                                  "rooms. Try without the lift, or with fewer rooms on the upper floors.")
         if self.wfp < 7000:
             suggestions.append("The buildable frontage is narrow; fewer rooms side by side (or smaller minimum widths) help.")
         if self.req.setbacks_mm and any(v > 0 for v in self.req.setbacks_mm.values()):
