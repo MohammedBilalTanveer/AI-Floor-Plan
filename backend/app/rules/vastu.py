@@ -193,6 +193,7 @@ def evaluate_vastu(plan: BuildingPlan, enabled: bool, profile_id: str = "vastu-c
     return VastuReport(enabled=True, profile_id=prof["profile_id"], profile_version=prof["version"],
                        strength=strength, score=score, outcomes=outcomes, strict=strict,
                        violations=[violation_text(o) for o in violations(outcomes)] if strict else [],
+                       gaps=_gap_list(outcomes),
                        conflicts=list(dict.fromkeys(o.title.split(": ")[0] + ": " + o.conflict if ": " in o.title else o.conflict
                                                     for o in outcomes if o.conflict)))
 
@@ -349,6 +350,39 @@ def _why_not(plan: BuildingPlan, frame: Rect, outcomes: list[VastuOutcome], mine
                 o.why_not = f"Why not the {ZONE_NAMES[z]}: the {occ.name.lower()} takes it."
             o.explanation += " " + o.why_not
             break
+
+
+def gap_text(o: VastuOutcome) -> str:
+    """One plain line for a placement that is not, or only partly, met (no "Vastu:" prefix). Named by the rule's title,
+    which carries the floor and the home, so a kitchen on each floor reads as three different lines."""
+    who = o.title
+    zone = ZONE_NAMES[o.actual_zone] if o.actual_zone else None
+    pref = zones_text(o.preferred_zones) if o.preferred_zones else "its preferred zones"
+    if o.room_name == "Main entrance" and zone:
+        if o.outcome == "partly_met" and o.actual_zone in o.preferred_zones:
+            return f"{who} is in the {zone} but not on one of that side's traditionally good padas"
+        if o.outcome == "partly_met":
+            return f"{who} is in the {zone}, an acceptable spot but not a preferred one (preferred: {pref})"
+        return f"{who} is in the {zone} (preferred: {pref})"
+    if o.room_name and zone:
+        if o.outcome == "not_met":
+            avoided = ", a zone Vastu advises against" if o.actual_zone in o.avoid_zones else ""
+            return f"{who} is mostly in the {zone}{avoided} (preferred: {pref})"
+        share = f"only {o.share_pct:.0f}% of it is" if o.share_pct is not None else "it is only partly"
+        return f"{who}: {share} in the {pref}; most of it is in the {zone}"
+    return f"{who}: {o.explanation.split('. ')[0]}"
+
+
+def _gap_list(outcomes: list[VastuOutcome]) -> list[dict[str, str]]:
+    gaps = [o for o in outcomes if o.outcome in ("not_met", "partly_met")]
+    gaps.sort(key=lambda o: (o.outcome != "not_met", -o.weight, o.title))
+    return [{"outcome": o.outcome, "title": o.title, "text": gap_text(o)} for o in gaps]
+
+
+def vastu_gaps(report: VastuReport) -> list[dict[str, str]]:
+    """Every placement not met, then every one partly met (heaviest rules first), each as {outcome, title, text}: what a
+    plan must state openly next to its Vastu score (recomputed, so plans saved before the field existed have it too)."""
+    return report.gaps or _gap_list(report.outcomes)
 
 
 def not_met_text(o: VastuOutcome) -> str:

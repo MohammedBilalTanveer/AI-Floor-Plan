@@ -1,5 +1,6 @@
 import { ChevronDown } from "lucide-react";
 import { VASTU_MODES } from "../../lib/requirements";
+import { VastuGaps } from "./VastuGaps";
 import { useState } from "react";
 import { ZONE_NAMES } from "../../lib/format";
 import type { CandidateScore, Finding, LayoutMetrics, Severity, VastuReport } from "../../lib/types";
@@ -123,6 +124,7 @@ export function VastuPanel({ report, onFocus }: { report: VastuReport; onFocus?:
         The house is split into nine zones (north-east, south-west, …). A room counts as <b className="font-medium text-ink">met</b> when
         most of it lies in its preferred zones. Turn on the Vastu grid in Layers to see the zones on the drawing.
       </p>
+      {report.gaps && <VastuGaps gaps={report.gaps} />}
       {report.conflicts && report.conflicts.length > 0 && (
         <div className="rounded-lg border border-line bg-sunken/60 p-3">
           <p className="text-[13px] font-semibold">Competing corners</p>

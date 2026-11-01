@@ -5,6 +5,7 @@ from app.domain.findings import Candidate
 from app.domain.units import format_area, format_length
 from app.drawing.primitives import DrawOptions
 from app.drawing.svg import render_floor_svg
+from app.rules.vastu import vastu_gaps
 
 
 def candidate_summary(c: Candidate, plan_id: str, version: int, with_previews: bool = True) -> dict:
@@ -27,7 +28,9 @@ def candidate_summary(c: Candidate, plan_id: str, version: int, with_previews: b
                   "met": sum(1 for o in c.vastu.outcomes if o.outcome == "met"),
                   "partly_met": sum(1 for o in c.vastu.outcomes if o.outcome == "partly_met"),
                   "not_met": sum(1 for o in c.vastu.outcomes if o.outcome == "not_met"),
-                  "total": len(c.vastu.outcomes)},
+                  "total": len(c.vastu.outcomes),
+                  # each placement not met or only partly met, in words: stated openly next to the score
+                  "gaps": vastu_gaps(c.vastu) if c.vastu.enabled else []},
         "highlights": c.highlights, "compromises": c.compromises, "family": plan.generator.family,
         "floors": floors, "ranking": c.ranking, "group": c.group,
     }

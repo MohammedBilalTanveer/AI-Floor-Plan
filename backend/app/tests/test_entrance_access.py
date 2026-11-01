@@ -182,3 +182,16 @@ def test_two_key_rooms_wanting_the_same_corner_are_reported_as_a_conflict():
     master = next(o for o in rep.outcomes if o.rule_id == "V-MASTER")
     assert "compete for that corner" in master.why_not
     assert rep.conflicts == ["The m and the s both prefer the south-west; the s has it."]
+
+
+def test_every_unmet_or_partly_met_vastu_placement_is_stated_with_the_plan(two_floor_outcome):
+    from app.rules.vastu import vastu_gaps
+    from app.services.serialize import candidate_summary
+
+    for c in two_floor_outcome.candidates:
+        gaps = vastu_gaps(c.vastu)
+        missed = [o for o in c.vastu.outcomes if o.outcome == "not_met"]
+        partly = [o for o in c.vastu.outcomes if o.outcome == "partly_met"]
+        assert [g["outcome"] for g in gaps] == ["not_met"] * len(missed) + ["partly_met"] * len(partly)
+        assert all(g["text"] and "Vastu:" not in g["text"] for g in gaps)
+        assert candidate_summary(c, "p", 1, with_previews=False)["vastu"]["gaps"] == gaps

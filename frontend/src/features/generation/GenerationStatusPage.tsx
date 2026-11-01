@@ -1,4 +1,5 @@
 import { ArrowRight, Check, CircleSlash, Columns3, Loader2, PencilLine, TriangleAlert, Wand2 } from "lucide-react";
+import { VastuGaps } from "../../components/validation/VastuGaps";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, ApiError } from "../../lib/api";
@@ -160,7 +161,7 @@ function CandidateCard({ c, jobId }: { c: CandidateSummary; jobId: string }) {
             <h3 className="font-display text-lg">{c.label}</h3>
             {c.rank === 1 && <Badge tone="accent">Top ranked</Badge>}
           </div>
-          <p className="text-xs text-muted">{c.validation_counts.warning ?? 0} {(c.validation_counts.warning ?? 0) === 1 ? "warning" : "warnings"} · {c.vastu.enabled ? `Vastu ${c.vastu.met}/${c.vastu.total} met` : "Vastu off"}</p>
+          <p className="text-xs text-muted">{c.validation_counts.warning ?? 0} {(c.validation_counts.warning ?? 0) === 1 ? "warning" : "warnings"} · {c.vastu.enabled ? `Vastu: ${c.vastu.met} met · ${c.vastu.partly_met} partly met · ${c.vastu.not_met} not met` : "Vastu off"}</p>
         </div>
         <div className="text-right">
           <p className="font-display text-2xl leading-none">{Math.round(c.score.total)}</p>
@@ -180,6 +181,7 @@ function CandidateCard({ c, jobId }: { c: CandidateSummary; jobId: string }) {
       </div>
       <div className="p-4">
         {c.highlights.length > 0 && <p className="text-xs text-muted">{c.highlights.join(" · ")}</p>}
+        {c.vastu.enabled && c.vastu.gaps && <div className="mt-2"><VastuGaps gaps={c.vastu.gaps} limit={3} /></div>}
         {c.compromises.length > 0 && (
           <p className="mt-1 line-clamp-2 text-xs text-warn">Trade-offs: {c.compromises.slice(0, 2).join("; ")}</p>
         )}

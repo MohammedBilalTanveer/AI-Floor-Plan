@@ -28,6 +28,7 @@ from app.drawing.primitives import (
     dim_geometry,
 )
 from app.drawing.svg import ROOM_FILL
+from app.rules.vastu import vastu_gaps
 
 PAGES = {"A4": A4, "A3": A3, "A2": A2}
 SCALES = [20, 25, 50, 75, 100, 125, 150, 200, 250, 300, 400, 500, 750, 1000]
@@ -337,6 +338,15 @@ def _report_pages(c: canvas.Canvas, cand: Candidate, page_w: float, page_h: floa
         y -= 6
         write(f"Vastu preferences ({cand.vastu.profile_id} v{cand.vastu.profile_version}, strength {cand.vastu.strength})",
               11, True, "#0F766E")
+        gaps = vastu_gaps(cand.vastu)
+        missed = [g["text"] for g in gaps if g["outcome"] == "not_met"]
+        partly = [g["text"] for g in gaps if g["outcome"] == "partly_met"]
+        if not gaps:
+            write("Every Vastu placement checked is met.", 9, True, "#0F766E", indent=6)
+        if missed:
+            write(f"Not met ({len(missed)}): " + "; ".join(missed) + ".", 9, True, "#B42318", indent=6)
+        if partly:
+            write(f"Partly met ({len(partly)}): " + "; ".join(partly) + ".", 9, True, "#B54708", indent=6)
         label = {"met": "MET", "partly_met": "PARTLY MET", "not_met": "NOT MET", "not_evaluated": "NOT EVALUATED"}
         for o in cand.vastu.outcomes:
             write(f"• [{label[o.outcome]}] {o.title}: {o.explanation}", 8.5, indent=6)

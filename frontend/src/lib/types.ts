@@ -253,7 +253,12 @@ export interface VastuReport {
   score: number | null; outcomes: VastuOutcome[]; disclaimer: string;
   /** two key rooms wanting the same corner: which one has it */
   conflicts?: string[];
+  /** every placement not met, then every one partly met, in words */
+  gaps?: VastuGap[];
 }
+
+/** A Vastu placement the plan does not meet, or only partly meets. */
+export interface VastuGap { outcome: "not_met" | "partly_met"; title: string; text: string }
 
 export interface ScoreComponent { key: string; label: string; score: number; weight: number; explanation: string }
 export interface CandidateScore {
@@ -300,7 +305,7 @@ export interface Candidate {
 export interface CandidateSummary {
   plan_id: string; version: number; label: string; rank: number; score: CandidateScore; valid: boolean;
   validation_counts: Partial<Record<Severity, number>>;
-  vastu: { enabled: boolean; score: number | null; met: number; partly_met: number; not_met: number; total: number };
+  vastu: { enabled: boolean; score: number | null; met: number; partly_met: number; not_met: number; total: number; gaps?: VastuGap[] };
   highlights: string[]; compromises: string[]; family: string;
   ranking?: string[];
   /** "alternative": shown apart, a better layout that breaks more Vastu placements than the main options */

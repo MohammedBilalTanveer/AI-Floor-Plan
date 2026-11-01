@@ -89,6 +89,8 @@ class VastuReport(BaseModel):
     violations: list[str] = Field(default_factory=list)
     # two key rooms that want the same corner, in words: which one has it (the planning guide's anchor conflict)
     conflicts: list[str] = Field(default_factory=list)
+    # every placement not met, then every one partly met, in words ({outcome, title, text}): stated openly with the plan
+    gaps: list[dict[str, str]] = Field(default_factory=list)
     disclaimer: str = (
         "Vastu is applied as a user-selected design preference using a simplified 3x3 "
         "directional grid over the house (building footprint). Interpretations vary between practitioners; "
