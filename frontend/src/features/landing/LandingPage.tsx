@@ -4,8 +4,10 @@ import {
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
+import demo from "../../fixtures/demo.json";
+import { PlanThumb } from "../../components/floor-plan/PlanViewer";
 import { Footer } from "../../components/layout/AppShell";
-import { buttonCls } from "../../components/ui";
+import { Badge, buttonCls } from "../../components/ui";
 
 /** Screenshots and the tour video, captured from the running app (public/showcase). */
 const SHOT = (name: string) => `/showcase/${name}.webp`;
@@ -17,7 +19,7 @@ const STEPS = [
   { n: "04", title: "Export", Icon: FileDown, text: "Download the exact version on screen: a scaled PDF sheet with its report, SVG, layered DXF for CAD, or a 3D model." },
 ];
 
-const SHOWCASE: { eyebrow: string; title: string; text: string; points: string[]; img: string; alt: string; extra?: string }[] = [
+const SHOWCASE: { eyebrow: string; title: string; text: string; points: string[]; img: string; alt: string; extra?: string; video?: string }[] = [
   {
     eyebrow: "Plain-language brief",
     title: "Write it the way you would say it",
@@ -38,7 +40,6 @@ const SHOWCASE: { eyebrow: string; title: string; text: string; points: string[]
     text: "Zones are measured over the house itself, from true north, by how much of each room lies in them. The main door is graded by its entrance segment (pada), and every miss is listed in words.",
     points: ["Flexible, Balanced or Strict mode", "Why a room missed its zone, and which rooms compete for a corner", "The Brahmasthan measured, not guessed"],
     img: "06-vastu", alt: "The Vastu tab listing each placement as met, partly met or not met",
-    extra: "04-vastu-on-card",
   },
   {
     eyebrow: "Every decision explained",
@@ -52,16 +53,8 @@ const SHOWCASE: { eyebrow: string; title: string; text: string; points: string[]
     title: "Walk through your home before it is built",
     text: "The 3D model is built from the same plan as the drawings: walls, doors, windows, stairs, furniture and the street around it. Orbit outside, cut it open, or walk in at eye level.",
     points: ["Exterior, top, interior and cutaway views", "First-person walkthrough: take the stairs or the lift", "Day light by the hour, photos and a GLB model to download"],
-    img: "09-3d-cutaway", alt: "A 3D cutaway of the generated house, furnished, seen from above",
-    extra: "10-3d-interior",
-  },
-  {
-    eyebrow: "Parking that fits the plot",
-    title: "Ground, stilt or basement parking",
-    text: "Park in front, give the whole ground floor to cars with the home above, or go below ground: a car lift brings cars down to bays along a drive aisle, drawn in plan and in 3D.",
-    points: ["Basement asked where (below ground or at ground level) and what for", "Car lift in a road-side bay, the same spot on both floors", "Two-wheelers and storage in the space cars cannot reach"],
-    img: "12-basement-plan", alt: "A basement car park with bays, a drive aisle and a car lift",
-    extra: "13-basement-3d",
+    img: "08-3d-exterior-full", alt: "3D tour of a generated house: around the outside, cut open floor by floor, and inside its rooms",
+    video: "tour3d",
   },
 ];
 
@@ -103,10 +96,11 @@ export function LandingPage() {
       {/* hero */}
       <section className="relative overflow-hidden">
         <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(to_right,rgb(228_226_220/.55)_1px,transparent_1px),linear-gradient(to_bottom,rgb(228_226_220/.55)_1px,transparent_1px)] bg-[size:28px_28px] [mask-image:radial-gradient(ellipse_at_top,black_30%,transparent_75%)]" />
-        <div className="relative mx-auto grid max-w-7xl items-center gap-12 px-4 pb-16 pt-12 sm:px-6 lg:grid-cols-[0.9fr_1.1fr] lg:pb-24 lg:pt-20">
+        {/* one screen on a desktop: the hero fills the window below the header, never more */}
+        <div className="relative mx-auto grid max-w-7xl items-center gap-10 px-4 pb-12 pt-10 sm:px-6 lg:min-h-[calc(100svh-4.5rem)] lg:grid-cols-[1.05fr_1fr] lg:py-8">
           <div>
             <p className="eyebrow">Concept floor plans for Indian homes</p>
-            <h1 className="mt-4 font-display text-4xl leading-[1.08] tracking-tight text-ink sm:text-5xl lg:text-[3.4rem]">
+            <h1 className="mt-4 font-display text-4xl leading-[1.08] tracking-tight text-ink sm:text-5xl lg:text-[clamp(2.4rem,4.6vh,3.2rem)]">
               Describe your home. Get plans you can walk through.
             </h1>
             <p className="mt-5 max-w-xl text-[17px] leading-relaxed text-muted">
@@ -123,11 +117,19 @@ export function LandingPage() {
               ))}
             </ul>
           </div>
-          <BrowserFrame caption="3D view of a generated house">
-            <video className="block h-auto w-full bg-[#DDE3E6]" src="/showcase/tour3d.webm" poster={SHOT("08-3d-exterior-full")}
-              autoPlay muted loop playsInline preload="metadata"
-              aria-label="3D tour of a generated house: around the outside, cut open floor by floor, and inside its rooms" />
-          </BrowserFrame>
+          <figure className="card relative overflow-hidden p-3 sm:p-4">
+            <div className="flex items-center justify-between px-1 pb-2">
+              <div>
+                <p className="text-[13px] font-semibold">Ground floor · 30 × 40 ft · east-facing</p>
+                <p className="text-xs text-muted">Generated by the deterministic engine</p>
+              </div>
+              <Badge tone="accent">Demo plan</Badge>
+            </div>
+            <div className="mx-auto aspect-[1.18] max-h-[58svh] max-w-full rounded-lg border border-line bg-[#FCFBF8] p-2">
+              <PlanThumb svg={demo.hero_svg} className="h-full w-full" />
+            </div>
+            <figcaption className="px-1 pt-2 text-[11px] text-muted">{demo.note}</figcaption>
+          </figure>
         </div>
       </section>
 
@@ -169,12 +171,17 @@ export function LandingPage() {
                   ))}
                 </ul>
               </div>
-              <div className="relative">
+              {s.video ? (
+                <BrowserFrame caption="3D view · full screen">
+                  <video className="block h-auto w-full bg-[#DDE3E6]" src={`/showcase/${s.video}.webm`} poster={SHOT(s.img)}
+                    autoPlay muted loop playsInline preload="metadata" aria-label={s.alt} />
+                </BrowserFrame>
+              ) : <div className="relative">
                 <Shot name={s.img} alt={s.alt} />
                 {s.extra && (
                   <Shot name={s.extra} alt="" className="absolute -bottom-6 right-4 hidden w-[46%] shadow-lg ring-4 ring-canvas sm:block" />
                 )}
-              </div>
+              </div>}
             </div>
           </div>
         ))}
