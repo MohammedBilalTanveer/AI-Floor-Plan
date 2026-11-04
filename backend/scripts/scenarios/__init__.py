@@ -2,9 +2,9 @@
 new house types add their own module here instead of editing a shared list."""
 from __future__ import annotations
 
-from . import house_types, houses, quality
+from . import house_types, houses, quality, reported
 
-MODULES = [houses, quality, house_types]
+MODULES = [houses, quality, house_types, reported]
 
 
 def all_scenarios() -> list[dict]:

@@ -179,6 +179,20 @@ STAIR_INSIDE_NOTE = ("On this plot the staircase could not stand in an entrance 
                      "for the stair lobby.")
 
 
+SHARED_STAIR_FAILED = ("Every floor has its own kitchen, so each floor is a separate home and the staircase must be "
+                       "shared: reached from the entrance lobby, never through the ground-floor home. No arrangement fits "
+                       "that stair lobby and these rooms on this plot. Remove or shrink a room (a separate dining room is "
+                       "the usual one), or, for one family over all the floors, choose a duplex or triplex, whose "
+                       "staircase is inside the home.")
+
+
+def separate_homes(req: NormalizedRequirements) -> bool:
+    """Whether the floors are separate homes (family or rental floors): two or more floors each have a kitchen. Their
+    staircase is shared, so it can never move inside one of the homes."""
+    return sum(1 for f in req.floors if f.level >= 0 and f.use != "parking"
+               and any(r.type == "kitchen" for r in f.rooms)) >= 2
+
+
 def stair_inside(req: NormalizedRequirements) -> NormalizedRequirements | None:
     """The same request with the staircase inside the home, as in a duplex: the fallback for a plot too tight for
     a stair core of its own. None when the request has no such core."""
@@ -576,7 +590,10 @@ class LayoutGenerator:
         # a plot too tight for a proper staircase: first a compact one (its run falls back further by itself), else
         # for a stair core of its own, the staircase inside the home, as a builder would
         compact = compact_stair(self.req)
-        for alt_req, why in ((compact, "compact staircase"), (None if compact else stair_inside(self.req), "staircase inside the home")):
+        inside = None if compact or separate_homes(self.req) else stair_inside(self.req)
+        if out.infeasibility is not None and separate_homes(self.req) and stair_inside(self.req) is not None:
+            out.infeasibility["message"] = SHARED_STAIR_FAILED
+        for alt_req, why in ((compact, "compact staircase"), (inside, "staircase inside the home")):
             if alt_req is None:
                 continue
             self.progress("generating_candidates", {"retry": why})

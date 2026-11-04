@@ -50,6 +50,7 @@ GROUP_RANK = {
 }
 JAMB_MM = 50.0
 FOYER_MIN_MM = 1900.0  # an entrance passage a door opens into: the 1 m leaf and 0.9 m to walk past it
+SHALLOW_BODY_MM = 2700.0  # the least depth of a room (a bedroom) behind a house's front band
 
 
 @dataclass
@@ -359,6 +360,36 @@ def _column(order: list[Group], prefix: list[Node] | None = None) -> Node:
         nodes.append(_group_node(g, bath_first))
     del bed_idx
     return split("v", nodes)
+
+
+def _row_bodies(groups: list[Group], hubs: list[RoomInstance], rooms_by_id: dict[str, RoomInstance], fp_w_mm: float,
+                hub_wall: float) -> list[list[Node]]:
+    """One row of rooms side by side (a shallow plot's body behind its front band): the bedrooms, each with its bath
+    behind it, at the two ends for their windows; the halls, the kitchen and the rest between. A small room (a bath,
+    store) may stand behind the kitchen, saving the row a room's width."""
+    beds = [g for g in groups if g.kind == "bed" or rooms_by_id[g.ids[0]].type == "bedroom"]
+    kit = next((g for g in groups if rooms_by_id[g.ids[0]].type == "kitchen"), None)
+    smalls = [g for g in groups if g not in beds and g is not kit]
+    if not beds and kit is None:
+        return []
+    hub_nodes: list[Node] = [Leaf(h.id) for h in hubs]
+    hub_w = sum(h.spec.min_short_mm + hub_wall for h in hubs)
+    # the kitchen and the small rooms: each in its own place, or the first small room stacked behind the kitchen
+    services: list[tuple[list[Node], float]] = [([_group_node(g, False) for g in ([kit] if kit else []) + smalls],
+                                                 sum(g.min_w for g in ([kit] if kit else []) + smalls))]
+    if kit is not None and smalls and kit.kind == "single" and smalls[0].kind == "single":
+        stack = split("v", [Leaf(kit.ids[0]), Leaf(smalls[0].ids[0])])
+        services.append(([stack] + [_group_node(g, False) for g in smalls[1:]],
+                         max(kit.min_w, smalls[0].min_w) + sum(g.min_w for g in smalls[1:])))
+    splits = {(len(beds) + 1) // 2, len(beds) // 2}  # how many bedrooms stand at the left end
+    out: list[list[Node]] = []
+    for mids, mid_w in services:
+        if sum(g.min_w for g in beds) + mid_w + hub_w > fp_w_mm:
+            continue
+        for middle in (hub_nodes + mids, mids + hub_nodes):
+            for k in sorted(splits):
+                out.append([_group_node(g, False) for g in beds[:k]] + middle + [_group_node(g, False) for g in beds[k:]])
+    return out
 
 
 def _partitions(groups: list[Group], limit: int) -> list[tuple[list[Group], list[Group]]]:
@@ -772,6 +803,10 @@ def _enumerate(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_d_mm: f
             # the entrance passage the home's front door opens into: wide enough for the open door and a person
             # walking past it
             foyer = passage.model_copy(update={"spec": passage.spec.model_copy(update={"min_short_mm": FOYER_MIN_MM})})
+            # too shallow for the staircase behind its lobby with a room behind them both
+            shallow = len(core_group.ids) == 2 and (
+                rooms_by_id[core_group.ids[1]].spec.min_short_mm + rooms_by_id[core_group.ids[0]].spec.min_long_mm
+                + 3 * hub_wall + SHALLOW_BODY_MM + 2 * wall.exterior_mm > fp_d_mm)
             for entry in ([room_hub] if room_hub is not None else []) + [foyer]:
                 body_hubs = [r for r in hubs if r is not entry]
                 if entry is foyer and not body_hubs:
@@ -785,10 +820,11 @@ def _enumerate(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_d_mm: f
                         pair = [_core_node(core_group, core_left), Leaf(entry.id)] if core_left \
                             else [Leaf(entry.id), _core_node(core_group, False)]
                         fronts += [[filler] + pair, pair + [filler]] if filler is not None else [pair]
-                    if vastu and len(core_group.ids) == 2:
+                    if (vastu or shallow) and len(core_group.ids) == 2:
                         # Vastu: the staircase *beside* the lobby along the road, not behind it, so the entrance can be
                         # in its preferred corner while the stairs stand in theirs (on a west road: door in the
-                        # north-west, stairs in the west). The flights run along the road from the lobby.
+                        # north-west, stairs in the west). The flights run along the road from the lobby. A shallow
+                        # plot needs the same: the core behind its lobby would leave no depth for the rooms behind.
                         stair_id, lobby_id = core_group.ids
                         beside_w = (rooms_by_id[stair_id].spec.min_long_mm + rooms_by_id[lobby_id].spec.min_short_mm
                                     + entry.spec.min_short_mm + 3 * hub_wall + filler_w)
@@ -809,7 +845,9 @@ def _enumerate(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_d_mm: f
                                 if bed_node == "behind":
                                     return split("v", [Leaf(g.ids[0]), Leaf(g.ids[1])])
                                 return split("u", [Leaf(g.ids[1]), Leaf(g.ids[0])] if not left else [Leaf(g.ids[0]), Leaf(g.ids[1])])
-                            bed_w = sum((g.min_w if bed_node == "behind" else g.min_w + 1200 + hub_wall) for g in beds)
+                            # a bath beside its bedroom adds its width (a bedroom without one adds nothing)
+                            bed_w = sum(g.min_w + (1200 + hub_wall if bed_node == "beside" and g.kind == "bed" else 0)
+                                        for g in beds)
                             if bed_w + mid_w > fp_w_mm:
                                 continue
                             rows: list[list[Node]] = []
@@ -824,6 +862,40 @@ def _enumerate(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_d_mm: f
                                 for front in fronts:
                                     add(split("v", [split("u", front), Leaf(passage.id), split("u", row)]), "core-front",
                                         [passage] + filler_extra)
+                    if entry is not foyer and not use_kitchen_tail and shallow:
+                        # a shallow plot: one row of rooms behind the band, no corridor, each opening off the hall in
+                        # front of it or off its neighbour; the staircase may stand beside its lobby along the road, so
+                        # the band is only a room deep
+                        row_fronts = list(fronts)
+                        for row in _row_bodies(others, body_hubs, rooms_by_id, fp_w_mm, hub_wall):
+                            for front in row_fronts:
+                                add(split("v", [split("u", front), split("u", row)]), "core-row", list(filler_extra))
+                        # or the kitchen in the band beside the entry room, so the row behind has room for the
+                        # dining hall to reach under the entry room (the rooms behind the core open off it)
+                        kit_g = next((g for g in others if rooms_by_id[g.ids[0]].type == "kitchen"), None)
+                        if kit_g is not None:
+                            def band_w(front: list[Node]) -> float:
+                                w = kit_g.min_w
+                                for n in front:
+                                    if n is filler:
+                                        w += filler_w
+                                    elif not isinstance(n, Leaf):
+                                        w += core_group.min_w
+                                    else:
+                                        r = rooms_by_id[n.room]
+                                        beside = r.type == "staircase"  # a lone staircase leaf runs along the road
+                                        w += (r.spec.min_long_mm if beside else r.spec.min_short_mm) + hub_wall
+                                return w
+                            rest_rows = _row_bodies([g for g in others if g is not kit_g], body_hubs, rooms_by_id,
+                                                    fp_w_mm, hub_wall)
+                            for front in row_fronts:
+                                if band_w(front) > fp_w_mm:
+                                    continue
+                                kn = _group_node(kit_g, False)
+                                for band in (front + [kn], [kn] + front):
+                                    for row in rest_rows:
+                                        add(split("v", [split("u", band), split("u", row)]), "core-row",
+                                            list(filler_extra))
                     hub_sets = hub_variants(body_hubs) if entry is not foyer \
                         else [([Leaf(h.id) for h in body_hubs], [], max(h.spec.min_short_mm for h in body_hubs) + hub_wall)]
                     for hub_leaves, extra, hub_min_w in hub_sets:

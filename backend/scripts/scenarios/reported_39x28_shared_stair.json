@@ -1,0 +1,316 @@
+{
+ "project_name": "Rental floors 39x28",
+ "plot": {
+  "width": 39.0,
+  "length": 28.0,
+  "unit": "ft",
+  "shape": "rectangle",
+  "outline": null,
+  "facing": "north",
+  "road_sides": [
+   "north"
+  ],
+  "stated_area": null,
+  "setbacks": {
+   "front": 2.0,
+   "rear": 0.0,
+   "left": 0.0,
+   "right": 0.0
+  },
+  "setbacks_known": true
+ },
+ "building": {
+  "floors": 3,
+  "building_type": "residential",
+  "house_type": "independent",
+  "units_per_floor": null,
+  "parking": false,
+  "parking_required": true,
+  "stair_type": "internal",
+  "side_entrance": null,
+  "lift": false,
+  "basement": false,
+  "basement_level": "ground",
+  "basement_use": "parking"
+ },
+ "floors": [
+  {
+   "level": 0,
+   "rooms": [
+    {
+     "type": "living",
+     "count": 1,
+     "attached_bathroom": false,
+     "is_master": false,
+     "target_area": null,
+     "min_width": null,
+     "priority": "medium",
+     "required": true,
+     "label": null,
+     "double_height": false
+    },
+    {
+     "type": "dining",
+     "count": 1,
+     "attached_bathroom": false,
+     "is_master": false,
+     "target_area": null,
+     "min_width": null,
+     "priority": "medium",
+     "required": true,
+     "label": null,
+     "double_height": false
+    },
+    {
+     "type": "kitchen",
+     "count": 1,
+     "attached_bathroom": false,
+     "is_master": false,
+     "target_area": null,
+     "min_width": null,
+     "priority": "medium",
+     "required": true,
+     "label": null,
+     "double_height": false
+    },
+    {
+     "type": "bedroom",
+     "count": 1,
+     "attached_bathroom": true,
+     "is_master": true,
+     "target_area": null,
+     "min_width": null,
+     "priority": "medium",
+     "required": true,
+     "label": null,
+     "double_height": false
+    },
+    {
+     "type": "bedroom",
+     "count": 1,
+     "attached_bathroom": false,
+     "is_master": false,
+     "target_area": null,
+     "min_width": null,
+     "priority": "medium",
+     "required": true,
+     "label": null,
+     "double_height": false
+    },
+    {
+     "type": "bathroom",
+     "count": 1,
+     "attached_bathroom": false,
+     "is_master": false,
+     "target_area": null,
+     "min_width": null,
+     "priority": "medium",
+     "required": true,
+     "label": null,
+     "double_height": false
+    }
+   ],
+   "use": "home",
+   "same_as": null
+  },
+  {
+   "level": 1,
+   "rooms": [
+    {
+     "type": "living",
+     "count": 1,
+     "attached_bathroom": false,
+     "is_master": false,
+     "target_area": null,
+     "min_width": null,
+     "priority": "medium",
+     "required": true,
+     "label": null,
+     "double_height": false
+    },
+    {
+     "type": "dining",
+     "count": 1,
+     "attached_bathroom": false,
+     "is_master": false,
+     "target_area": null,
+     "min_width": null,
+     "priority": "medium",
+     "required": true,
+     "label": null,
+     "double_height": false
+    },
+    {
+     "type": "kitchen",
+     "count": 1,
+     "attached_bathroom": false,
+     "is_master": false,
+     "target_area": null,
+     "min_width": null,
+     "priority": "medium",
+     "required": true,
+     "label": null,
+     "double_height": false
+    },
+    {
+     "type": "bedroom",
+     "count": 1,
+     "attached_bathroom": true,
+     "is_master": true,
+     "target_area": null,
+     "min_width": null,
+     "priority": "medium",
+     "required": true,
+     "label": null,
+     "double_height": false
+    },
+    {
+     "type": "bedroom",
+     "count": 1,
+     "attached_bathroom": false,
+     "is_master": false,
+     "target_area": null,
+     "min_width": null,
+     "priority": "medium",
+     "required": true,
+     "label": null,
+     "double_height": false
+    },
+    {
+     "type": "bathroom",
+     "count": 1,
+     "attached_bathroom": false,
+     "is_master": false,
+     "target_area": null,
+     "min_width": null,
+     "priority": "medium",
+     "required": true,
+     "label": null,
+     "double_height": false
+    }
+   ],
+   "use": "home",
+   "same_as": null
+  },
+  {
+   "level": 2,
+   "rooms": [
+    {
+     "type": "living",
+     "count": 1,
+     "attached_bathroom": false,
+     "is_master": false,
+     "target_area": null,
+     "min_width": null,
+     "priority": "medium",
+     "required": true,
+     "label": null,
+     "double_height": false
+    },
+    {
+     "type": "dining",
+     "count": 1,
+     "attached_bathroom": false,
+     "is_master": false,
+     "target_area": null,
+     "min_width": null,
+     "priority": "medium",
+     "required": true,
+     "label": null,
+     "double_height": false
+    },
+    {
+     "type": "kitchen",
+     "count": 1,
+     "attached_bathroom": false,
+     "is_master": false,
+     "target_area": null,
+     "min_width": null,
+     "priority": "medium",
+     "required": true,
+     "label": null,
+     "double_height": false
+    },
+    {
+     "type": "bedroom",
+     "count": 1,
+     "attached_bathroom": true,
+     "is_master": true,
+     "target_area": null,
+     "min_width": null,
+     "priority": "medium",
+     "required": true,
+     "label": null,
+     "double_height": false
+    },
+    {
+     "type": "bedroom",
+     "count": 1,
+     "attached_bathroom": false,
+     "is_master": false,
+     "target_area": null,
+     "min_width": null,
+     "priority": "medium",
+     "required": true,
+     "label": null,
+     "double_height": false
+    },
+    {
+     "type": "bathroom",
+     "count": 1,
+     "attached_bathroom": false,
+     "is_master": false,
+     "target_area": null,
+     "min_width": null,
+     "priority": "medium",
+     "required": true,
+     "label": null,
+     "double_height": false
+    }
+   ],
+   "use": "home",
+   "same_as": null
+  }
+ ],
+ "preferences": {
+  "vastu_enabled": true,
+  "vastu_profile": "vastu-common",
+  "vastu_strength": "high",
+  "ventilation_priority": "medium",
+  "circulation_priority": "medium",
+  "privacy_priority": "medium"
+ },
+ "provenance": {
+  "building.floors": "user_form",
+  "plot.width": "user_form",
+  "plot.length": "user_form",
+  "plot.unit": "user_form",
+  "plot.facing": "user_form",
+  "plot.road_sides": "user_form",
+  "building.parking": "user_form",
+  "building.parking_required": "user_form",
+  "preferences.vastu_enabled": "parsed_prompt",
+  "floors.0.rooms": "user_form",
+  "floors.1.rooms": "user_form",
+  "floors.2.rooms": "user_form",
+  "floors.3.rooms": "default",
+  "floors.4.rooms": "default",
+  "floors.5.rooms": "default",
+  "building.basement": "user_form",
+  "floors.-1.rooms": "user_form",
+  "building.lift": "user_form",
+  "building.house_type": "user_form",
+  "building.units_per_floor": "user_form",
+  "plot.stated_area": "user_form",
+  "plot.setbacks": "user_form",
+  "preferences.vastu_strength": "user_form",
+  "preferences.ventilation_priority": "user_form",
+  "preferences.circulation_priority": "user_form",
+  "preferences.privacy_priority": "user_form",
+  "plot.shape": "user_form",
+  "plot.outline": "user_form",
+  "building.basement_level": "user_form",
+  "building.basement_use": "user_form"
+ },
+ "confirmed_assumptions": []
+}

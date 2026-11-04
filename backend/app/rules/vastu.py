@@ -173,16 +173,22 @@ def evaluate_vastu(plan: BuildingPlan, enabled: bool, profile_id: str = "vastu-c
     prof = load_profile(profile_id)
     g = grading(prof)
     units = sorted({unit_of(r.unit) for f in plan.floors for r in f.rooms})
-    if len(units) <= 1:
+    homes = [u for u in units if u != COMMON]
+    if len(homes) <= 1:
+        # one home, its staircase in a common core or not: graded as one house, over the whole building
         outcomes = _outcomes(plan, prof, g, zone_frame(plan, prof), None, "")
-    else:  # several homes (twin houses): each is graded over its own part of the building
+    else:  # several homes (twin houses, flats): each is graded over its own part of the building
         outcomes = []
         for u in units:
-            # graded over the floor where that home (or the common parts) starts
-            home = next(f for f in sorted(plan.floors, key=lambda x: x.level) if any(unit_of(r.unit) == u for r in f.rooms))
-            cells = [r.rect for r in home.rooms if unit_of(r.unit) == u]
-            frame = Rect.from_bounds(min(c.x for c in cells), min(c.y for c in cells),
-                                     max(c.x1 for c in cells), max(c.y1 for c in cells))
+            if u == COMMON:
+                # the shared staircase and lobby stand where they stand in the building, never in a frame of their own
+                # (the core alone would always have its staircase "in the centre")
+                frame = zone_frame(plan, prof)
+            else:  # graded over the floor where that home starts
+                home = next(f for f in sorted(plan.floors, key=lambda x: x.level) if any(unit_of(r.unit) == u for r in f.rooms))
+                cells = [r.rect for r in home.rooms if unit_of(r.unit) == u]
+                frame = Rect.from_bounds(min(c.x for c in cells), min(c.y for c in cells),
+                                         max(c.x1 for c in cells), max(c.y1 for c in cells))
             label = "Common parts" if u == COMMON else f"Home {u.upper()}" if len(u) == 1 else u[0].upper() + u[1:]
             outcomes += _outcomes(plan, prof, g, frame, u, f"{label}: ")
     scored = [o for o in outcomes if o.outcome in VALUE]

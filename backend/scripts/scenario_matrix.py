@@ -192,8 +192,27 @@ def _check_one_entrance(out, cands) -> str | None:
     return None
 
 
+def _check_shared_stair(out, cands) -> str | None:
+    """Separate homes (a kitchen on two or more floors, not a duplex/triplex) share their staircase: it is a common
+    room, entered from the main entrance's lobby, never through one of the homes."""
+    from app.domain.footprint import COMMON, unit_of
+
+    for c in cands:
+        kitchens = sum(1 for f in c.plan.floors if f.level >= 0 and any(r.type == "kitchen" for r in f.rooms))
+        if kitchens < 2 or c.plan.house_type in ("duplex", "triplex"):
+            continue
+        g = c.plan.floor(0)
+        st = next((r for r in g.rooms if r.type == "staircase"), None)
+        if st is not None and unit_of(st.unit) != COMMON:
+            return f"{c.label}: the shared staircase stands inside the ground-floor home"
+        entry = g.room(g.entrance_room_id) if g.entrance_room_id else None
+        if st is not None and (entry is None or unit_of(entry.unit) != COMMON):
+            return f"{c.label}: the main entrance does not open into the stair lobby"
+    return None
+
+
 CHECKS = {"circulation_capped": _check_circulation_capped, "max_4_options": _check_max_4, "stair_not_ne": _check_stair_not_ne,
-          "one_entrance": _check_one_entrance}
+          "one_entrance": _check_one_entrance, "shared_stair": _check_shared_stair}
 
 
 # ---------------------------------------------------------------- execution

@@ -36,6 +36,15 @@ def may_enter(frm_unit: str | None, frm_type: str, to_unit: str | None, to_type:
     return a == COMMON and frm_type in CIRCULATION and b != COMMON and to_type in hub_types
 
 
+# which of a home's halls its one front door (off a common lobby) opens into, most preferred first: the living room,
+# or a foyer passage leading to it when nothing better meets the lobby
+FRONT_DOOR_HALLS: tuple[str, ...] = ("living", "family_lounge", "lobby", "dining", "passage")
+
+
+def front_door_rank(room_type: str) -> int:
+    return FRONT_DOOR_HALLS.index(room_type) if room_type in FRONT_DOOR_HALLS else len(FRONT_DOOR_HALLS)
+
+
 VERTICAL_TYPES: tuple[str, ...] = ("staircase", "lift")  # rooms that stack at the same position on every floor
 
 

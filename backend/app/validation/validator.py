@@ -17,7 +17,7 @@ from shapely.ops import unary_union
 from app.core.errors import ErrorCode
 from app.domain.catalog import CATALOG, HUB_TYPES, PASSAGE_MAX_WIDTH_MM, lobby_cap_m2
 from app.domain.findings import Finding, ValidationReport
-from app.domain.footprint import COMMON, may_enter, unit_of
+from app.domain.footprint import COMMON, HOME, front_door_rank, may_enter, unit_of
 from app.domain.plan import BuildingPlan, FloorPlan, Opening, WallSegment
 from app.domain.units import TOL_MM, format_area, format_length_with_unit
 
@@ -124,6 +124,45 @@ def validate_plan(plan: BuildingPlan, required_rooms: dict[int, list[str]] | Non
 
     valid = not any(x.severity == "fail" for x in f)
     return ValidationReport(valid=valid, validator_version=VALIDATOR_VERSION, findings=f)
+
+
+def _home_entry(floor: FloorPlan, rooms: list, graph: dict[str, set[str]]) -> list[Finding]:
+    """A home is entered through one front door (off the common lobby, or from outside), and every room of it is
+    reached from that door inside the home, never by going back out through the common lobby or stairs."""
+    out: list[Finding] = []
+    unit = {r.id: unit_of(r.unit) for r in rooms}
+    if COMMON not in unit.values():
+        return out
+    for u in sorted({x for x in unit.values() if x != COMMON}):
+        members = {rid for rid, x in unit.items() if x == u}
+        home = "The home" if u == HOME else f"The {u.lower()}"
+        fronts = [e for e in floor.access if {unit.get(e.a), unit.get(e.b)} == {COMMON, u}]
+        doors = sorted({e.a if e.a in members else e.b for e in fronts})
+        if len(fronts) > 1:
+            names = ", ".join(floor.room(d).name for d in doors)
+            out.append(Finding(code="HOME_ENTERED_TWICE", severity="fail", category="circulation", level=floor.level,
+                               object_ids=doors, message=f"{home} has {len(fronts)} doors from the common lobby ({names}); "
+                                                         "a home has one front door."))
+        # the front door is the one into the home's best hall (its living room); rooms reached only by another door
+        # from the lobby stand outside the home
+        front = min(doors, key=lambda d: (front_door_rank(floor.room(d).type), d)) if doors else None
+        entries = ({front} if front else set()) | {o.rooms[0] for o in floor.openings
+                                                   if o.kind in ("main_door", "side_door") and o.rooms[0] in members}
+        if not entries:
+            continue  # nothing of this home is reached at all: ROOM_UNREACHABLE says so
+        seen, todo = set(entries), sorted(entries)
+        while todo:
+            cur = todo.pop()
+            for nb in graph.get(cur, ()):
+                if nb in members and nb not in seen:
+                    seen.add(nb)
+                    todo.append(nb)
+        for r in rooms:
+            if r.id in members and r.id not in seen and r.type not in ("parking", "void", "shaft"):
+                out.append(Finding(code="ROOM_OUTSIDE_HOME", severity="fail", category="circulation", level=floor.level,
+                                   object_ids=[r.id], message=f"{r.name} is reached from the common lobby, not from inside "
+                                                              f"the home: {home.lower()}'s rooms must open off its own halls."))
+    return out
 
 
 def validate_floor(plan: BuildingPlan, floor: FloorPlan, n_floors: int) -> list[Finding]:
@@ -347,6 +386,7 @@ def _validate_floor(plan: BuildingPlan, floor: FloorPlan, n_floors: int,
         f.append(Finding(code="ROOM_UNREACHABLE", severity="fail", category="circulation", level=lvl, object_ids=[r.id],
                          message=f"{r.name} cannot be reached from the {'entrance' if lvl == 0 else 'staircase'}.",
                          suggestion="Rearrange rooms so it shares a wall with a hall, dining or passage."))
+    f += _home_entry(floor, rooms, graph)
     for r in rooms:
         # a lift's doors open onto a hall where people wait for it, never only into the staircase
         halls = [n for n in graph.get(r.id, ()) if getattr(floor.room(n), "type", None) in LIFT_HALLS]

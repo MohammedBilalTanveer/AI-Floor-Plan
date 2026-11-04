@@ -45,6 +45,17 @@ def proposals(inp: RequirementsInput) -> list[Alternative]:
     out: list[Alternative] = []
 
     kitchens = sorted(f["level"] for f in base.get("floors", []) if any(r.get("type") == "kitchen" for r in _rooms(f)))
+    dining = [f["level"] for f in base.get("floors", []) if f["level"] >= 0 and any(r.get("type") == "dining" for r in _rooms(f))
+              and any(r.get("type") == "living" for r in _rooms(f))]
+    if len(kitchens) > 1 and dining:
+        # separate homes on each floor share a stair lobby; one living-and-dining hall per home leaves room for it
+        d = copy.deepcopy(base)
+        for f in d["floors"]:
+            if f["level"] in dining:
+                f["rooms"] = [r for r in _rooms(f) if r.get("type") != "dining"]
+        out.append(Alternative("living_dining", "Living and dining as one hall",
+                               "Each home's dining area is part of its living room instead of a separate room; every "
+                               "floor stays its own home with the shared staircase at the entrance.", d))
     if len(kitchens) > 1 and b.get("house_type") not in FLATS:
         d = copy.deepcopy(base)
         for f in d["floors"]:

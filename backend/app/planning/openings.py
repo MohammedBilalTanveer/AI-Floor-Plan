@@ -328,6 +328,8 @@ class OpeningPlanner:
                 for p in allowed:
                     if p not in reachable or not self.links(r.id, p) or not may(p, r.id):
                         continue
+                    if unit_of(self.rooms[p].unit) != unit_of(r.unit):
+                        continue  # a home is entered once, through its front door (step 1), never by a second door
                     width = CATALOG[r.type].door_width_mm
                     # a lift has its own sliding doors: drawn as an opening, no swing into the car
                     kind, swing = ("opening", None) if r.type == "lift" else ("door", r.id)
