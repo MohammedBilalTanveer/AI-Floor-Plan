@@ -18,7 +18,12 @@ def scenarios() -> list[dict]:
         s.append(req(f"VASTU | G+1 | 30x40 ft {f} | 2BHK + parking / lounge + 2 en-suites", "works", plot(30, 40, facing=f),
                      [GROUND_2BHK_PARKING, U_LOUNGE2], parking=True, vastu=True, checks=["max_4_options", "stair_not_ne"]))
     s.append(req("VASTU | G | 40x60 ft south | 3BHK, strength high", "works", plot(40, 60, facing="south"), [P3],
-                 vastu=True, strength="high", checks=["max_4_options"]))
+                 vastu=True, strength="high", checks=["max_4_options", "vastu_best"]))
+    # ---- strict Vastu on identical floors (each floor its own 2BHK): the search must reach the best house it can build
+    for f, size in (("east", (30, 40)), ("west", (40, 60))):
+        s.append(req(f"VASTU STRICT | G+2 identical floors | {size[0]}x{size[1]} ft {f} | 2BHK each", "works",
+                     plot(*size, facing=f), [P2, P2, P2], vastu=True, strength="high",
+                     checks=["max_4_options", "vastu_best", "shared_stair"]))
     # ---- small upper floors must not produce a huge lobby
     s.append(req("LOBBY | G+1 | 30x40 ft east | 2BHK + parking / 1 en-suite bedroom only", "works", plot(30, 40),
                  [P2, U_BED_ONLY], parking=True, parking_required=True, checks=["circulation_capped"]))

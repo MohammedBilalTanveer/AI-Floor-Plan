@@ -77,6 +77,15 @@ def test_the_shared_staircase_stands_at_the_entrance_lobby(outcomes, key):
 
 
 @pytest.mark.parametrize("key", list(BRIEFS))
+def test_the_stairs_start_right_inside_the_main_door(outcomes, key):
+    """The stairs' first step is by the main door: the staircase's way in from the lobby at its end nearer the road
+    (the same end on every floor, so the flights stack), and the main door on the lobby's front next to it."""
+    for c in outcomes[key].candidates:
+        assert c.metrics.entrance.walk_to_stair_m <= 2.5, c.label  # (was 3.5-3.9 m before the fix)
+        assert c.metrics.stairs_aligned, c.label
+
+
+@pytest.mark.parametrize("key", list(BRIEFS))
 def test_vastu_grades_the_stair_core_where_it_stands_in_the_house(outcomes, key):
     """One home with a common stair core is graded as one house: the core is never framed on its own (where its
     staircase would always fill "the centre of the house")."""

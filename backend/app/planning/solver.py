@@ -24,6 +24,9 @@ from app.domain.footprint import unit_of
 from app.domain.plan import WallSpec
 from app.planning.metrics import PREFERRED_SHORT_MM
 from app.planning.topology import CORE_LOBBY, AccessRequirement
+
+# caps key: the most a core lobby with its staircase right behind it may be deep (front to rear), (None, mm)
+CORE_LOBBY_DEPTH_CAP = "core_lobby_depth"
 from app.planning.tree import Leaf, Node, Split, neighbours_by_side, potential_adjacencies, touching
 from app.schemas.requirements import RoomInstance
 
@@ -203,6 +206,24 @@ def stairs_behind_lobby(tree: Node) -> set[str]:
     return out
 
 
+def lobbies_before_stairs(tree: Node) -> set[str]:
+    """Core lobbies with their staircase right behind them (in front of it in a front-to-rear split)."""
+    out: set[str] = set()
+
+    def walk(n: Node) -> None:
+        if isinstance(n, Leaf):
+            return
+        if n.axis == "v":
+            for a, b in zip(n.children, n.children[1:]):
+                if isinstance(a, Leaf) and a.room.endswith(CORE_LOBBY) and isinstance(b, Leaf) and "stair" in b.room:
+                    out.add(a.room)
+        for c in n.children:
+            walk(c)
+
+    walk(tree)
+    return out
+
+
 def _model_tree(m: cp_model.CpModel, tree: Node, rooms: dict[str, RoomInstance], access: list[AccessRequirement],
                 W: int, D: int, grid_mm: float, wall: WallSpec, snap_units: int | None,
                 fixed: dict[str, tuple[int, int, int, int]] | None,
@@ -280,6 +301,9 @@ def _model_tree(m: cp_model.CpModel, tree: Node, rooms: dict[str, RoomInstance],
     collect(tree)
     runs_back = stairs_behind_lobby(tree)
     runs_along = stairs_beside_lobby(tree)
+    # a stair core's lobby with its staircase right behind it is kept shallow, so the stairs start just inside the door
+    lobby_depth = (caps or {}).get(CORE_LOBBY_DEPTH_CAP, (None, None))[1]
+    shallow_lobbies = lobbies_before_stairs(tree) if lobby_depth else set()
     insets = side_insets_mm(tree, rooms, wall, sides)
     g2 = grid_mm * grid_mm
     objective_terms = []
@@ -299,6 +323,8 @@ def _model_tree(m: cp_model.CpModel, tree: Node, rooms: dict[str, RoomInstance],
         ml = math.ceil(r.spec.min_long_mm / grid_mm - 1e-9)
         m.Add(cw >= ms)
         m.Add(ch >= ms)
+        if rid in shallow_lobbies:
+            m.Add(ch <= max(ms, int(math.floor(lobby_depth / grid_mm))))
         if rid in runs_back:
             # a staircase behind its core lobby runs away from it: the lobby meets the short end, where the
             # flights start and arrive, and is the floor landing on every storey

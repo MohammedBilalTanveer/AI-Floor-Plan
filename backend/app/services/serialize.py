@@ -5,7 +5,7 @@ from app.domain.findings import Candidate
 from app.domain.units import format_area, format_length
 from app.drawing.primitives import DrawOptions
 from app.drawing.svg import render_floor_svg
-from app.rules.vastu import vastu_gaps
+from app.rules.vastu import outcome_counts, vastu_gaps
 
 
 def candidate_summary(c: Candidate, plan_id: str, version: int, with_previews: bool = True) -> dict:
@@ -24,11 +24,8 @@ def candidate_summary(c: Candidate, plan_id: str, version: int, with_previews: b
         "plan_id": plan_id, "version": version, "label": c.label, "rank": c.rank,
         "score": c.score.model_dump(), "valid": c.validation.valid,
         "validation_counts": c.validation.counts(),
-        "vastu": {"enabled": c.vastu.enabled, "score": c.vastu.score,
-                  "met": sum(1 for o in c.vastu.outcomes if o.outcome == "met"),
-                  "partly_met": sum(1 for o in c.vastu.outcomes if o.outcome == "partly_met"),
-                  "not_met": sum(1 for o in c.vastu.outcomes if o.outcome == "not_met"),
-                  "total": len(c.vastu.outcomes),
+        # a placement repeated on every floor counts once, as the list below shows it
+        "vastu": {"enabled": c.vastu.enabled, "score": c.vastu.score, **outcome_counts(c.vastu.outcomes),
                   # each placement not met or only partly met, in words: stated openly next to the score
                   "gaps": vastu_gaps(c.vastu) if c.vastu.enabled else []},
         "highlights": c.highlights, "compromises": c.compromises, "family": plan.generator.family,

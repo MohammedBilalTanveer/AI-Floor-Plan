@@ -157,6 +157,9 @@ def plan_metrics(cand) -> dict:
     }
 
 
+STAIR_WALK_MAX_M = 3.0  # main door into a stair lobby -> where the stairs start
+
+
 # ---------------------------------------------------------------- named checks
 def _check_circulation_capped(out, cands) -> str | None:
     for c in cands:
@@ -211,8 +214,27 @@ def _check_shared_stair(out, cands) -> str | None:
     return None
 
 
+def _check_vastu_best(out, cands, sc=None) -> str | None:
+    """Strict Vastu: the option shown first breaks no more placements than the best house a much longer search finds
+    (the same request, many more houses built before choosing)."""
+    from app.core.config import Settings
+    from app.planning.generator import LayoutGenerator
+    from app.schemas.requirements import RequirementsInput
+    from app.services.requirements import validate_requirements
+
+    shown = len(cands[0].vastu.violations)
+    req = validate_requirements(RequirementsInput.model_validate(sc["data"])).normalized
+    s = Settings(_env_file=None, llm_provider="rules", generation_workers=2, auth_store="memory",
+                 max_candidates=VASTU_BEST_HOUSES)
+    best = min((len(c.vastu.violations) for c in LayoutGenerator(req, s).run().candidates), default=shown)
+    return None if shown <= best else f"the first option breaks {shown} strict Vastu placements; a longer search finds {best}"
+
+
+VASTU_BEST_HOUSES = 30  # houses the longer search builds before choosing (the app builds 8, more while Vastu improves)
+
 CHECKS = {"circulation_capped": _check_circulation_capped, "max_4_options": _check_max_4, "stair_not_ne": _check_stair_not_ne,
-          "one_entrance": _check_one_entrance, "shared_stair": _check_shared_stair}
+          "one_entrance": _check_one_entrance, "shared_stair": _check_shared_stair, "vastu_best": _check_vastu_best}
+NEEDS_SCENARIO = {"vastu_best"}  # checks that re-run the request
 
 
 # ---------------------------------------------------------------- execution
@@ -273,8 +295,14 @@ def run_one(sc: dict) -> dict:
                     # every plan: no door stands open across a hall
                     if any(f.code == "DOOR_BLOCKS_WAY" for f in rep.findings):
                         problems.append("a door stands open across a hall")
+                    # a main door into a stair lobby: the stairs start right inside it
+                    entry = g.room(g.entrance_room_id) if g.entrance_room_id else None
+                    walk = c.metrics.entrance.walk_to_stair_m if c.metrics.entrance else None
+                    if entry is not None and entry.id.endswith("_clobby") and walk is not None and walk > STAIR_WALK_MAX_M:
+                        problems.append(f"{c.label}: the stairs start {walk} m from the main door")
                 for name in sc.get("checks", []):
-                    msg = CHECKS[name](out, out.candidates)
+                    msg = (CHECKS[name](out, out.candidates, sc) if name in NEEDS_SCENARIO
+                           else CHECKS[name](out, out.candidates))
                     if msg:
                         problems.append(f"{name}: {msg}")
                 best = out.candidates[0]

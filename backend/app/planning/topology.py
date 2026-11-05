@@ -362,6 +362,86 @@ def _column(order: list[Group], prefix: list[Node] | None = None) -> Node:
     return split("v", nodes)
 
 
+OPPOSITE = {"north": "south", "south": "north", "east": "west", "west": "east"}
+LETTER = {"north": "N", "south": "S", "east": "E", "west": "W"}
+CELL_POS = ("front", "mid", "rear")
+
+
+class ZoneSeeds:
+    """Arrangements built from the Vastu map instead of only ranked by it: each room group with a Vastu rule goes to the
+    side column and end (front / middle / rear) whose world zone suits it best on this plot. The search works in the
+    road frame, so the zones come from where the road (front) and the frame's left side face. Mirroring after solving
+    tries the other hand, so one assignment covers both."""
+
+    def __init__(self, front: str, left: str, profile_id: str, rooms_by_id: dict[str, RoomInstance]) -> None:
+        from app.rules.vastu import load_profile, rule_targets
+
+        self.rules = [r for r in load_profile(profile_id)["rules"] if r["applies_to"] not in ("main_entrance", "centre")]
+        self.targets = rule_targets
+        self.front, self.left = front, left
+        self.rooms_by_id = rooms_by_id
+
+    def zone(self, side: str, pos: str) -> str:
+        """World zone of a local cell: side left / mid / right, position front / mid / rear."""
+        dirs = [self.front if pos == "front" else OPPOSITE[self.front] if pos == "rear" else None,
+                self.left if side == "left" else OPPOSITE[self.left] if side == "right" else None]
+        letters = [LETTER[d] for d in dirs if d]
+        ns = "".join(x for x in letters if x in "NS")
+        ew = "".join(x for x in letters if x in "EW")
+        return (ns + ew) or "C"
+
+    def rule(self, g: Group) -> dict | None:
+        r = self.rooms_by_id[g.ids[0]]
+        return next((x for x in self.rules if self.targets(x, r.type, r.is_master)), None)
+
+    @staticmethod
+    def fit(rule: dict, zone: str) -> int:
+        return (2 if zone in rule["preferred"] else 1 if zone in rule["acceptable"]
+                else -2 if zone in rule.get("avoid", []) else 0)
+
+    def partitions(self, groups: list[Group]) -> list[tuple[list[Group], list[Group]]]:
+        """(left column, right column), each front to rear: the best cell for every group with a rule (heaviest rules
+        first, the lighter column on ties), the rest balancing the columns; also with the kitchen in its second-best
+        cell (its acceptable corner), the commonest trade when two key rooms want the same side."""
+        anchors = sorted((g for g in groups if self.rule(g)), key=lambda g: -self.rule(g)["weight"])  # type: ignore[index]
+        free = [g for g in groups if not self.rule(g)]
+        out: list[tuple[list[Group], list[Group]]] = []
+        seen: set[tuple] = set()
+        for kitchen_second in (False, True):
+            area = {"left": 0.0, "right": 0.0}
+            place: dict[int, tuple[str, str]] = {}
+            for g in anchors:
+                rule = self.rule(g)
+                cells = sorted(((s, p) for s in ("left", "right") for p in CELL_POS),
+                               key=lambda c: (-self.fit(rule, self.zone(*c)), area[c[0]], CELL_POS.index(c[1])))  # type: ignore[arg-type]
+                second = kitchen_second and self.rooms_by_id[g.ids[0]].type == "kitchen"
+                place[id(g)] = cells[1] if second else cells[0]
+                area[place[id(g)][0]] += g.area
+            for g in free:
+                side = min(area, key=lambda s: area[s])
+                place[id(g)] = (side, "mid")
+                area[side] += g.area
+            ordered = sorted(groups, key=lambda g: CELL_POS.index(place[id(g)][1]))
+            cols = tuple([g for g in ordered if place[id(g)][0] == s] for s in ("left", "right"))
+            key = tuple(tuple(tuple(g.ids) for g in c) for c in cols)
+            if key not in seen:
+                seen.add(key)
+                out.append(cols)  # type: ignore[arg-type]
+        return out
+
+    def row(self, groups: list[Group], hubs: list[RoomInstance]) -> list[Node]:
+        """One row at the rear, left to right by where Vastu wants each group along the back of the house (the halls
+        in the middle)."""
+        def where(g: Group) -> int:
+            rule = self.rule(g)
+            if rule is None:
+                return 1
+            return max(range(3), key=lambda i: (self.fit(rule, self.zone(("left", "mid", "right")[i], "rear")), -abs(i - 1)))
+        items: list[tuple[int, int, Node]] = [(where(g), i, _group_node(g, False)) for i, g in enumerate(groups)]
+        items += [(1, -1, Leaf(h.id)) for h in hubs]
+        return [n for _, _, n in sorted(items, key=lambda x: (x[0], x[1]))]
+
+
 def _row_bodies(groups: list[Group], hubs: list[RoomInstance], rooms_by_id: dict[str, RoomInstance], fp_w_mm: float,
                 hub_wall: float) -> list[list[Node]]:
     """One row of rooms side by side (a shallow plot's body behind its front band): the bedrooms, each with its bath
@@ -613,13 +693,14 @@ def rooms_type(rooms: list[RoomInstance], rid: str) -> str:
 def enumerate_layouts(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_d_mm: float,
                       wall: WallSpec, max_trees: int = 140, include_mirrors: bool = False,
                       rank: Callable[[LayoutVariant], float] | None = None, vastu: bool = False,
-                      use: str = "home") -> list[LayoutVariant]:
+                      use: str = "home", seeds: tuple[str, str, str] | None = None) -> list[LayoutVariant]:
     """Candidate topologies. ``include_mirrors`` adds mirrored trees as separate variants (needed when a
     room is pinned, so solutions cannot be mirrored after solving). ``rank`` (higher = try first) orders
     the arrangements inside each family *before* families are interleaved and the list is capped, so the
-    cap keeps the most promising ones (used for Vastu). ``use="parking"``: a stilt floor."""
+    cap keeps the most promising ones (used for Vastu). ``use="parking"``: a stilt floor. ``seeds``: (the world
+    direction of the road side, of the frame's left side, the Vastu profile) to build arrangements from the Vastu map."""
     families = {"stilt": _stilt_family(rooms, wall)} if use == "parking" else \
-        _enumerate(rooms, level, fp_w_mm, fp_d_mm, wall, vastu)
+        _enumerate(rooms, level, fp_w_mm, fp_d_mm, wall, vastu, seeds)
     if level < 0 and use != "parking" and any(r.type == "parking" for r in rooms):
         # basement parking: laid out like a stilt floor (the stair core in a column, the cars beside it)
         families = {"stilt": _stilt_family(rooms, wall), **families}
@@ -671,8 +752,10 @@ def enumerate_layouts(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_
 
 
 def _enumerate(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_d_mm: float,
-               wall: WallSpec, vastu: bool = False) -> dict[str, list[LayoutVariant]]:
+               wall: WallSpec, vastu: bool = False,
+               seeds: tuple[str, str, str] | None = None) -> dict[str, list[LayoutVariant]]:
     rooms_by_id = {r.id: r for r in rooms}
+    zoned = ZoneSeeds(*seeds, rooms_by_id) if vastu and seeds else None
     upper = level != 0  # upper floors and basements are entered by the stairs
     core_lobby = stair_lobby(rooms)
     hubs = sorted([r for r in rooms if r.type in HUB_TYPES and r is not core_lobby], key=lambda r: HUB_ORDER.index(r.type))
@@ -705,6 +788,9 @@ def _enumerate(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_d_mm: f
         if not groups:
             yield []
             return
+        if zoned is not None:  # first the arrangements built from the Vastu map
+            for left, right in zoned.partitions(groups):
+                yield [c for c in (left, right) if c]
         for order in _orders(groups, rooms_by_id, upper, 3, vastu):
             yield [order]
         parts = _partitions(groups, 4)
@@ -867,7 +953,9 @@ def _enumerate(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_d_mm: f
                         # front of it or off its neighbour; the staircase may stand beside its lobby along the road, so
                         # the band is only a room deep
                         row_fronts = list(fronts)
-                        for row in _row_bodies(others, body_hubs, rooms_by_id, fp_w_mm, hub_wall):
+                        row_w = sum(g.min_w for g in others) + sum(h.spec.min_short_mm + hub_wall for h in body_hubs)
+                        zoned_rows = [zoned.row(others, body_hubs)] if zoned is not None and row_w <= fp_w_mm else []
+                        for row in zoned_rows + _row_bodies(others, body_hubs, rooms_by_id, fp_w_mm, hub_wall):
                             for front in row_fronts:
                                 add(split("v", [split("u", front), split("u", row)]), "core-row", list(filler_extra))
                         # or the kitchen in the band beside the entry room, so the row behind has room for the
@@ -886,8 +974,10 @@ def _enumerate(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_d_mm: f
                                         beside = r.type == "staircase"  # a lone staircase leaf runs along the road
                                         w += (r.spec.min_long_mm if beside else r.spec.min_short_mm) + hub_wall
                                 return w
-                            rest_rows = _row_bodies([g for g in others if g is not kit_g], body_hubs, rooms_by_id,
-                                                    fp_w_mm, hub_wall)
+                            rest = [g for g in others if g is not kit_g]
+                            rest_rows = _row_bodies(rest, body_hubs, rooms_by_id, fp_w_mm, hub_wall)
+                            if zoned is not None and row_w - kit_g.min_w <= fp_w_mm:
+                                rest_rows = [zoned.row(rest, body_hubs)] + rest_rows
                             for front in row_fronts:
                                 if band_w(front) > fp_w_mm:
                                     continue

@@ -35,7 +35,7 @@ from app.planning.trace import Explored, explain, passage_m2
 from app.planning.prerank import WASTED_PASSAGE_RANK, AnchorEstimator, VastuEstimator, wasted_passages
 from app.planning.scoring import score_candidate
 from app.planning.selection import assemble_candidate, diverse, select_final
-from app.planning.solver import JointPart, solve_joint, solve_tree
+from app.planning.solver import CORE_LOBBY_DEPTH_CAP, JointPart, solve_joint, solve_tree
 from app.planning.topology import (
     LayoutVariant,
     access_requirements,
@@ -49,7 +49,7 @@ from app.planning.topology import (
     structural_check,
 )
 from app.planning.tree import mirror, relabel, signature, touching
-from app.rules.vastu import STRICT_STRENGTHS, evaluate_vastu, grading, load_profile, room_credit
+from app.rules.vastu import STRICT_STRENGTHS, evaluate_vastu, grading, load_profile, room_credit, violations
 from app.schemas.requirements import Assumption, NormalizedRequirements, RoomInstance
 from app.services.requirements import floor_name
 from app.validation.validator import validate_floor, validate_plan, wall_alignment_ratio
@@ -96,9 +96,15 @@ JOINT_DETERMINISTIC_TIME = 0.5
 # first (and the single-floor options kept) follow Vastu. (A wider second search when every option still broke Vastu
 # was measured on the scenario matrix: it cost time and found no better plan, so there is none.)
 STRICT_FLOOR_PENALTY = 15.0
+# a stair lobby with its staircase right behind it: at most this deep, so the stairs start just inside the main door
+CORE_LOBBY_DEPTH_MM = 2400.0
 # with strict Vastu the plans built first all follow Vastu; this many more are built from the floor layouts that work best,
 # Vastu aside, so a clearly better layout can be shown beside them as an alternative
 LAYOUT_FIRST_STACKS = 3
+# strict Vastu: houses built beyond the usual number while one could still break fewer placements than the best so far
+STRICT_EXTRA_STACKS = 12
+STRICT_EXTRA_RESERVE = 0.5  # ... and only while at least this share of the time budget is left
+STAIR_RULE = "V-STAIR"
 
 
 class GenerationCancelled(Exception):
@@ -117,6 +123,9 @@ class FloorCandidate:
     status: str
     score: float = 0.0  # what the search ranks floor layouts by (with strict Vastu, its breaks cost)
     functional: float = 0.0  # how well the floor works, before any preference
+    # strict Vastu breaks of this floor alone: its rooms', and its staircase's (graded once for the whole building)
+    room_breaks: int = 0
+    stair_breaks: int = 0
 
     def with_car_lift(self, at: Rect) -> "FloorCandidate":
         """This floor with a car lift's platform at ``at`` (world mm): a copy, the floor may be shared."""
@@ -318,8 +327,17 @@ class LayoutGenerator:
         vastu = evaluate_vastu(tmp, prefs.vastu_enabled, prefs.vastu_profile, prefs.vastu_strength)
         sc = score_candidate(tmp, rep, vastu, prefs)
         fc.functional = sc.functional if sc.functional is not None else sc.total
+        breaks = violations(vastu.outcomes) if vastu.enabled and vastu.strict else []
+        fc.stair_breaks = sum(1 for o in breaks if o.rule_id == STAIR_RULE)
+        fc.room_breaks = len(breaks) - fc.stair_breaks
         # strict Vastu: a floor that breaks it is tried after the floors that follow it (never removed)
         return sc.total - STRICT_FLOOR_PENALTY * len(vastu.violations)
+
+    def _house_breaks(self, chain: list[FloorCandidate]) -> int:
+        """Strict Vastu breaks of the house these floors make, as the final ranking counts them."""
+        prefs = self.req.preferences
+        plan = self._plan([c.floor for c in chain], GeneratorInfo(), [])
+        return len(evaluate_vastu(plan, True, prefs.vastu_profile, prefs.vastu_strength).violations)
 
     def _caps(self, level: int, ground_room_caps: bool = True) -> dict[str, tuple[float | None, float | None]] | None:
         # oversized circulation happens upstairs, around the pinned staircase, and on stilt floors (the parking
@@ -334,9 +352,9 @@ class LayoutGenerator:
             # worked still works.
             if not ground_room_caps:
                 return vertical
-            return vertical | {"bathroom": (BATH_CAP_M2, None)}
+            return vertical | {"bathroom": (BATH_CAP_M2, None), CORE_LOBBY_DEPTH_CAP: (None, CORE_LOBBY_DEPTH_MM)}
         caps = {"lobby": (lobby_cap_m2(self.wfp * self.dfp / 1e6), None), "passage": (None, PASSAGE_MAX_WIDTH_MM),
-                "bathroom": (BATH_CAP_M2, None)} | vertical
+                "bathroom": (BATH_CAP_M2, None), CORE_LOBBY_DEPTH_CAP: (None, CORE_LOBBY_DEPTH_MM)} | vertical
         if level < 0:  # basement: rooms keep a sensible size and the open storage takes the rest (the hall the
             # stairs open into - a lounge or home theatre - may stay large: it is the basement's main space)
             caps |= {t: (BASEMENT_ROOM_CAP * CATALOG[t].target_area_m2, None)
@@ -411,7 +429,9 @@ class LayoutGenerator:
         explicit = bool(fixed) or not self.mirror_free
         variants = enumerate_layouts(rooms, level, self.wfp, self.dfp, self.wall, self.s.max_layout_trees,
                                      include_mirrors=explicit, rank=self._ranker(level, n_floors, rooms, explicit),
-                                     vastu=self.req.preferences.vastu_enabled, use=self.floor_use.get(level, "home"))
+                                     vastu=self.req.preferences.vastu_enabled, use=self.floor_use.get(level, "home"),
+                                     seeds=(self.frame.world_direction("front"), self.frame.world_direction("left"),
+                                            self.req.preferences.vastu_profile))
         st.trees += len(variants)
         jobs = []
         for v in variants:
@@ -701,11 +721,36 @@ class LayoutGenerator:
             # layouts best-first and try each distinct staircase position until enough full stacks are found.
             want = self.s.max_candidates * 2
             positions_tried: set[tuple] = set()
-            walk = sorted(ground, key=lambda g: -(g.score + self._stair_bonus(g, n_floors))) \
-                if prefs.vastu_enabled else ground
+            strict = self._strict_vastu()
+            # how many floors repeat the ground floor's rooms (its layout is copied up, and so are its rooms' breaks)
+            reps = 1
+            while reps < n_floors and program(floors_req[reps]) == program(floors_req[reps - 1]):
+                reps += 1
+
+            def house_breaks(g: FloorCandidate) -> int:
+                """The strict Vastu breaks the house built on ``g`` will have, counted as the final ranking counts them:
+                a room's once per floor that repeats it, the staircase's once."""
+                return g.room_breaks * reps + g.stair_breaks
+
+            if strict:
+                # fewest breaks in the finished house first (a well-placed staircase never outranks a misplaced room
+                # that every floor repeats), then the best layout
+                walk = sorted(ground, key=lambda g: (house_breaks(g), -(g.score + self._stair_bonus(g, n_floors))))
+            else:
+                walk = sorted(ground, key=lambda g: -(g.score + self._stair_bonus(g, n_floors))) \
+                    if prefs.vastu_enabled else ground
+            best: int | None = None  # fewest strict breaks among the houses built so far
+            extra = 0
             for g in walk:
-                if len(combos) >= want or time.monotonic() > self.deadline:
+                if time.monotonic() > self.deadline:
                     break
+                if len(combos) >= want:
+                    # strict Vastu: a few more houses while one of them could still break fewer placements
+                    # (only in the first part of the time budget: a fallback run must keep its time)
+                    if (not strict or best is None or house_breaks(g) >= best or extra >= STRICT_EXTRA_STACKS
+                            or self.deadline - time.monotonic() < STRICT_EXTRA_RESERVE * self.s.generation_timeout_seconds):
+                        break
+                    extra += 1
                 cell = self._core(g)
                 if cell not in positions_tried and len(positions_tried) >= MAX_STAIR_POSITIONS:
                     continue
@@ -713,6 +758,9 @@ class LayoutGenerator:
                 chain = stack(g)
                 if chain:
                     combos.append(chain)
+                    if strict:
+                        b = self._house_breaks(chain)
+                        best = b if best is None else min(best, b)
             if not combos and time.monotonic() < self.deadline:
                 combos = self._upper_led(floors_req, n_floors, want)
             if not combos and time.monotonic() < self.deadline:

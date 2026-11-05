@@ -18,7 +18,7 @@ def _load(name: str) -> dict:
 def scenarios() -> list[dict]:
     return [
         {"name": "REPORTED | rental floors G+2 31x40 ft north | 2BHK + dining each, Vastu", "expect": "works",
-         "data": _load("reported_31x40_lobby_door.json"), "checks": ["one_entrance", "shared_stair"]},
+         "data": _load("reported_31x40_lobby_door.json"), "checks": ["one_entrance", "shared_stair", "vastu_best"]},
         {"name": "REPORTED | rental floors G+2 39x28 ft north | 2BHK + dining each, Vastu", "expect": "works",
-         "data": _load("reported_39x28_shared_stair.json"), "checks": ["one_entrance", "shared_stair"]},
+         "data": _load("reported_39x28_shared_stair.json"), "checks": ["one_entrance", "shared_stair", "vastu_best"]},
     ]

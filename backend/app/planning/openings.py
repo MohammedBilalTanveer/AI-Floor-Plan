@@ -57,6 +57,10 @@ class RoomInfo:
     unit: str | None = None
 
 
+# a staircase's way in that spans its whole side (within this) could start the flights at either end
+FOOT_TIE_MM = 300.0
+
+
 class OpeningPlanner:
     def __init__(self, level: int, rooms: list[RoomInfo], walls: list[WallSegment]) -> None:
         self.level = level
@@ -79,6 +83,28 @@ class OpeningPlanner:
             else:
                 lo, hi = max(lo, c.y), min(hi, c.y1)
         return lo, hi
+
+    def _stair_start_along(self, lobby: str, w: WallSegment) -> float | None:
+        """For a stair core's lobby: the point along its outside wall ``w`` nearest where its staircase will start (the
+        end of their shared wall that ``link`` gives the stairs' way in), or None for any other room."""
+        if not lobby.endswith(CORE_LOBBY_SUFFIX):
+            return None
+        for sid, r in sorted(self.rooms.items()):
+            if r.type != "staircase":
+                continue
+            for sw in self.links(lobby, sid):
+                if sw.orientation != w.orientation:
+                    return sw.line  # the stairs beside the lobby: its side against them (their foot is at the road end)
+                lo, hi = self.usable(sw)
+                c = r.clear
+                s_lo, s_hi = (c.x, c.x1) if sw.orientation == "h" else (c.y, c.y1)
+                return lo if lo - s_lo <= s_hi - hi else hi  # behind the lobby: the end the flights start from
+        return None
+
+    def _road_line(self, road: str | None, w: WallSegment) -> float | None:
+        """Where the road-side face of the building is, across ``w`` (None when ``w`` runs along the road)."""
+        lines = [x.line for x in self.walls if road and x.exterior_direction == road and x.orientation != w.orientation]
+        return lines[0] if lines else None
 
     def links(self, a: str, b: str) -> list[WallSegment]:
         """Walls a door between a and b could go through (never a party wall between two dwellings)."""
@@ -214,10 +240,11 @@ class OpeningPlanner:
     # ------------------------------------------------------------ doors
     def plan_doors(self, starts: list[str] | str | None, entrances: list[tuple[str, str, str]], vastu: bool,
                    door_target: Callable[[WallSegment, float, float], float | None] | None = None,
-                   stair_foot: Callable[[str, Opening], Rect] | None = None) -> None:
+                   stair_foot: Callable[[str, Opening], Rect] | None = None, road: str | None = None) -> None:
         """``starts``: where people arrive on an upper floor (its staircases); ``entrances`` = (room_id, world
         direction, door kind) on the ground floor, main entrance first. ``door_target(wall, lo, hi)``: where
-        along that wall's free span the main door should sit (Vastu's good entrance segment), if anywhere."""
+        along that wall's free span the main door should sit (Vastu's good entrance segment), if anywhere. ``road``: the
+        road side (world direction), where the main door is: a staircase's foot goes to the end of its way in nearer it."""
         starts = [starts] if isinstance(starts, str) else list(starts or [])
         reachable: set[str] = set()
         for rid, direction, kind in entrances:
@@ -228,6 +255,10 @@ class OpeningPlanner:
             prefer = "end" if vastu else "center"
 
             def aim(w: WallSegment) -> float | None:
+                # into a stair lobby: right by where the stairs start, so they are the first thing inside the door
+                near = self._stair_start_along(rid, w) if kind == "main_door" else None
+                if near is not None:
+                    return near
                 return door_target(w, *self.usable(w)) if door_target is not None and kind == "main_door" else None
             # hung so it does not stand open across the hall it opens into; failing that, as it fits
             if not any(self.place(w, kind, 1000.0, prefer=prefer, swing_room=rid, corner_gap=450.0, target=aim(w))
@@ -269,6 +300,11 @@ class OpeningPlanner:
                         c = self.rooms[stair].clear
                         s_lo, s_hi = (c.x, c.x1) if w.orientation == "h" else (c.y, c.y1)
                         prefer = "start_flush" if lo - s_lo <= s_hi - hi else "end_flush"
+                        front = self._road_line(road, w)
+                        if front is not None and abs((lo - s_lo) - (s_hi - hi)) <= FOOT_TIE_MM:
+                            # either end can be the foot: the one nearer the road, where the main door is, so the
+                            # stairs start right inside the entrance (the same end on every floor, so flights stack)
+                            prefer = "start_flush" if abs(lo - front) <= abs(hi - front) else "end_flush"
                     op = self.place(w, kind, width, prefer=prefer, swing_room=sw, min_width=min_width, strict=strict,
                                     within=within)
                     if op is not None:

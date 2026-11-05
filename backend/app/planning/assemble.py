@@ -166,7 +166,7 @@ def build_floor(level: int, name: str, rooms: list[RoomInstance], cells: dict[st
     aim = (lambda w, lo, hi: main_door_target(fp, w, lo, hi)) if vastu and entrances else None
     def foot(stair_id: str, first: Opening) -> Rect:  # the floor landing the stair's first opening gives it
         return floor_landing(stair_geometry(stair_id, clears[stair_id], first, level, floors, wall, lowest))
-    planner.plan_doors(starts, entrances, vastu, door_target=aim, stair_foot=foot)
+    planner.plan_doors(starts, entrances, vastu, door_target=aim, stair_foot=foot, road=plot.road_side)
     planner.plan_windows(ventilation)
 
     geoms: list[RoomGeometry] = []

@@ -185,13 +185,17 @@ def test_two_key_rooms_wanting_the_same_corner_are_reported_as_a_conflict():
 
 
 def test_every_unmet_or_partly_met_vastu_placement_is_stated_with_the_plan(two_floor_outcome):
-    from app.rules.vastu import vastu_gaps
+    from app.rules.vastu import grouped, vastu_gaps
     from app.services.serialize import candidate_summary
 
     for c in two_floor_outcome.candidates:
         gaps = vastu_gaps(c.vastu)
-        missed = [o for o in c.vastu.outcomes if o.outcome == "not_met"]
-        partly = [o for o in c.vastu.outcomes if o.outcome == "partly_met"]
+        # a placement repeated on every floor is stated once, "(all floors)"
+        placements = grouped(c.vastu.outcomes)
+        missed = [o for o in placements if o.outcome == "not_met"]
+        partly = [o for o in placements if o.outcome == "partly_met"]
         assert [g["outcome"] for g in gaps] == ["not_met"] * len(missed) + ["partly_met"] * len(partly)
         assert all(g["text"] and "Vastu:" not in g["text"] for g in gaps)
-        assert candidate_summary(c, "p", 1, with_previews=False)["vastu"]["gaps"] == gaps
+        summary = candidate_summary(c, "p", 1, with_previews=False)["vastu"]
+        assert summary["gaps"] == gaps
+        assert summary["not_met"] == len(missed) and summary["partly_met"] == len(partly)

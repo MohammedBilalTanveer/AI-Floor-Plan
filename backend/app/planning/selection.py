@@ -9,7 +9,7 @@ from app.domain.metrics import LayoutMetrics
 from app.domain.plan import BuildingPlan, FloorPlan
 from app.planning.metrics import WALK_TO_STAIR_OK_M, analyse
 from app.planning.scoring import score_candidate
-from app.rules.vastu import ZONE_NAMES, not_met_text
+from app.rules.vastu import ZONE_NAMES, grouped, not_met_text
 from app.schemas.requirements import Preferences
 
 
@@ -80,10 +80,11 @@ def vastu_tier(c: Candidate) -> int:
 
 
 def rank_tier(c: Candidate) -> int:
-    """The order strict Vastu ranks plans in: its breaks, plus one for a plan with a major layout flaw (a huge lobby,
-    stairs reached through a bedroom ...), so one Vastu break fewer never buys a plan that does not work."""
-    flawed = c.metrics is not None and bool(c.metrics.major)
-    return vastu_tier(c) + (1 if flawed and c.vastu.enabled and c.vastu.strict else 0)
+    """The order strict Vastu ranks plans in: its breaks, plus one for each major layout flaw (a huge lobby, stairs
+    reached through a bedroom, a passage leading nowhere ...), counted like the breaks (once per floor it is on), so
+    Vastu breaks fewer never buy a plan that does not work."""
+    flaws = len(c.metrics.major) if c.metrics is not None else 0
+    return vastu_tier(c) + (flaws if c.vastu.enabled and c.vastu.strict else 0)
 
 
 def select_final(out: list[Candidate], k: int) -> list[Candidate]:
@@ -277,7 +278,7 @@ def highlights(plan: BuildingPlan, vastu: VastuReport, score, metrics: LayoutMet
     if metrics is not None and metrics.total.net_m2:
         out.append(f"{metrics.total.required_efficiency * 100:.0f}% of the usable area is in the rooms asked for")
     if vastu.enabled:
-        scored = [o for o in vastu.outcomes if o.outcome != "not_evaluated"]
+        scored = [o for o in grouped(vastu.outcomes) if o.outcome != "not_evaluated"]  # once per placement, as listed
         met = [o for o in scored if o.outcome == "met"]
         if vastu.strict and not vastu.violations:
             out.append("Vastu: no placement Vastu advises against")
@@ -295,11 +296,11 @@ def compromises(plan: BuildingPlan, report: ValidationReport, vastu: VastuReport
     if metrics is not None:
         out += [d.message for d in metrics.major]
     if vastu.enabled:
-        out += vastu.violations  # strict Vastu: what it rules out comes first
+        out += list(dict.fromkeys(vastu.violations))  # strict Vastu: what it rules out comes first (once each)
         for o in vastu.outcomes:
             if o.outcome == "not_met" and not_met_text(o) not in out:
                 out.append(not_met_text(o))
-    return out[:10]
+    return list(dict.fromkeys(out))[:10]  # a warning repeated on every floor is listed once
 
 
 def assemble_candidate(plan: BuildingPlan, report: ValidationReport, vastu: VastuReport, prefs: Preferences,

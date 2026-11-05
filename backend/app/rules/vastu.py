@@ -22,6 +22,7 @@ estimate and the final grade use the same rules.
 from __future__ import annotations
 
 import json
+import re
 from functools import lru_cache
 from pathlib import Path
 
@@ -191,6 +192,7 @@ def evaluate_vastu(plan: BuildingPlan, enabled: bool, profile_id: str = "vastu-c
                                          max(c.x1 for c in cells), max(c.y1 for c in cells))
             label = "Common parts" if u == COMMON else f"Home {u.upper()}" if len(u) == 1 else u[0].upper() + u[1:]
             outcomes += _outcomes(plan, prof, g, frame, u, f"{label}: ")
+    _shared_stair_note(plan, outcomes)
     scored = [o for o in outcomes if o.outcome in VALUE]
     total_w = sum(o.weight for o in scored)
     score = round(max(0.0, 100 * sum((o.credit if o.credit is not None else VALUE[o.outcome]) * o.weight
@@ -202,6 +204,35 @@ def evaluate_vastu(plan: BuildingPlan, enabled: bool, profile_id: str = "vastu-c
                        gaps=_gap_list(outcomes),
                        conflicts=list(dict.fromkeys(o.title.split(": ")[0] + ": " + o.conflict if ": " in o.title else o.conflict
                                                     for o in outcomes if o.conflict)))
+
+
+# the zones along each side of the house: where a staircase that must stand at the entrance on that side can be
+SIDE_ZONES: dict[str, tuple[str, ...]] = {"north": ("NW", "N", "NE"), "east": ("NE", "E", "SE"),
+                                          "south": ("SE", "S", "SW"), "west": ("NW", "W", "SW")}
+
+
+def _shared_stair_note(plan: BuildingPlan, outcomes: list[VastuOutcome]) -> None:
+    """A staircase shared by separate homes stands at the entrance lobby, on the road side: on some roads Vastu's
+    preferred stair zones cannot be reached there at all. Say so plainly on its outcome (and as a competing-corners
+    note) instead of leaving a bare "not met". Mutates ``outcomes`` in place."""
+    ground = plan.floor(0)
+    if ground is None or not ground.entrance_room_id or not ground.entrance_room_id.endswith("_clobby"):
+        return
+    side = plan.plot.road_side
+    reach = SIDE_ZONES.get(side, ())
+    for o in outcomes:
+        if o.rule_id != "V-STAIR" or o.outcome == "met" or not reach:
+            continue
+        best = next((z for z in o.preferred_zones if z in reach), None) or \
+            next((z for z in o.acceptable_zones if z in reach), None)
+        if best is None:
+            continue
+        here = "it is there" if o.actual_zone == best else f"the {ZONE_NAMES[best]} would be better"
+        note = (f"Shared by separate homes, the staircase stands at the entrance on the {side} side, where it can only be "
+                f"in the {zones_text(list(reach))}: the {ZONE_NAMES[best]} is the best Vastu allows there ({here}).")
+        o.explanation += " " + note
+        o.conflict = o.conflict or (f"Shared staircase at the entrance on a {side}-facing plot: the {ZONE_NAMES[best]} "
+                                    f"is the best Vastu allows there.")
 
 
 def centre_contents(rooms, centre: Rect) -> str:
@@ -379,8 +410,39 @@ def gap_text(o: VastuOutcome) -> str:
     return f"{who}: {o.explanation.split('. ')[0]}"
 
 
+FLOOR_SUFFIX = re.compile(r" \(([^()]*)\)$")  # "Bedroom 2 (First Floor)" -> "First Floor"
+
+
+def grouped(outcomes: list[VastuOutcome]) -> list[VastuOutcome]:
+    """One outcome per design decision: the same room with the same result on floors that repeat each other reads as
+    one, titled "(all floors)" (or the floors it is on), instead of once per floor."""
+    levels = sorted({o.level for o in outcomes if o.level is not None})
+    groups: dict[tuple, list[VastuOutcome]] = {}
+    for o in outcomes:
+        m = FLOOR_SUFFIX.search(o.title) if o.level is not None else None
+        key = (o.rule_id, o.outcome, o.actual_zone, o.title[:m.start()], o.share_pct) if m else (id(o),)
+        groups.setdefault(key, []).append(o)
+    out = []
+    for key, same in groups.items():
+        o = same[0]
+        if len(same) > 1:
+            same.sort(key=lambda x: x.level)
+            where = ("all floors" if [x.level for x in same] == levels
+                     else ", ".join(FLOOR_SUFFIX.search(x.title).group(1) for x in same))  # type: ignore[union-attr]
+            o = o.model_copy(update={"title": f"{key[3]} ({where})", "room_ids": [i for x in same for i in x.room_ids]})
+        out.append(o)
+    return out
+
+
+def outcome_counts(outcomes: list[VastuOutcome]) -> dict[str, int]:
+    """Placements met / partly met / not met, a placement repeated on every floor counted once (as listed)."""
+    g = grouped(outcomes)
+    return {"met": sum(1 for o in g if o.outcome == "met"), "partly_met": sum(1 for o in g if o.outcome == "partly_met"),
+            "not_met": sum(1 for o in g if o.outcome == "not_met"), "total": len(g)}
+
+
 def _gap_list(outcomes: list[VastuOutcome]) -> list[dict[str, str]]:
-    gaps = [o for o in outcomes if o.outcome in ("not_met", "partly_met")]
+    gaps = [o for o in grouped(outcomes) if o.outcome in ("not_met", "partly_met")]
     gaps.sort(key=lambda o: (o.outcome != "not_met", -o.weight, o.title))
     return [{"outcome": o.outcome, "title": o.title, "text": gap_text(o)} for o in gaps]
 
