@@ -84,6 +84,9 @@ SOLVE_BATCH = 8
 # a dog-leg staircase and a house lift never need more than this: a bigger cell is wasted floor (on a stilt
 # floor the parking takes the rest; elsewhere the halls and rooms do)
 STAIR_CAP_M2 = 12.0
+# with a lift beside the stair lobby, the staircase behind them is as wide as both (about 3.1 m by 3.8 m and more):
+# a 12 m2 cap ruled out every lift core on most plots
+STAIR_CAP_LIFT_M2 = 15.0
 LIFT_CAP_M2 = 4.0
 TWIN_NOTES = {
     "mirrored": "Mirrored twins: the two homes are mirror images, meeting at the party wall",
@@ -211,6 +214,12 @@ SHARED_STAIR_FAILED = ("Every floor has its own kitchen, so each floor is a sepa
                        "staircase is inside the home.")
 
 
+CAR_LIFT_WITH_LIFT = ("On this {width} wide front, the car lift's bay for the basement parking (about 2.8 m wide, on the road), "
+                      "the stair lobby with the passenger lift (about 3.4 m) and the home's living room cannot stand side by "
+                      "side. Parking at ground level (an open stilt floor, the homes from the first floor up) needs no car "
+                      "lift and keeps the passenger lift; or plan the house without the lift.")
+
+
 def separate_homes(req: NormalizedRequirements) -> bool:
     """Whether the floors are separate homes (family or rental floors): two or more floors each have a kitchen. Their
     staircase is shared, so it can never move inside one of the homes."""
@@ -274,6 +283,7 @@ class LayoutGenerator:
         main = self.context.entrances[0].direction
         self.entry_side = next(s for s in ("front", "rear", "left", "right") if self.frame.world_direction(s) == main)
         self.floor_use = {f.level: f.use for f in req.floors}  # "parking": a stilt floor
+        self.has_lift = any(r.type == "lift" for f in req.floors for r in f.rooms)
         self.lowest = min((f.level for f in req.floors), default=0)  # -1 with a basement
         # a solved layout's left/right mirror image is only valid when both sides are alike
         self.mirror_free = self.local_sides["left"] == self.local_sides["right"]
@@ -441,7 +451,7 @@ class LayoutGenerator:
         # should take the space). The relaxed retry lifts these caps.
         if not self.strict_caps:
             return None
-        vertical = {"staircase": (STAIR_CAP_M2, None), "lift": (LIFT_CAP_M2, None)}
+        vertical = {"staircase": (STAIR_CAP_LIFT_M2 if self.has_lift else STAIR_CAP_M2, None), "lift": (LIFT_CAP_M2, None)}
         if level == 0 and self.floor_use.get(0) != "parking":
             # an ordinary ground floor's halls may be as large as the plan makes them (a wide one is named as the
             # dining or family area it is, planning/halls.py); but spare space must not pile into a bathroom (a
@@ -744,7 +754,9 @@ class LayoutGenerator:
         # for a stair core of its own, the staircase inside the home, as a builder would
         compact = compact_stair(self.req)
         inside = None if compact or separate_homes(self.req) else stair_inside(self.req)
-        if out.infeasibility is not None and separate_homes(self.req) and stair_inside(self.req) is not None:
+        if out.infeasibility is not None and self._car_lift_with_lift():
+            out.infeasibility["message"] = CAR_LIFT_WITH_LIFT.format(width=format_length(self.wfp, self.unit))
+        elif out.infeasibility is not None and separate_homes(self.req) and stair_inside(self.req) is not None:
             out.infeasibility["message"] = SHARED_STAIR_FAILED
         for alt_req, why in ((compact, "compact staircase"), (inside, "staircase inside the home")):
             if alt_req is None:
@@ -1198,6 +1210,13 @@ class LayoutGenerator:
                 combos.append([chain[lvl] for lvl in range(n_floors)])
         return combos
 
+    def _car_lift_with_lift(self) -> bool:
+        """Basement parking below ground (its car lift needs a bay on the road) and a passenger lift in one house."""
+        below = next((f for f in self.req.floors if f.level < 0), None)
+        ground = next((f for f in self.req.floors if f.level == 0), None)
+        return (self.has_lift and below is not None and ground is not None and ground.use != "parking"
+                and any(r.type == "parking" for r in below.rooms) and any(r.type == "parking" for r in ground.rooms))
+
     def _infeasibility(self, floors_req: dict[int, list[RoomInstance]]) -> dict:
         fp_m2 = self.wfp * self.dfp / 1e6
         per_floor = []
@@ -1222,7 +1241,7 @@ class LayoutGenerator:
             for r in biggest:
                 suggestions.append(f"Try without '{r.name}' on {floor_name(lvl)} or lower its target size.")
         kitchens = sorted(lvl for lvl, rooms in floors_req.items() if any(r.type == "kitchen" for r in rooms))
-        if len(kitchens) > 1 and self.req.house_type not in ("flats_per_floor", "apartment"):
+        if len(kitchens) > 1 and self.req.house_type not in ("flats_per_floor", "apartment") and not separate_homes(self.req):
             # one family's home rarely needs a kitchen on every floor, and each one takes a room's worth of space
             suggestions.insert(1 if suggestions and "lift" in suggestions[0] else 0,
                                f"There is a kitchen on {len(kitchens)} floors. One kitchen (on the ground floor) leaves "
@@ -1232,6 +1251,8 @@ class LayoutGenerator:
             suggestions.insert(0, f"The lift stands behind the staircase as one block about 2 m wide and 5.3 m deep; on a "
                                   f"{format_length(self.wfp, self.unit)} wide home that leaves too little room for the other "
                                   "rooms. Try without the lift, or with fewer rooms on the upper floors.")
+        if self._car_lift_with_lift():
+            suggestions.insert(0, CAR_LIFT_WITH_LIFT.format(width=format_length(self.wfp, self.unit)))
         if self.wfp < 7000:
             suggestions.append("The buildable frontage is narrow; fewer rooms side by side (or smaller minimum widths) help.")
         if self.req.setbacks_mm and any(v > 0 for v in self.req.setbacks_mm.values()):

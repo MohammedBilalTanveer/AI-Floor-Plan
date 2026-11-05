@@ -44,6 +44,13 @@ def proposals(inp: RequirementsInput) -> list[Alternative]:
     b = base.get("building") or {}
     out: list[Alternative] = []
 
+    if b.get("basement") and b.get("basement_use") == "parking" and b.get("basement_level", "below") == "below":
+        # a car lift's bay on the road is what the plot often cannot spare: cars on an open ground floor need none
+        d = copy.deepcopy(base)
+        d["building"]["basement_level"] = "ground"
+        out.append(Alternative("ground_parking", "Parking at ground level instead of a car lift",
+                               "An open stilt floor for the cars, with the homes from the first floor up; no car lift is "
+                               "needed, and the passenger lift stays.", d))
     kitchens = sorted(f["level"] for f in base.get("floors", []) if any(r.get("type") == "kitchen" for r in _rooms(f)))
     dining = [f["level"] for f in base.get("floors", []) if f["level"] >= 0 and any(r.get("type") == "dining" for r in _rooms(f))
               and any(r.get("type") == "living" for r in _rooms(f))]

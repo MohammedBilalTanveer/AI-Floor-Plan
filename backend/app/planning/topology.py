@@ -642,28 +642,44 @@ def _stilt_family(rooms: list[RoomInstance], wall: WallSpec) -> list[LayoutVaria
     def add(column: Node) -> None:
         out.append(LayoutVariant(split("u", [column, Leaf(main.id)]), "stilt", []))
 
-    c, rear = _group_node(core, False), [Leaf(r.id) for r in behind]
-    if len(behind) == 1:
-        # the core column between the two open areas (a stair set in the middle of the house above)
-        cols = [c] + ([split("v", services + [c]), split("v", [c] + services)] if services else [])
-        for col in cols:
-            out.append(LayoutVariant(split("u", [Leaf(main.id), col, rear[0]]), "stilt", []))
-    if core.kind == "lobbycore":
-        # the core carries its own lobby (in front, on the road, the lift beside it): the same core as on every
-        # floor above, so the staircase and lift stand in one place all the way up
-        if not services:
-            add(split("v", [c] + rear))
+    rear = [Leaf(r.id) for r in behind]
+    # a core with a lift: its lobby on either side of the lift, so it faces whichever side the floors above enter
+    # their homes from (mirroring after solving puts the core against either wall)
+    cores = [_group_node(core, False)]
+    if core.kind == "lobbycore" and len(core.ids) == 3:
+        cores.append(_core_node(core, True))
+    for c in cores:
+        if len(behind) == 1:
+            # the core column between the two open areas (a stair set in the middle of the house above)
+            cols = [c] + ([split("v", services + [c]), split("v", [c] + services)] if services else [])
+            for col in cols:
+                out.append(LayoutVariant(split("u", [Leaf(main.id), col, rear[0]]), "stilt", []))
+            # ... with open parking behind the core too, so the staircase keeps its own length instead of running to the
+            # rear wall (a core with a lift, wider than a bare staircase, is often set mid-front by the floors above); a
+            # store beside the core opens onto its lobby
+            extra = auto_room(main.level, "parking", "Parking (behind core)", main.unit)
+            svc_cols = [split("u", services + [c]), split("u", [c] + services)] if services else []
+            for col in [c] + svc_cols:
+                out.append(LayoutVariant(split("u", [Leaf(main.id), split("v", [col, Leaf(extra.id)]), rear[0]]), "stilt",
+                                         [extra]))
+        if core.kind == "lobbycore":
+            # the core carries its own lobby (in front, on the road, the lift beside it): the same core as on every
+            # floor above, so the staircase and lift stand in one place all the way up
+            if not services:
+                add(split("v", [c] + rear))
+                if rear:
+                    add(split("v", [c, split("u", rear)]))
+                continue
+            svc = split("v", services)
+            add(split("v", [split("u", [c, svc])] + rear))
+            add(split("v", [split("u", [svc, c])] + rear))
+            add(split("v", [c] + services + rear))
+            add(split("v", services + [c] + rear))  # the core behind them (a basement under a stair set back)
             if rear:
-                add(split("v", [c, split("u", rear)]))
-            return out
-        svc = split("v", services)
-        add(split("v", [split("u", [c, svc])] + rear))
-        add(split("v", [split("u", [svc, c])] + rear))
-        add(split("v", [c] + services + rear))
-        add(split("v", services + [c] + rear))  # the core behind them (a basement under a stair set back)
-        if rear:
-            add(split("v", [c, split("u", services + rear)]))
+                add(split("v", [c, split("u", services + rear)]))
+    if core.kind == "lobbycore":
         return out
+    c = cores[0]
     fronts = [Leaf(lobby.id)] if not services else [split("u", [Leaf(lobby.id)] + services),
                                                    split("u", services + [Leaf(lobby.id)])]
     for front in fronts:

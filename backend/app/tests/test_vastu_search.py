@@ -244,3 +244,37 @@ def test_changes_that_could_meet_vastu_better_are_proposed():
     rental = RequirementsInput.model_validate(json.loads((SCENARIOS / "reported_39x28_shared_stair.json").read_text(
         encoding="utf-8")))
     assert [p.key for p in vastu_proposals(rental)] == ["living_dining_vastu"]  # separate homes: no inside stair
+
+
+# ---------------------------------------------------------------- lift with parking
+def _lift_brief(level: str):
+    data = json.loads((SCENARIOS / "reported_30x42_lift_basement.json").read_text(encoding="utf-8"))
+    data["building"]["basement_level"] = level
+    return validate_requirements(RequirementsInput.model_validate(data)).normalized
+
+
+def test_a_lift_with_parking_at_ground_level_fits_a_30_ft_plot():
+    """The parking floor's lift core may face either way and stand mid-front with parking behind it, so it meets the
+    homes above wherever their stair core is (it failed on every arrangement before)."""
+    out = LayoutGenerator(_lift_brief("ground"), settings(generation_workers=4)).run()
+    assert out.candidates
+    c = out.candidates[0]
+    for fl in c.plan.floors:
+        assert any(r.type == "lift" for r in fl.rooms)
+
+
+def test_a_car_lift_and_a_lift_that_cannot_fit_say_why_and_offer_ground_parking():
+    from app.services.alternatives import proposals
+    from scripts.scenarios.reported import _load
+
+    out = LayoutGenerator(_lift_brief("below"), settings(generation_workers=4)).run()
+    assert not out.candidates
+    assert "car lift" in out.infeasibility["message"] and "ground level" in out.infeasibility["message"]
+    assert not any("One kitchen" in x for x in out.infeasibility["suggestions"])  # separate homes: never one kitchen
+    keys = [p.key for p in proposals(RequirementsInput.model_validate(_load("reported_30x42_lift_basement.json")))]
+    assert keys[0] == "ground_parking"
+
+
+def test_a_lift_core_may_have_a_larger_staircase():
+    assert G.STAIR_CAP_LIFT_M2 > G.STAIR_CAP_M2
+    assert LayoutGenerator(_lift_brief("ground"), settings())._caps(1)["staircase"][0] == G.STAIR_CAP_LIFT_M2

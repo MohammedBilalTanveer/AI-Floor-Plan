@@ -21,4 +21,14 @@ def scenarios() -> list[dict]:
          "data": _load("reported_31x40_lobby_door.json"), "checks": ["one_entrance", "shared_stair", "vastu_best"]},
         {"name": "REPORTED | rental floors G+2 39x28 ft north | 2BHK + dining each, Vastu", "expect": "works",
          "data": _load("reported_39x28_shared_stair.json"), "checks": ["one_entrance", "shared_stair", "vastu_best"]},
+        # a car lift's bay, a lift core and the living room do not fit across 30 ft: a clear reason and tested fixes
+        {"name": "REPORTED | lift + basement parking below, 30x42 ft north | 2BHK + dining x3", "expect": "fails",
+         "data": _load("reported_30x42_lift_basement.json")},
+        {"name": "REPORTED | lift + parking at ground level, 30x42 ft north | 2BHK + dining x3", "expect": "works",
+         "data": _ground_parking(_load("reported_30x42_lift_basement.json")), "checks": ["one_entrance"]},
     ]
+
+
+def _ground_parking(d: dict) -> dict:
+    d["building"]["basement_level"] = "ground"
+    return d
