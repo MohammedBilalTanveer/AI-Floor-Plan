@@ -67,6 +67,8 @@ export interface RequirementsInput {
     vastu_enabled: boolean;
     vastu_profile: string;
     vastu_strength: "low" | "balanced" | "high";
+    /** the Vastu placements that matter most to the user (their rules count double) */
+    vastu_focus?: VastuFocus[];
     ventilation_priority: Level3;
     circulation_priority: Level3;
     privacy_priority: Level3;
@@ -325,6 +327,8 @@ export interface Job {
   result: null | {
     candidates?: CandidateSummary[]; stats?: any; dropped_rooms?: string[]; assumptions?: Assumption[];
     requirements_findings?: Finding[]; validation?: RequirementsValidation;
+    /** changes tested after the plans were made that meet Vastu clearly better (checked in the background) */
+    vastu_alternatives?: PlanAlternative[]; vastu_alternatives_pending?: boolean;
   };
   error: null | { code: string; message: string; infeasibility?: Infeasibility; alternatives?: PlanAlternative[] };
 }
@@ -332,6 +336,8 @@ export interface Job {
 /** A change to the request that was tested after a failed generation and produces plans. */
 export interface PlanAlternative {
   key: string; title: string; detail: string; options: number; dropped_rooms: string[]; requirements: RequirementsInput;
+  /** for a Vastu suggestion: its first plan's Vastu score and strict breaks */
+  vastu_score?: number; breaks?: number;
 }
 
 export interface Infeasibility {
@@ -382,3 +388,5 @@ export type EditCommand =
   | { type: "rename_room"; level: number; room_id: string; name: string }
   | { type: "swap_rooms"; level: number; room_a: string; room_b: string }
   | { type: "move_wall"; level: number; room_id: string; side: Direction; delta_mm: number };
+
+export type VastuFocus = "main_entrance" | "kitchen" | "master_bedroom" | "staircase" | "pooja" | "living";

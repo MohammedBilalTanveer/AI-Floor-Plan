@@ -48,10 +48,21 @@ DEFAULT_GRADING = {"met": 0.85, "partly": 0.4, "acceptable_factor": 0.5, "full_c
 
 @lru_cache
 def load_profile(profile_id: str) -> dict:
-    path = PROFILE_DIR / f"{profile_id}.json"
+    """A Vastu rule profile. After a "+", the placements the user marked as most important
+    ("vastu-common+kitchen,master_bedroom"): their rules weigh FOCUS_FACTOR times as much."""
+    base, _, focus = profile_id.partition("+")
+    path = PROFILE_DIR / f"{base}.json"
     if not path.is_file() or path.parent != PROFILE_DIR:
         raise KeyError(profile_id)
-    return json.loads(path.read_text(encoding="utf-8"))
+    prof = json.loads(path.read_text(encoding="utf-8"))
+    keys = {k for k in focus.split(",") if k}
+    for rule in prof["rules"]:
+        if rule["applies_to"] in keys:
+            rule["weight"] = rule["weight"] * FOCUS_FACTOR
+    return prof
+
+
+FOCUS_FACTOR = 2.0  # how much more a placement the user marked as most important weighs
 
 
 def available_profiles() -> list[dict]:
@@ -122,13 +133,22 @@ def door_spot(frame: Rect, side: Direction, orientation: str, line: float, lo: f
 
 
 def main_door_target(frame: Rect, w: WallSegment, lo: float, hi: float, width: float = 1000.0,
-                     profile_id: str = "vastu-common") -> float | None:
+                     profile_id: str = "vastu-common", good_only: bool = False) -> float | None:
     """Where along an outside wall (its free span ``lo``..``hi``) the main door best sits for Vastu (see
-    ``door_spot``). None when the wall is too short to choose or has no outside direction."""
+    ``door_spot``). None when the wall is too short to choose or has no outside direction; with ``good_only``, also
+    when that spot is not on one of the side's traditionally good padas."""
     if w.exterior_direction is None:
         return None
     spot = door_spot(frame, w.exterior_direction, w.orientation, w.line, lo, hi, width, profile_id)
-    return spot[1] if spot else None
+    if spot is None:
+        return None
+    if good_only:
+        prof = load_profile(profile_id)
+        rule = next(r for r in prof["rules"] if r["applies_to"] == "main_entrance")
+        x, y = (spot[1], w.line) if w.orientation == "h" else (w.line, spot[1])
+        if not entrance_grade(prof, rule, frame, x, y, w.exterior_direction)[3]:
+            return None
+    return spot[1]
 
 
 def zone_frame(plan: BuildingPlan, profile: dict) -> Rect:
@@ -193,6 +213,7 @@ def evaluate_vastu(plan: BuildingPlan, enabled: bool, profile_id: str = "vastu-c
             label = "Common parts" if u == COMMON else f"Home {u.upper()}" if len(u) == 1 else u[0].upper() + u[1:]
             outcomes += _outcomes(plan, prof, g, frame, u, f"{label}: ")
     _shared_stair_note(plan, outcomes)
+    _road_side_notes(plan, outcomes)
     scored = [o for o in outcomes if o.outcome in VALUE]
     total_w = sum(o.weight for o in scored)
     score = round(max(0.0, 100 * sum((o.credit if o.credit is not None else VALUE[o.outcome]) * o.weight
@@ -233,6 +254,36 @@ def _shared_stair_note(plan: BuildingPlan, outcomes: list[VastuOutcome]) -> None
         o.explanation += " " + note
         o.conflict = o.conflict or (f"Shared staircase at the entrance on a {side}-facing plot: the {ZONE_NAMES[best]} "
                                     f"is the best Vastu allows there.")
+
+
+def _road_side_notes(plan: BuildingPlan, outcomes: list[VastuOutcome]) -> None:
+    """Rooms the plan must put on the road side for the house to work: the living room when it is the entrance hall
+    (the main door opens into it) and the car parking. Where Vastu prefers them elsewhere, say why plainly on their
+    outcome (and as a competing-corners note). Mutates ``outcomes`` in place."""
+    ground = plan.floor(0)
+    side = plan.plot.road_side
+    reach = SIDE_ZONES.get(side, ())
+    if ground is None or not reach:
+        return
+    on_road = {r.id for r in ground.rooms if side in (r.exterior_sides or [])}
+    for o in outcomes:
+        if o.outcome == "met" or not o.room_ids or o.level not in (0, None) or o.room_ids[0] not in on_road:
+            continue
+        if o.rule_id == "V-LIVING" and ground.entrance_room_id == o.room_ids[0]:
+            note = (f"The living room is the entrance hall here, so it stands on the road ({side}) side; Vastu prefers it "
+                    f"in the {zones_text(o.preferred_zones)}. An entrance foyer would let it move to the rear.")
+            conflict = f"Entrance hall on a {side}-facing plot: the living room faces the road."
+        elif o.rule_id == "V-PARKING":
+            best = next((z for z in o.preferred_zones if z in reach), None) or \
+                next((z for z in o.acceptable_zones if z in reach), None)
+            where = f"the {ZONE_NAMES[best]} is the best Vastu allows there" if best else "none of them is one Vastu prefers"
+            note = (f"Car parking has to be on the road ({side}) side, where it can only be in the {zones_text(list(reach))}: "
+                    f"{where}.")
+            conflict = f"Parking on a {side}-facing plot: it must stand on the road side."
+        else:
+            continue
+        o.explanation += " " + note
+        o.conflict = o.conflict or conflict
 
 
 def centre_contents(rooms, centre: Rect) -> str:

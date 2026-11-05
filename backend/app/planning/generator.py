@@ -32,7 +32,7 @@ from app.domain.units import floor_units, format_area, format_length, snap_step_
 from app.planning.assemble import build_floor
 from app.planning.halls import name_wide_halls
 from app.planning.trace import Explored, explain, passage_m2
-from app.planning.prerank import WASTED_PASSAGE_RANK, AnchorEstimator, VastuEstimator, wasted_passages
+from app.planning.prerank import WASTED_PASSAGE_RANK, AnchorEstimator, VastuEstimator, approx_cells, wasted_passages
 from app.planning.scoring import score_candidate
 from app.planning.selection import assemble_candidate, diverse, select_final
 from app.planning.solver import CORE_LOBBY_DEPTH_CAP, JointPart, solve_joint, solve_tree
@@ -43,12 +43,14 @@ from app.planning.topology import (
     entrance_room,
     enumerate_layouts,
     floor_unit,
+    CELL_POS,
     CORE_LOBBY,
+    ZoneSeeds,
     side_entry,
     stair_lobby,
     structural_check,
 )
-from app.planning.tree import mirror, relabel, signature, touching
+from app.planning.tree import leaves, mirror, relabel, signature, touching
 from app.rules.vastu import STRICT_STRENGTHS, evaluate_vastu, grading, load_profile, room_credit, violations
 from app.schemas.requirements import Assumption, NormalizedRequirements, RoomInstance
 from app.services.requirements import floor_name
@@ -105,6 +107,18 @@ LAYOUT_FIRST_STACKS = 3
 STRICT_EXTRA_STACKS = 12
 STRICT_EXTRA_RESERVE = 0.5  # ... and only while at least this share of the time budget is left
 STAIR_RULE = "V-STAIR"
+# Strict Vastu: the solver pulls each room towards its preferred zone (cost per grid unit of the room outside it, per unit
+# of the rule's weight; a kitchen's rule weighs 3). Measured over the Vastu scenarios, weaker pulls changed nothing (room
+# sizes outweigh them) and in Balanced mode a pull this strong cost one plan nine Vastu points, so only Strict uses it.
+VASTU_PULL = {"low": 0.0, "balanced": 0.0, "high": 40000.0}
+# Vastu: after the search, the best layouts are tried again with two rooms swapped (the most promising swaps by the Vastu
+# estimate only). The entrance hall, staircase, lobbies, parking and passages stay put.
+PULL_TIME_SHARE = 0.5  # of a solve's time budget, for the pulled re-solve (a refinement of a layout already sized)
+SWAPPABLE = frozenset({"bedroom", "bathroom", "kitchen", "dining", "study", "pooja", "store", "utility", "family_lounge"})
+SWAP_BASES = 5
+SWAPS_PER_BASE = 2
+SWAP_MAX = 10
+SWAP_MIN_GAIN = 0.02  # the estimated Vastu gain (on a -1..1 scale) a swap must promise to be solved
 
 
 class GenerationCancelled(Exception):
@@ -141,6 +155,8 @@ class FloorStats:
     invalid: Counter = field(default_factory=Counter)
     valid: int = 0
     seconds: float = 0.0
+    pulled: int = 0  # strict Vastu: arrangements also sized with the rooms pulled towards their zones
+    swaps: int = 0  # Vastu: layouts tried again with two rooms swapped
 
 
 @dataclass
@@ -333,6 +349,87 @@ class LayoutGenerator:
         # strict Vastu: a floor that breaks it is tried after the floors that follow it (never removed)
         return sc.total - STRICT_FLOOR_PENALTY * len(vastu.violations)
 
+    def _swap_jobs(self, out: list[FloorCandidate], make_job, level: int, n_floors: int) -> list:
+        """Solve jobs for the best floor layouts with two rooms swapped, when the estimate says the swap brings the rooms
+        nearer their Vastu zones: the SWAP_BASES best distinct arrangements, the SWAPS_PER_BASE most promising swaps each."""
+        prefs = self.req.preferences
+        if not prefs.vastu_enabled or level < 0 or self.floor_use.get(level) == "parking":
+            return []
+        est = VastuEstimator(prefs.vastu_profile, self.frame, self.u0, self.v0, self.wfp, self.dfp, self.plot.footprint,
+                             n_floors if level == 0 else 1, ground=level == 0)
+        bases: list[FloorCandidate] = []
+        seen: set[str] = set()
+        for fc in sorted(out, key=lambda c: -c.score):
+            sig = signature(fc.variant.tree)
+            if sig not in seen and not fc.variant.alternative:
+                seen.add(sig)
+                bases.append(fc)
+            if len(bases) >= SWAP_BASES:
+                break
+        jobs, tried = [], set(seen)
+        for fc in bases:
+            tree, rmap = fc.variant.tree, {r.id: r for r in fc.rooms}
+            movable = [rid for rid in leaves(tree) if rid in rmap and rmap[rid].type in SWAPPABLE]
+            base = est.estimate(tree, rmap, fc.mirrored)
+            ranked = []
+            for i, a in enumerate(movable):
+                for b in movable[i + 1:]:
+                    if rmap[a].type == rmap[b].type and rmap[a].is_master == rmap[b].is_master:
+                        continue  # two of a kind: the same plan
+                    t = relabel(tree, {a: b, b: a})
+                    sig = signature(t)
+                    if sig in tried:
+                        continue
+                    gain = est.estimate(t, rmap, fc.mirrored) - base
+                    if gain > SWAP_MIN_GAIN:
+                        ranked.append((gain, sig, t))
+            for _gain, sig, t in sorted(ranked, key=lambda x: (-x[0], x[1]))[:SWAPS_PER_BASE]:
+                tried.add(sig)
+                job = make_job(LayoutVariant(t, fc.variant.family, fc.variant.extra_rooms, alternative=True), count=False)
+                if job is not None:
+                    jobs.append(job)
+        return jobs[:SWAP_MAX]
+
+    def _zoner(self, level: int, n_floors: int, explicit: bool):
+        """With Vastu on: a function giving, for one arrangement, each room's Vastu target for the solver: the preferred
+        zone (a third of the footprint each way) nearest where the arrangement puts the room, in the orientation the
+        arrangement suits best (unpinned floors are mirrored after solving), and how hard the room is pulled there (its
+        rule's weight x the Vastu setting). None when Vastu is off, below ground or on a stilt floor."""
+        prefs = self.req.preferences
+        pull = VASTU_PULL.get(prefs.vastu_strength, 0.0)
+        if not prefs.vastu_enabled or level < 0 or self.floor_use.get(level) == "parking" or pull <= 0:
+            return None
+        est = VastuEstimator(prefs.vastu_profile, self.frame, self.u0, self.v0, self.wfp, self.dfp, self.plot.footprint,
+                             n_floors if level == 0 else 1, ground=level == 0)
+        front, left = self.frame.world_direction("front"), self.frame.world_direction("left")
+        W, D, g = self.W, self.D, self.grid
+        sides = ("left", "mid", "right")
+
+        def zones(tree, rooms_map: dict[str, RoomInstance]) -> dict[str, tuple[int, int, int, int, int]]:
+            seeds = ZoneSeeds(front, left, prefs.vastu_profile, rooms_map)
+            mirrored = False if explicit else max((False, True), key=lambda m: est.estimate(tree, rooms_map, m))
+            out: dict[str, tuple[int, int, int, int, int]] = {}
+            for rid, cell in approx_cells(tree, rooms_map, self.wfp, self.dfp).items():
+                room = rooms_map.get(rid)
+                rule = next((x for x in seeds.rules if seeds.targets(x, room.type, room.is_master)), None) if room else None
+                if rule is None:
+                    continue
+                cx, cy = (cell.x + cell.w / 2) / g, (cell.y + cell.h / 2) / g
+                best = None
+                for i in range(3):
+                    for j in range(3):
+                        if seeds.zone(sides[2 - i if mirrored else i], CELL_POS[j]) not in rule["preferred"]:
+                            continue
+                        box = (i * W // 3, j * D // 3, (i + 1) * W // 3, (j + 1) * D // 3)
+                        d = abs((box[0] + box[2]) / 2 - cx) + abs((box[1] + box[3]) / 2 - cy)
+                        if best is None or d < best[0]:
+                            best = (d, box)
+                if best is not None:
+                    out[rid] = (*best[1], int(round(pull * rule["weight"])))
+            return out
+
+        return zones
+
     def _house_breaks(self, chain: list[FloorCandidate]) -> int:
         """Strict Vastu breaks of the house these floors make, as the final ranking counts them."""
         prefs = self.req.preferences
@@ -433,43 +530,62 @@ class LayoutGenerator:
                                      seeds=(self.frame.world_direction("front"), self.frame.world_direction("left"),
                                             self.req.preferences.vastu_profile))
         st.trees += len(variants)
-        jobs = []
-        for v in variants:
+
+        def make_job(v: LayoutVariant, count: bool = True):
+            """(variant, its rooms, door requirements), or None when the arrangement can never work."""
             all_rooms = rooms + v.extra_rooms
             reason = (structural_check(v.tree, all_rooms, level, self.open_sides if level >= 0 else frozenset(),
                                        self.entry_side) or self._pinned_mismatch(v.tree, fixed))
+            if not reason:
+                if level == 0:
+                    er = (entrance_room(all_rooms) if self.entry_side == "front"
+                          else side_entry(all_rooms, touching(v.tree), self.entry_side))
+                    root = ground_roots(all_rooms, er)
+                else:
+                    root = next((r.id for r in all_rooms if r.type == "staircase"), None)
+                access, reason = access_requirements(all_rooms, v.tree, level, self.wall, root)
             if reason:
-                st.pruned[reason] += 1
-                continue
-            if level == 0:
-                er = (entrance_room(all_rooms) if self.entry_side == "front"
-                      else side_entry(all_rooms, touching(v.tree), self.entry_side))
-                root = ground_roots(all_rooms, er)
-            else:
-                root = next((r.id for r in all_rooms if r.type == "staircase"), None)
-            access, reason = access_requirements(all_rooms, v.tree, level, self.wall, root)
-            if reason:
-                st.pruned[reason] += 1
-                continue
-            jobs.append((v, all_rooms, access))
+                if count:
+                    st.pruned[reason] += 1
+                return None
+            return v, all_rooms, access
+
+        jobs = [j for j in (make_job(v) for v in variants) if j is not None]
 
         found = [0]
         caps = self._caps(level, ground_room_caps)
+
+        zoner = self._zoner(level, n_floors, explicit)
 
         def run(job):
             v, all_rooms, access = job
             if self.cancel() or time.monotonic() > self.deadline:
                 return job, None
+            rooms_map = {r.id: r for r in all_rooms}
             kwargs = dict(fixed=fixed, contain=contain, caps=caps, deterministic_time=self.s.solver_deterministic_time_per_tree,
                           max_time=self.s.solver_time_limit_seconds,
                           sides=self.local_sides if level >= 0 else self.below_sides)
-            rooms_map = {r.id: r for r in all_rooms}
-            snap = None if fixed else self.snap
-            res = solve_tree(v.tree, rooms_map, access, self.W, self.D, self.grid, self.wall, snap_units=snap, **kwargs)
-            if snap and not res.rects and res.status == "INFEASIBLE":
-                # modular snapping is a nicety; fall back to the exact grid before giving up
-                res = solve_tree(v.tree, rooms_map, access, self.W, self.D, self.grid, self.wall, snap_units=None, **kwargs)
-            return job, res
+
+            def solve(zones):
+                snap = None if fixed else self.snap
+                kw = kwargs if not zones else {**kwargs, "deterministic_time": kwargs["deterministic_time"] * PULL_TIME_SHARE,
+                                               "max_time": kwargs["max_time"] * PULL_TIME_SHARE}
+                r = solve_tree(v.tree, rooms_map, access, self.W, self.D, self.grid, self.wall, snap_units=snap,
+                               zones=zones, **kw)
+                if snap and not r.rects and r.status == "INFEASIBLE":
+                    # modular snapping is a nicety; fall back to the exact grid before giving up
+                    r = solve_tree(v.tree, rooms_map, access, self.W, self.D, self.grid, self.wall, snap_units=None,
+                                   zones=zones, **kw)
+                return r
+
+            res = solve(None)
+            # Strict Vastu: the same arrangement also sized with each room pulled towards its zone. Both go on and the
+            # pulled one wins only where it ranks better (a pull can cost the plan elsewhere, so it never replaces)
+            zones = zoner(v.tree, rooms_map) if zoner is not None and res.rects else None
+            pulled = solve(zones) if zones else None
+            if pulled is not None and (not pulled.rects or pulled.rects == res.rects):
+                pulled = None
+            return job, res, pulled
 
         out: list[FloorCandidate] = []
         # Early stop is checked between fixed-size batches, never mid-batch, so which arrangements are solved
@@ -482,6 +598,12 @@ class LayoutGenerator:
                     break
                 results = list(pool.map(run, batch))
                 self._accept(results, level, n_floors, fixed, st, out, found)
+            # Vastu: the best layouts again with two rooms swapped where that puts a room nearer its zone (a kitchen in the
+            # north-west while a bath holds the south-east); originals stay, a swap wins only where it ranks better
+            swaps = self._swap_jobs(out, make_job, level, n_floors) if out and time.monotonic() < self.deadline else []
+            if swaps:
+                st.swaps += len(swaps)
+                self._accept(list(pool.map(run, swaps)), level, n_floors, fixed, st, out, found)
         st.seconds += time.perf_counter() - t0
         if (not out and ground_room_caps and caps != self._caps(level, False) and not self.cancel()
                 and time.monotonic() < self.deadline):
@@ -492,14 +614,25 @@ class LayoutGenerator:
 
     def _accept(self, results, level: int, n_floors: int, fixed, st: FloorStats, out: list, found: list) -> None:
         """Turn solved cells into validated, scored floor candidates (both mirror images when unpinned)."""
-        for (v, all_rooms, _access), res in results:
+        for (v, all_rooms, _access), *solved in results:
             self._check()
+            res, pulled = solved[0], (solved[1] if len(solved) > 1 else None)
             if res is None:
                 st.solver["SKIPPED_TIMEOUT"] += 1
                 continue
             st.solver[res.status] += 1
-            if not res.rects:
-                continue
+            self._accept_one(v, all_rooms, res, level, n_floors, fixed, st, out, found, count=not v.alternative)
+            if pulled is not None:
+                st.pulled += 1
+                self._accept_one(v, all_rooms, pulled, level, n_floors, fixed, st, out, found, count=False)
+
+    def _accept_one(self, v: LayoutVariant, all_rooms: list[RoomInstance], res, level: int, n_floors: int, fixed,
+                    st: FloorStats, out: list, found: list, count: bool) -> None:
+        """One solved arrangement as floor candidates (both mirror images when unpinned). ``count``: towards the early
+        stop (circulation alternatives, pulled and swapped variants come on top of it)."""
+        if not res.rects:
+            return
+        if True:
             for mirrored in ((False,) if fixed or not self.mirror_free else (False, True)):
                 cells = self._cells_world(res.rects, mirrored)
                 # a passage left far wider than a walkway is named as the hall it is; kept as a passage if that fails
@@ -521,7 +654,7 @@ class LayoutGenerator:
                 self.explored.setdefault(level, []).append(Explored(signature(v.tree), fc.score, passage_m2(floor)))
                 out.append(fc)
                 st.valid += 1
-                if not v.alternative:  # (circulation alternatives come on top of the early stop)
+                if count:
                     found[0] += 1
 
     def _pinned_mismatch(self, tree, fixed: dict[str, tuple[int, int, int, int]] | None) -> str | None:
@@ -650,7 +783,8 @@ class LayoutGenerator:
             attempt += 1
         stats = {
             "floors": {lvl: {"trees": s.trees, "pruned": dict(s.pruned), "solver": dict(s.solver),
-                             "invalid": dict(s.invalid), "valid_floor_layouts": s.valid, "seconds": round(s.seconds, 2)}
+                             "invalid": dict(s.invalid), "valid_floor_layouts": s.valid, "seconds": round(s.seconds, 2),
+                             "pulled": s.pulled, "swaps": s.swaps}
                        for lvl, s in self.stats.items()},
             "grid_mm": self.grid,
             "footprint_trim_mm": [round(self.trimmed[0], 1), round(self.trimmed[1], 1)],

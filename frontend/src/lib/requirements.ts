@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { ROOM_LABELS } from "./format";
-import type { Direction, FloorRequirements, ProvenanceSource, RequirementsInput, RoomRequirement, RoomType } from "./types";
+import type { Direction, FloorRequirements, ProvenanceSource, RequirementsInput, RoomRequirement, RoomType, VastuFocus } from "./types";
 
 export function emptyRequirements(): RequirementsInput {
   return {
@@ -12,7 +12,7 @@ export function emptyRequirements(): RequirementsInput {
     building: { floors: 1, building_type: "residential", parking: null, parking_required: false },
     floors: [{ level: 0, rooms: [] }],
     preferences: {
-      vastu_enabled: false, vastu_profile: "vastu-common", vastu_strength: "balanced",
+      vastu_enabled: false, vastu_profile: "vastu-common", vastu_strength: "balanced", vastu_focus: [],
       ventilation_priority: "medium", circulation_priority: "medium", privacy_priority: "medium",
     },
     provenance: { "building.floors": "default" },
@@ -214,8 +214,15 @@ export function clearDraft(): void {
 }
 
 /** Vastu strength as the modes users choose between (the stored value stays low / balanced / high). */
+/** Vastu placements a user can mark as most important to them, in the order shown. */
+export const VASTU_FOCUS: { value: VastuFocus; label: string }[] = [
+  { value: "main_entrance", label: "Main entrance" }, { value: "kitchen", label: "Kitchen" },
+  { value: "master_bedroom", label: "Master bedroom" }, { value: "staircase", label: "Staircase" },
+  { value: "pooja", label: "Pooja room" }, { value: "living", label: "Living room" },
+];
+
 export const VASTU_MODES: Record<"low" | "balanced" | "high", { label: string; hint: string }> = {
-  low: { label: "Flexible", hint: "Vastu counts in the ranking, with more room for layout and land use." },
-  balanced: { label: "Balanced", hint: "Plans that follow the key Vastu placements come first; a clearly better layout that does not is shown apart, with each compromise explained." },
-  high: { label: "Strict", hint: "Only the plans breaking the fewest key Vastu placements are offered; when none follows them all, the plan says so first." },
+  low: { label: "Flexible", hint: "Vastu is one part of the ranking; how well the layout works comes first." },
+  balanced: { label: "Balanced", hint: "Plans breaking the fewest key Vastu placements come first, the better layout leading among them. A clearly better layout that breaks more is shown apart, with each compromise explained." },
+  high: { label: "Strict", hint: "As Balanced, but Vastu weighs more: among the plans breaking the fewest key placements, the closest Vastu fit leads, and rooms are also sized towards their zones. A clearly better layout that breaks more is shown apart." },
 };

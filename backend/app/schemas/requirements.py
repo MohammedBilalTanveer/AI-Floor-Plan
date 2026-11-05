@@ -22,6 +22,8 @@ from app.domain.units import Unit
 ProvenanceSource = Literal["user_form", "parsed_prompt", "parsed_rules", "inferred", "default", "confirmed"]
 Priority = Literal["high", "medium", "low"]
 Level3 = Literal["low", "medium", "high"]
+# Vastu placements a user may mark as the ones that matter most to them (the profile's rule targets)
+VastuFocus = Literal["main_entrance", "kitchen", "master_bedroom", "staircase", "pooja", "living"]
 
 
 class Setbacks(BaseModel):
@@ -105,6 +107,8 @@ class Preferences(BaseModel):
     vastu_enabled: bool = False
     vastu_profile: str = "vastu-common"
     vastu_strength: Literal["low", "balanced", "high"] = "balanced"
+    # the Vastu placements that matter most to the user: their rules count double in the grade and the search
+    vastu_focus: list[VastuFocus] = Field(default_factory=list, max_length=6)
     ventilation_priority: Level3 = "medium"
     circulation_priority: Level3 = "medium"
     privacy_priority: Level3 = "medium"

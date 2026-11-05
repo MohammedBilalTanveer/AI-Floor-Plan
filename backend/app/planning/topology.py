@@ -51,6 +51,10 @@ GROUP_RANK = {
 JAMB_MM = 50.0
 FOYER_MIN_MM = 1900.0  # an entrance passage a door opens into: the 1 m leaf and 0.9 m to walk past it
 SHALLOW_BODY_MM = 2700.0  # the least depth of a room (a bedroom) behind a house's front band
+FOYER_SUFFIX = "_foyer"  # id suffix of a Vastu arrangement's entrance foyer
+FOYER_TARGET_M2 = 4.5
+FOYER_PAIRS = 4  # front-corner room pairs tried beside the foyer
+FOYER_MAX = 24  # foyer arrangements tried (the most promising by the Vastu estimate), on top of the usual ones
 
 
 @dataclass
@@ -188,6 +192,9 @@ def entrance_room(rooms: list[RoomInstance]) -> RoomInstance | None:
     common = next((x for x in rooms if x.type == "lobby" and unit_of(x.unit) == COMMON), None)
     if common is not None and not any(unit_of(x.unit) == HOME for x in rooms):
         return common
+    foyer = next((x for x in rooms if x.id.endswith(FOYER_SUFFIX)), None)
+    if foyer is not None:  # a Vastu arrangement's entrance foyer (the living room behind it)
+        return foyer
     for t in ("living", "lobby", "dining", "family_lounge"):
         r = next((x for x in rooms if x.type == t), None)
         if r:
@@ -722,10 +729,20 @@ def enumerate_layouts(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_
                     out.append(LayoutVariant(t, v.family, v.extra_rooms))
         return out
 
+    # Vastu's entrance-foyer arrangements come on top of the capped list (solved first, never counted towards the early
+    # stop), so the arrangements tried before are all still tried
+    foyers = families.pop("foyer", [])
+
+    def with_foyers(chosen: list[LayoutVariant]) -> list[LayoutVariant]:
+        items = with_mirrors(foyers, {signature(v.tree) for v in chosen}) if include_mirrors else list(foyers)
+        if rank is not None:
+            items.sort(key=lambda v: -rank(v))
+        return [LayoutVariant(v.tree, v.family, v.extra_rooms, alternative=True) for v in items[:FOYER_MAX]] + chosen
+
     if rank is None:  # unchanged order: interleave first, then each tree followed by its mirror
         base = interleave(families)
         chosen = with_mirrors(base, set())[: max_trees * 2] if include_mirrors else base[:max_trees]
-        return _with_circulation_alternatives(chosen, rooms)
+        return _with_circulation_alternatives(with_foyers(chosen), rooms)
     # Ranked order, but alternate it with the original order so half the cap still holds the arrangements
     # that would have been tried without ranking: ranking can then only add good options, never lose a
     # brief that used to be solvable.
@@ -748,7 +765,7 @@ def enumerate_layouts(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_
                 out.append(v)
         if len(out) >= cap:
             break
-    return _with_circulation_alternatives(out[:cap], rooms)
+    return _with_circulation_alternatives(with_foyers(out[:cap]), rooms)
 
 
 def _enumerate(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_d_mm: float,
@@ -864,6 +881,56 @@ def _enumerate(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_d_mm: f
                         body = split("u", [nodes[0], hub_col] + nodes[1:]) if nodes else hub_col
                         add(split("v", [band, body]), "front-band", extra + fextra)
 
+        # ---------------- F5: the entrance foyer (Vastu). The main door opens mid-front into a small foyer (the side's
+        # good door padas) between the two rooms that suit the front corners best (on a south road the master bedroom
+        # in the south-west and the kitchen in the south-east); the hall column runs back from it, the dining room
+        # first and the living room at the rear, where Vastu wants it (north / east) instead of on the road.
+        #   +----------------------------------+
+        #   | side col | living   | side col   |
+        #   |          | dining   |            |
+        #   +----------------------------------+
+        #   | corner   | foyer    | corner     |   front band on the road
+        #   +----------------------------------+
+        if (level == 0 and zoned is not None and living is not None and core_lobby is None and not use_kitchen_tail
+                and len(hubs) >= 1):
+            foyer = RoomInstance(id=f"f{level}{FOYER_SUFFIX}", type="lobby", name="Entrance Foyer", level=level,
+                                 provenance="inferred", unit=floor_unit(rooms), spec=snapshot("lobby").model_copy(update={
+                                     "min_short_mm": FOYER_MIN_MM, "target_area_m2": FOYER_TARGET_M2, "max_aspect": 2.5}))
+            rooms_by_id[foyer.id] = foyer
+            corners = (zoned.zone("left", "front"), zoned.zone("right", "front"))
+
+            def suited(zone: str, taken: set[int]) -> list[Group]:
+                """The groups whose Vastu rule likes this corner, best first (two at most)."""
+                ranked = []
+                for g in groups:
+                    rule = zoned.rule(g)
+                    if rule is None or id(g) in taken:
+                        continue
+                    fit = zoned.fit(rule, zone)
+                    if fit > 0:
+                        ranked.append((-fit, -rule["weight"], g.ids[0], g))
+                return [g for *_, g in sorted(ranked, key=lambda x: x[:3])][:2]
+
+            pairs: list[tuple[Node, Node, list[Group]]] = []
+            for a in suited(corners[0], set()):
+                for b in suited(corners[1], {id(a)}):
+                    pairs.append((_group_node(a, False), _group_node(b, False), [a, b]))
+            if parking is not None:  # the parking takes one front corner (mirroring tries the other)
+                pairs += [(Leaf(parking.id), _group_node(b, False), [b]) for b in suited(corners[1], set())]
+            hub_orders = [list(reversed(hubs)), list(hubs)] if len(hubs) > 1 else [list(hubs)]
+            for a_node, b_node, used in pairs[:FOYER_PAIRS]:
+                rest = [g for g in groups if all(g is not u for u in used)]
+                band = split("u", [a_node, Leaf(foyer.id), b_node])
+                for order in hub_orders:  # living at the rear (Vastu), or right behind the foyer
+                    hub_col = split("v", [Leaf(h.id) for h in order])
+                    hub_min_w = max(h.spec.min_short_mm for h in order) + hub_wall
+                    for cols in side_structures(rest):
+                        if sum(max(g.min_w for g in c) for c in cols) + hub_min_w > fp_w_mm:
+                            continue
+                        nodes = [_column(c) for c in cols]
+                        body = split("u", [nodes[0], hub_col] + nodes[1:]) if nodes else hub_col
+                        add(split("v", [band, body]), "foyer", [foyer])
+
         # ---------------- F4: the stair core on the road (the ground floor of a house whose staircase stands in an
         # entrance lobby). The one main door opens into the lobby; across the front stand the parking, the core
         # (lobby with the lift beside it, the staircase behind) and the home's entry room, the living room or, on
@@ -885,6 +952,10 @@ def _enumerate(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_d_mm: f
             if level > 0:
                 if terrace is not None:
                     fillers.append((Leaf(terrace.id), terrace.spec.min_short_mm + hub_wall, None, [terrace]))
+                fillers += [(_group_node(g, False), g.min_w, g, []) for g in rest]
+            elif level == 0 and not parking and vastu:
+                # Vastu: a room on the core's far side puts the core, the main door and the stairs mid-front (the side's
+                # good door padas; on a south or west road, the stairs' preferred zone) and frees the front corners
                 fillers += [(_group_node(g, False), g.min_w, g, []) for g in rest]
             # the entrance passage the home's front door opens into: wide enough for the open door and a person
             # walking past it

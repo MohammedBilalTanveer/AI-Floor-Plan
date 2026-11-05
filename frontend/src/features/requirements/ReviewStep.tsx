@@ -1,7 +1,7 @@
 import { CircleAlert } from "lucide-react";
 import { ROOM_LABELS } from "../../lib/format";
 import { HOUSE_TYPES } from "../../lib/houseTypes";
-import { floorName, VASTU_MODES } from "../../lib/requirements";
+import { floorName, VASTU_FOCUS, VASTU_MODES } from "../../lib/requirements";
 import type { RequirementsInput, RequirementsValidation } from "../../lib/types";
 import { Alert, Badge, SEVERITY_META, Skeleton, cx } from "../../components/ui";
 
@@ -40,6 +40,9 @@ export function ReviewStep({ req, validation, loading, error, goto, toggleAssump
           <Row k="Floors">{req.building.floors ?? <Missing />}{req.building.lift ? " · with lift" : ""}</Row>
           <Row k="Parking">{req.building.parking ? (req.building.parking_required ? "Required" : "If it fits") : "No"}</Row>
           <Row k="Vastu">{req.preferences.vastu_enabled ? `Yes (${VASTU_MODES[req.preferences.vastu_strength].label})` : "No"}</Row>
+          {req.preferences.vastu_enabled && (req.preferences.vastu_focus ?? []).length > 0 && (
+            <Row k="Vastu priorities">{VASTU_FOCUS.filter((f) => req.preferences.vastu_focus?.includes(f.value)).map((f) => f.label).join(", ")}</Row>
+          )}
         </Summary>
       </div>
       <Summary title="Rooms" onEdit={() => goto(2)}>

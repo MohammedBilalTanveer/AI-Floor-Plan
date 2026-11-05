@@ -547,7 +547,7 @@ def validate_requirements(inp: RequirementsInput) -> RequirementsValidation:
             footprint_provisional=provisional,
             plot_outline_mm=outline_mm,
             floors=norm_floors,
-            preferences=inp.preferences,
+            preferences=effective_preferences(inp.preferences),
             provenance=prov,
             assumptions=assumptions,
             stated_area_m2=stated_m2,
@@ -609,6 +609,15 @@ def _make_flats(norm_floors: list[NormalizedFloor], findings: list[Finding], ass
             master.is_master, master.name = True, "Master Bedroom"
     assume("flats", "Separate flats: each floor is its own flat with its own front door, off a common lobby beside "
                     "the staircase; the building entrance opens into the ground-floor lobby.", "building.house_type")
+
+
+def effective_preferences(prefs):
+    """The preferences the engine plans with: the Vastu placements the user marked as most important travel in the
+    profile key ("vastu-common+kitchen,master_bedroom"), so every part of the engine that loads the profile weighs them
+    double (rules/vastu.load_profile)."""
+    if not prefs.vastu_focus or "+" in prefs.vastu_profile:
+        return prefs
+    return prefs.model_copy(update={"vastu_profile": f"{prefs.vastu_profile}+{','.join(sorted(set(prefs.vastu_focus)))}"})
 
 
 def stair_core(inp, floors: int | None) -> bool:

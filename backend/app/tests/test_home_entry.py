@@ -81,7 +81,8 @@ def test_the_stairs_start_right_inside_the_main_door(outcomes, key):
     """The stairs' first step is by the main door: the staircase's way in from the lobby at its end nearer the road
     (the same end on every floor, so the flights stack), and the main door on the lobby's front next to it."""
     for c in outcomes[key].candidates:
-        assert c.metrics.entrance.walk_to_stair_m <= 2.5, c.label  # (was 3.5-3.9 m before the fix)
+        # (was 3.5-3.9 m before the fix; at most the 2.4 m deep lobby plus its walls now, as for every house)
+        assert c.metrics.entrance.walk_to_stair_m <= 3.0, c.label
         assert c.metrics.stairs_aligned, c.label
 
 

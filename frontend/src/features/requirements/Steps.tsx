@@ -5,7 +5,7 @@ import {
   applyHouseType, DOUBLE_HEIGHT_TYPES, FLATS_PER_FLOOR, HOUSE_TYPES, isStiltGround, LIFT_FROM_FLOORS, MAX_APARTMENT_FLOORS, roomFloors,
   typeForFloors,
 } from "../../lib/houseTypes";
-import { EACH_FLAT, floorName, isIrregular, PRESETS, presetsFor, room, syncFloors, VASTU_MODES, type PlotErrors } from "../../lib/requirements";
+import { EACH_FLAT, floorName, isIrregular, PRESETS, presetsFor, room, syncFloors, VASTU_FOCUS, VASTU_MODES, type PlotErrors } from "../../lib/requirements";
 import { OutlineEditor } from "./OutlineEditor";
 import type { Direction, HouseType, RequirementsInput, RoomRequirement, RoomType } from "../../lib/types";
 import { ROOM_TYPES } from "../../lib/types";
@@ -336,6 +336,26 @@ export function PreferencesStep({ req, patch }: { req: RequirementsInput; patch:
                 onChange={(v) => patch((d) => { d.preferences.vastu_strength = v; }, ["preferences.vastu_strength"])}
                 options={(["low", "balanced", "high"] as const).map((k) => ({ value: k, label: VASTU_MODES[k].label }))} />
             </Field>
+            <div className="sm:col-span-2">
+            <Field label="Most important to you" optional
+              hint="The placements you pick count double, so plans are steered to get them right first.">
+              <div className="flex flex-wrap gap-2">
+                {VASTU_FOCUS.map((f) => {
+                  const on = (p.vastu_focus ?? []).includes(f.value);
+                  return (
+                    <button key={f.value} type="button" aria-pressed={on}
+                      onClick={() => patch((d) => {
+                        const cur = d.preferences.vastu_focus ?? [];
+                        d.preferences.vastu_focus = on ? cur.filter((x) => x !== f.value) : [...cur, f.value];
+                      }, ["preferences.vastu_focus"])}
+                      className={cx("rounded-md border px-3 py-1.5 text-sm", on ? "border-accent bg-accent-soft text-accent-ink" : "border-line text-muted hover:text-ink")}>
+                      {f.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </Field>
+            </div>
           </div>
         )}
       </div>

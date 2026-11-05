@@ -104,6 +104,16 @@ function body(job: Job) {
         <div className="grid gap-4 md:grid-cols-2">
           {cands.map((c) => <CandidateCard key={c.plan_id} c={c} jobId={job.id} />)}
         </div>
+        {job.result.vastu_alternatives_pending && (
+          <p className="flex items-center gap-2 text-sm text-muted">
+            <Loader2 className="h-4 w-4 animate-spin" /> Checking changes that could meet Vastu better…
+          </p>
+        )}
+        {(job.result.vastu_alternatives ?? []).length > 0 && (
+          <Alternatives items={job.result.vastu_alternatives ?? []} projectId={job.project_id}
+            title="Changes that would meet Vastu better"
+            intro="Each was tried on this plot: its best plan follows Vastu clearly better than the options above. Nothing changes unless you pick one." />
+        )}
         {alternatives.length > 0 && (
           <section aria-label="Alternatives" className="space-y-3 pt-4">
             <div>
@@ -194,7 +204,10 @@ function CandidateCard({ c, jobId }: { c: CandidateSummary; jobId: string }) {
 }
 
 /** Changes that were tested after the failure and do produce plans: one click generates with the change. */
-function Alternatives({ items, projectId }: { items: PlanAlternative[]; projectId: string | null }) {
+function Alternatives({ items, projectId, title = "Changes that would work",
+  intro = "Each was tried on this plot and gives valid plans. Nothing changes unless you pick one." }: {
+  items: PlanAlternative[]; projectId: string | null; title?: string; intro?: string;
+}) {
   const nav = useNavigate();
   const [busy, setBusy] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -211,15 +224,18 @@ function Alternatives({ items, projectId }: { items: PlanAlternative[]; projectI
     }
   };
   return (
-    <section className="mt-6" aria-label="Changes that would work">
-      <h3 className="text-sm font-semibold">Changes that would work</h3>
-      <p className="mt-0.5 text-xs text-muted">Each was tried on this plot and gives valid plans. Nothing changes unless you pick one.</p>
+    <section className="mt-6" aria-label={title}>
+      <h3 className="text-sm font-semibold">{title}</h3>
+      <p className="mt-0.5 text-xs text-muted">{intro}</p>
       <ul className="mt-3 grid gap-3 sm:grid-cols-2">
         {items.map((a) => (
           <li key={a.key} className="flex flex-col rounded-lg border border-accent/30 bg-accent/5 p-3">
             <p className="text-sm font-medium">{a.title}</p>
             <p className="mt-0.5 text-xs text-muted">{a.detail}</p>
-            <p className="mt-1 text-xs text-ok">{a.options} plan option{a.options === 1 ? "" : "s"} found</p>
+            <p className="mt-1 text-xs text-ok">
+              {a.options} plan option{a.options === 1 ? "" : "s"} found
+              {a.vastu_score != null && ` · Vastu ${Math.round(a.vastu_score)}${a.breaks != null ? `, ${a.breaks} key placement${a.breaks === 1 ? "" : "s"} missed` : ""}`}
+            </p>
             {a.dropped_rooms.length > 0 && <p className="mt-0.5 text-xs text-warn">{a.dropped_rooms.join("; ")}</p>}
             <Button className="mt-3 w-full" size="sm" loading={busy === a.key} disabled={busy !== null} onClick={() => apply(a)}>
               <Wand2 className="h-4 w-4" /> Generate with this change

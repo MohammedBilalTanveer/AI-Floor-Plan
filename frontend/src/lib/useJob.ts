@@ -22,6 +22,8 @@ export function useJob(jobId: string | undefined) {
         setJob(j);
         setError(null);
         if (!TERMINAL.has(j.state)) timer.current = window.setTimeout(tick, 700);
+        // a finished job may still be checking changes that would meet Vastu better: keep listening, more slowly
+        else if (j.result?.vastu_alternatives_pending) timer.current = window.setTimeout(tick, 2500);
       } catch (e) {
         if (!alive) return;
         failures += 1;

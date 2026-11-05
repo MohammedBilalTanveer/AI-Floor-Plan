@@ -96,6 +96,86 @@ def proposals(inp: RequirementsInput) -> list[Alternative]:
     return out
 
 
+def vastu_proposals(inp: RequirementsInput) -> list[Alternative]:
+    """Changes worth trying when the plans work but Vastu comes out poorly, least disruptive first: one home with an
+    inside staircase (no separate stair lobby taking a front corner), parking only if it fits or none (a parking bay
+    must stand on the road side), and one living-and-dining hall (more freedom for the key rooms)."""
+    base = inp.model_dump(mode="json")
+    b = base.get("building") or {}
+    floors = [f for f in base.get("floors", []) if f["level"] >= 0]
+    out: list[Alternative] = []
+    upper_kitchen = any(r.get("type") == "kitchen" for f in floors if f["level"] > 0 for r in _rooms(f))
+    if b.get("house_type", "independent") == "independent" and len(floors) in (2, 3) and not upper_kitchen:
+        d = copy.deepcopy(base)
+        d["building"]["house_type"] = "duplex" if len(floors) == 2 else "triplex"
+        name = "duplex" if len(floors) == 2 else "triplex"
+        out.append(Alternative("inside_stair", f"One home with an inside staircase ({name})",
+                               "The staircase stands inside the home instead of in a stair lobby at the entrance, so "
+                               "the front corners stay free for the rooms Vastu wants there.", d))
+    if b.get("parking") and b.get("parking_required"):
+        d = copy.deepcopy(base)
+        d["building"]["parking_required"] = False
+        out.append(Alternative("parking_if_fits", "Parking only if it fits",
+                               "The car parking is kept where it does not cost a key Vastu placement.", d))
+    if b.get("parking"):
+        d = copy.deepcopy(base)
+        d["building"]["parking"] = False
+        d["building"]["parking_required"] = False
+        out.append(Alternative("no_parking", "Without car parking",
+                               "The road side is free for the entrance and the rooms Vastu wants there.", d))
+    with_dining = [f["level"] for f in floors if any(r.get("type") == "dining" for r in _rooms(f))
+                   and any(r.get("type") == "living" for r in _rooms(f))]
+    if with_dining:
+        d = copy.deepcopy(base)
+        for f in d["floors"]:
+            if f["level"] in with_dining:
+                f["rooms"] = [r for r in _rooms(f) if r.get("type") != "dining"]
+        out.append(Alternative("living_dining_vastu", "Living and dining as one hall",
+                               "One hall instead of two rooms leaves more freedom to place the kitchen, bedrooms and "
+                               "entrance where Vastu prefers them.", d))
+    return out
+
+
+VASTU_ALT_BELOW = 70.0  # a first option's Vastu score below this (or two strict breaks) is worth trying changes for
+VASTU_ALT_GAIN = 8.0  # a change is offered when its best plan's Vastu score is at least this much higher ...
+VASTU_ALT_TRIES = 3
+
+
+def find_better_vastu(inp: RequirementsInput, settings: Settings, base_score: float, base_breaks: int,
+                      cancel: Callable[[], bool] = lambda: False) -> list[dict]:
+    """Run the Vastu proposals through the engine; keep those whose first plan meets Vastu clearly better (a higher
+    score by VASTU_ALT_GAIN, or fewer strict breaks). All tries together take at most one generation's time limit."""
+    limit = settings.generation_timeout_seconds
+    deadline = time.monotonic() + limit
+    found: list[dict] = []
+    for alt in vastu_proposals(inp)[:VASTU_ALT_TRIES]:
+        left = deadline - time.monotonic()
+        if cancel() or len(found) >= MAX_KEPT or left < MIN_TRY_S:
+            break
+        s = settings.model_copy(update={"generation_timeout_seconds": min(left, max(30.0, limit / 2))})
+        try:
+            v = validate_requirements(RequirementsInput.model_validate(alt.data))
+            if v.status != "ok" or v.normalized is None:
+                continue
+            out = LayoutGenerator(v.normalized, s, cancel=cancel).run()
+        except GenerationCancelled:
+            raise
+        except Exception:  # noqa: BLE001 - a failed alternative is simply not offered
+            log.warning("vastu alternative %s failed to run", alt.key)
+            continue
+        if not out.candidates:
+            continue
+        best = out.candidates[0]
+        score, breaks = best.vastu.score or 0.0, len(best.vastu.violations)
+        log.info("vastu alternative %s: vastu %.1f (was %.1f), breaks %d (was %d)", alt.key, score, base_score, breaks,
+                 base_breaks)
+        if score >= base_score + VASTU_ALT_GAIN or breaks < base_breaks:
+            found.append({"key": alt.key, "title": alt.title, "detail": alt.detail, "options": len(out.candidates),
+                          "dropped_rooms": out.dropped_rooms, "requirements": alt.data,
+                          "vastu_score": round(score, 1), "breaks": breaks})
+    return found
+
+
 def find_working(inp: RequirementsInput, settings: Settings, cancel: Callable[[], bool] = lambda: False,
                  progress: Callable[[str], None] = lambda title: None) -> list[dict]:
     """Run the proposals through the engine and return those that produce plans. All tries together take at most one

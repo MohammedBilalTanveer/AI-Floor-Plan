@@ -18,7 +18,7 @@ from app.core.memory import collect, over_budget, rss_mb
 from app.persistence.store import Store
 from app.planning.generator import GenerationCancelled, LayoutGenerator
 from app.schemas.requirements import RequirementsInput
-from app.services.alternatives import find_working
+from app.services.alternatives import VASTU_ALT_BELOW, find_better_vastu, find_working
 from app.services.requirements import validate_requirements
 from app.services.serialize import candidate_summary
 
@@ -179,7 +179,21 @@ class JobManager:
             result = {"candidates": summaries, "stats": outcome.stats, "dropped_rooms": outcome.dropped_rooms,
                       "assumptions": [a.model_dump() for a in norm.assumptions],
                       "requirements_findings": [f.model_dump() for f in v.findings]}
+            best_v = outcome.candidates[0].vastu
+            poor_vastu = (best_v.enabled and self.s.suggest_alternatives and best_v.score is not None
+                          and (best_v.score < VASTU_ALT_BELOW or len(best_v.violations) >= 2))
+            if poor_vastu:  # the plans are shown now; changes that would meet Vastu better are checked after
+                result["vastu_alternatives_pending"] = True
             self.store.update_job(job_id, state="completed", stages=stages, result=result)
+            if poor_vastu:
+                try:
+                    better = find_better_vastu(inp, self._job_settings(), best_v.score or 0.0, len(best_v.violations),
+                                               cancel.is_set)
+                except Exception:  # noqa: BLE001 - the plans are already there; the suggestions are a bonus
+                    log.warning("job %s: vastu alternatives failed: %s", job_id, traceback.format_exc())
+                    better = []
+                result = {**result, "vastu_alternatives": better, "vastu_alternatives_pending": False}
+                self.store.update_job(job_id, state="completed", stages=stages, result=result)
             if project_id:
                 best = outcome.candidates[0]
                 self.store.update_project(project_id, status="generated", requirements=inp.model_dump(), summary={

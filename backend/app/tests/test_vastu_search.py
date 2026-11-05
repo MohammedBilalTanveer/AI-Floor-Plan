@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from app.domain.findings import VastuOutcome
+from app.planning import generator as G
 from app.planning.generator import LayoutGenerator
 from app.planning.topology import Group, ZoneSeeds
 from app.rules.vastu import grouped, outcome_counts
@@ -90,3 +91,156 @@ def test_seeded_columns_put_the_master_south_west_and_the_kitchen_south_east():
     where = {g.ids[0]: ("left" if g in left else "right", (left if g in left else right).index(g)) for g in groups}
     assert where["kit"][0] == "left" and where["bed1"][0] == "right"  # south-east and south-west columns
     assert right[-1].ids[0] == "bed1"  # the master at the rear (south) end of its column
+
+
+@pytest.mark.parametrize("facing", ["south", "west"])
+def test_a_two_storey_house_can_put_its_stair_core_mid_front(facing):
+    """With Vastu, the ground floor's stair core may stand between two rooms on the road, not only in a front corner, so
+    the corners Vastu wants for the master bedroom and kitchen stay free and on a south or west road the stairs can stand
+    in their preferred zone. Without it, G+1 houses on these roads lost about 25 Vastu points against one floor."""
+    from scripts.scenarios.common import P2, U_LOUNGE2, plot, req
+
+    sc = req("g1", "works", plot(30, 40, facing=facing), [P2, U_LOUNGE2], vastu=True)
+    out = LayoutGenerator(validate_requirements(RequirementsInput.model_validate(sc["data"])).normalized,
+                          settings(generation_workers=4)).run()
+    c = out.candidates[0]
+    assert c.vastu.score >= 65, c.vastu.score  # was 53 (south) and 41 (west)
+    stair = next(o for o in c.vastu.outcomes if o.rule_id == "V-STAIR")
+    assert stair.outcome != "not_met", stair.explanation
+
+
+# ---------------------------------------------------------------- the solver pulls rooms into their Vastu zones
+def _single_floor(facing: str, strength: str = "balanced"):
+    from scripts.scenarios.common import P2, plot, req
+
+    sc = req("z", "works", plot(30, 40, facing=facing), [P2], vastu=True, strength=strength)
+    return validate_requirements(RequirementsInput.model_validate(sc["data"])).normalized
+
+
+@pytest.mark.parametrize("facing", ["north", "east", "south", "west"])
+def test_each_room_is_pulled_towards_one_of_its_preferred_zones(facing):
+    from app.domain.geometry import Rect
+    from app.domain.orientation import dominant_zone_in
+    from app.planning.topology import enumerate_layouts
+    from app.rules.vastu import load_profile, rule_targets
+
+    req = _single_floor(facing, "high")
+    g = LayoutGenerator(req, settings())
+    rooms = req.floors[0].rooms
+    zoner = g._zoner(0, 1, explicit=True)  # explicit: the targets are for the arrangement as it stands, unmirrored
+    rules = [r for r in load_profile("vastu-common")["rules"] if r["applies_to"] not in ("main_entrance", "centre")]
+    tree = enumerate_layouts(rooms, 0, g.wfp, g.dfp, g.wall, 20, include_mirrors=True, vastu=True)[0]
+    rmap = {r.id: r for r in rooms + tree.extra_rooms}
+    zones = zoner(tree.tree, rmap)
+    assert zones
+    for rid, (x0, y0, x1, y1, k) in zones.items():
+        room = rmap[rid]
+        rule = next(r for r in rules if rule_targets(r, room.type, room.is_master))
+        # the target box, in the world, is one of the room's preferred zones
+        cx, cy = (x0 + x1) / 2 * g.grid, (y0 + y1) / 2 * g.grid
+        world = g.frame.to_world_rect(Rect(x=g.u0 + cx - 1, y=g.v0 + cy - 1, w=2, h=2))
+        assert dominant_zone_in(world, g.plot.footprint) in rule["preferred"], (rid, rule["preferred"])
+        assert k == round(G.VASTU_PULL["high"] * rule["weight"])
+
+
+def test_the_pull_moves_a_room_into_its_zone():
+    """Two rooms side by side across the plot: with a pull on the first towards the left third, it ends up there."""
+    from app.planning.solver import solve_tree
+    from app.planning.tree import Leaf, split
+
+    req = _single_floor("east")
+    g = LayoutGenerator(req, settings())
+    bed, kit = (next(r for r in req.floors[0].rooms if r.type == t) for t in ("bedroom", "kitchen"))
+    tree = split("u", [Leaf(kit.id), Leaf(bed.id)])
+    rooms = {kit.id: kit, bed.id: bed}
+    W, D = g.W, int(4000 / g.grid)  # a 4 m deep strip across the plot
+    third = W // 3
+    free = solve_tree(tree, rooms, [], W, D, g.grid, g.wall, sides=g.local_sides)
+    pulled = solve_tree(tree, rooms, [], W, D, g.grid, g.wall, sides=g.local_sides,
+                        zones={kit.id: (0, 0, third, D, 1_000_000)})  # (strong: proves the mechanism)
+    assert free.rects and pulled.rects
+    # the kitchen narrows towards its third (as far as the bedroom's size and shape allow: the pull is a preference)
+    assert pulled.rects[kit.id][2] < free.rects[kit.id][2]
+
+
+def test_only_strict_vastu_pulls_rooms_in_the_solver():
+    assert G.VASTU_PULL["low"] == G.VASTU_PULL["balanced"] == 0 < G.VASTU_PULL["high"]
+    assert LayoutGenerator(_single_floor("east", "balanced"), settings())._zoner(0, 1, explicit=True) is None
+
+
+def test_strict_vastu_reaches_every_placement_on_a_40x60_south_plot():
+    """Measured: with the solver's pull, this 3BHK breaks no strict placement (it broke one without)."""
+    from scripts.scenarios import all_scenarios
+
+    sc = next(x for x in all_scenarios() if x["name"] == "VASTU | G | 40x60 ft south | 3BHK, strength high")
+    out = LayoutGenerator(validate_requirements(RequirementsInput.model_validate(sc["data"])).normalized,
+                          settings(generation_workers=4)).run()
+    assert len(out.candidates[0].vastu.violations) == 0
+    assert out.candidates[0].vastu.score >= 80
+
+
+def test_swapping_two_rooms_brings_every_room_of_a_strict_house_into_its_zone():
+    """Measured: on the strict G+2 east house the room-swap step leaves no placement unmet (three were before), and
+    the pulled and swapped variants never replace the plain layouts, only rank beside them."""
+    from scripts.scenarios import all_scenarios
+
+    sc = next(x for x in all_scenarios() if x["name"].startswith("VASTU STRICT | G+2 identical floors | 30x40 ft east"))
+    gen = LayoutGenerator(validate_requirements(RequirementsInput.model_validate(sc["data"])).normalized,
+                          settings(generation_workers=4))
+    out = gen.run()
+    c = out.candidates[0]
+    assert not [o for o in c.vastu.outcomes if o.outcome == "not_met"]
+    assert c.vastu.score >= 85
+    assert gen.stats[0].swaps > 0 and gen.stats[0].pulled > 0
+
+
+# ---------------------------------------------------------------- entrance foyer, priorities, notes, suggestions
+@pytest.mark.parametrize(("facing", "least"), [("south", 88), ("west", 78)])
+def test_an_entrance_foyer_lets_the_living_room_leave_the_road_on_south_and_west_plots(facing, least):
+    """On a south or west road the living room as entrance hall must face the road (Vastu wants it north / east): an
+    entrance foyer mid-front, between the rooms that suit the front corners, puts it at the rear instead."""
+    c = LayoutGenerator(_single_floor(facing), settings(generation_workers=4)).run().candidates[0]
+    assert c.plan.generator.family == "foyer"
+    assert c.vastu.score >= least  # was 78 (south) and 71 (west)
+    living = next(o for o in c.vastu.outcomes if o.rule_id == "V-LIVING")
+    assert living.outcome == "met", living.explanation
+    g = c.plan.floor(0)
+    assert g.room(g.entrance_room_id).name == "Entrance Foyer"
+
+
+def test_vastu_priorities_count_double():
+    from app.rules.vastu import load_profile
+    from app.schemas.requirements import Preferences
+    from app.services.requirements import effective_preferences
+
+    plain = {r["applies_to"]: r["weight"] for r in load_profile("vastu-common")["rules"]}
+    focus = {r["applies_to"]: r["weight"] for r in load_profile("vastu-common+kitchen,master_bedroom")["rules"]}
+    assert focus["kitchen"] == 2 * plain["kitchen"] and focus["master_bedroom"] == 2 * plain["master_bedroom"]
+    assert focus["staircase"] == plain["staircase"]
+    p = effective_preferences(Preferences(vastu_enabled=True, vastu_focus=["master_bedroom", "kitchen"]))
+    assert p.vastu_profile == "vastu-common+kitchen,master_bedroom"
+    assert effective_preferences(Preferences(vastu_enabled=True)).vastu_profile == "vastu-common"
+
+
+def test_a_living_room_on_the_road_says_why():
+    from scripts.scenarios.common import P2, plot, req
+
+    sc = req("p", "works", plot(30, 40, facing="south"), [P2], vastu=True, parking=True)
+    c = LayoutGenerator(validate_requirements(RequirementsInput.model_validate(sc["data"])).normalized,
+                        settings(generation_workers=4)).run().candidates[0]
+    living = next(o for o in c.vastu.outcomes if o.rule_id == "V-LIVING")
+    if living.outcome != "met" and c.plan.floor(0).entrance_room_id in living.room_ids:
+        assert "entrance hall" in living.explanation
+        assert any("Entrance hall on a south-facing plot" in x for x in c.vastu.conflicts)
+
+
+def test_changes_that_could_meet_vastu_better_are_proposed():
+    from app.services.alternatives import vastu_proposals
+    from scripts.scenarios import all_scenarios
+
+    sc = next(x for x in all_scenarios() if x["name"] == "VASTU | G+1 | 30x40 ft west | 2BHK + parking / lounge + 2 en-suites")
+    keys = [p.key for p in vastu_proposals(RequirementsInput.model_validate(sc["data"]))]
+    assert keys[0] == "inside_stair" and "no_parking" in keys and "living_dining_vastu" in keys
+    rental = RequirementsInput.model_validate(json.loads((SCENARIOS / "reported_39x28_shared_stair.json").read_text(
+        encoding="utf-8")))
+    assert [p.key for p in vastu_proposals(rental)] == ["living_dining_vastu"]  # separate homes: no inside stair

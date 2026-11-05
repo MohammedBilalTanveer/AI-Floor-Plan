@@ -59,6 +59,9 @@ class RoomInfo:
 
 # a staircase's way in that spans its whole side (within this) could start the flights at either end
 FOOT_TIE_MM = 300.0
+# a main door into a stair lobby takes Vastu's best spot on its wall only within this of where the stairs start
+DOOR_NEAR_STAIRS_MM = 1500.0
+MAIN_DOOR_CORNER_GAP_MM = 450.0  # a main door stands at least this far from the corners of the wall it is in
 
 
 class OpeningPlanner:
@@ -240,11 +243,13 @@ class OpeningPlanner:
     # ------------------------------------------------------------ doors
     def plan_doors(self, starts: list[str] | str | None, entrances: list[tuple[str, str, str]], vastu: bool,
                    door_target: Callable[[WallSegment, float, float], float | None] | None = None,
-                   stair_foot: Callable[[str, Opening], Rect] | None = None, road: str | None = None) -> None:
+                   stair_foot: Callable[[str, Opening], Rect] | None = None, road: str | None = None,
+                   good_door: Callable[[WallSegment, float, float], float | None] | None = None) -> None:
         """``starts``: where people arrive on an upper floor (its staircases); ``entrances`` = (room_id, world
         direction, door kind) on the ground floor, main entrance first. ``door_target(wall, lo, hi)``: where
         along that wall's free span the main door should sit (Vastu's good entrance segment), if anywhere. ``road``: the
-        road side (world direction), where the main door is: a staircase's foot goes to the end of its way in nearer it."""
+        road side (world direction), where the main door is: a staircase's foot goes to the end of its way in nearer it.
+        ``good_door``: like ``door_target``, but only a spot on a traditionally good pada (else None)."""
         starts = [starts] if isinstance(starts, str) else list(starts or [])
         reachable: set[str] = set()
         for rid, direction, kind in entrances:
@@ -255,16 +260,19 @@ class OpeningPlanner:
             prefer = "end" if vastu else "center"
 
             def aim(w: WallSegment) -> float | None:
-                # into a stair lobby: right by where the stairs start, so they are the first thing inside the door
+                # into a stair lobby: by where the stairs start, so they are the first thing inside the door; on a good
+                # Vastu pada of that wall instead when one is still that close
                 near = self._stair_start_along(rid, w) if kind == "main_door" else None
                 if near is not None:
-                    return near
+                    lo, hi = self.usable(w)  # (only where the door can stand: clear of the room's corners)
+                    pada = good_door(w, lo + MAIN_DOOR_CORNER_GAP_MM, hi - MAIN_DOOR_CORNER_GAP_MM) if good_door else None
+                    return pada if pada is not None and abs(pada - near) <= DOOR_NEAR_STAIRS_MM else near
                 return door_target(w, *self.usable(w)) if door_target is not None and kind == "main_door" else None
             # hung so it does not stand open across the hall it opens into; failing that, as it fits
-            if not any(self.place(w, kind, 1000.0, prefer=prefer, swing_room=rid, corner_gap=450.0, target=aim(w))
-                       for w in ext):
-                any(self.place(w, kind, 1000.0, prefer=prefer, swing_room=rid, corner_gap=450.0, strict=False,
-                               target=aim(w)) for w in ext)
+            if not any(self.place(w, kind, 1000.0, prefer=prefer, swing_room=rid, corner_gap=MAIN_DOOR_CORNER_GAP_MM,
+                                  target=aim(w)) for w in ext):
+                any(self.place(w, kind, 1000.0, prefer=prefer, swing_room=rid, corner_gap=MAIN_DOOR_CORNER_GAP_MM,
+                               strict=False, target=aim(w)) for w in ext)
             reachable.add(rid)
         reachable |= set(starts)
         # parking is reached from the road

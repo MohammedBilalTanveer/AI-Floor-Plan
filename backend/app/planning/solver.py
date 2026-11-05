@@ -92,12 +92,14 @@ def solve_tree(
     seed: int = 7,
     sides: Mapping[str, str] | None = None,
     contain: dict[str, tuple[int, int, int, int]] | None = None,
+    zones: dict[str, tuple[int, int, int, int, int]] | None = None,
 ) -> SizingResult:
-    """``contain``: rooms that must enclose a rectangle (grid units), e.g. basement parking round a car lift."""
+    """``contain``: rooms that must enclose a rectangle (grid units), e.g. basement parking round a car lift.
+    ``zones``: Vastu targets, room -> (x0, y0, x1, y1, cost per grid unit of the room outside that zone)."""
     t0 = time.perf_counter()
     m = cp_model.CpModel()
     built = _model_tree(m, tree, rooms, access, fp_w_units, fp_d_units, grid_mm, wall, snap_units, fixed, caps, sides,
-                        contain)
+                        contain, zones)
     if built is None:
         return SizingResult("PRUNED", wall_time=time.perf_counter() - t0)
     leaf_vars, objective_terms = built
@@ -229,7 +231,8 @@ def _model_tree(m: cp_model.CpModel, tree: Node, rooms: dict[str, RoomInstance],
                 fixed: dict[str, tuple[int, int, int, int]] | None,
                 caps: dict[str, tuple[float | None, float | None]] | None,
                 sides: Mapping[str, str] | None = None,
-                contain: dict[str, tuple[int, int, int, int]] | None = None):
+                contain: dict[str, tuple[int, int, int, int]] | None = None,
+                zones: dict[str, tuple[int, int, int, int, int]] | None = None):
     """Add one floor's sizing model to ``m``. Returns (leaf variables x/y/w/h per room, objective terms),
     or None when the arrangement can never work (a room has no possible door partner, a pinned room is absent)."""
     nodes: dict[int, tuple] = {}
@@ -436,5 +439,22 @@ def _model_tree(m: cp_model.CpModel, tree: Node, rooms: dict[str, RoomInstance],
         m.Add(y <= cy)
         m.Add(x + w >= cx + cw)
         m.Add(y + h >= cy + ch)
+
+    # Vastu: each room is pulled towards its target zone (a fixed rectangle): the length of the room outside the zone, along
+    # each axis, costs (overlap may go negative when the room stands clear of the zone, so the pull reaches it there too)
+    for rid, (zx0, zy0, zx1, zy1, k) in (zones or {}).items():
+        leaf = leaf_nodes.get(rid)
+        if leaf is None or k <= 0:
+            continue
+        x, y, w, h = nodes[id(leaf)]
+        ox = m.NewIntVar(-W, zx1 - zx0, "")
+        oy = m.NewIntVar(-D, zy1 - zy0, "")
+        m.Add(ox <= w)
+        m.Add(ox <= zx1 - x)
+        m.Add(ox <= x + w - zx0)
+        m.Add(oy <= h)
+        m.Add(oy <= zy1 - y)
+        m.Add(oy <= y + h - zy0)
+        objective_terms.append(k * (w - ox + h - oy))
 
     return {rid: nodes[id(leaf)] for rid, leaf in leaf_nodes.items()}, objective_terms
