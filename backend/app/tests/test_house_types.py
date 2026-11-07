@@ -118,6 +118,13 @@ def test_offline_parser_marks_double_height_and_reads_a_lone_flat_as_one_home():
     assert "house_type" not in r.data.get("building", {}) and any("single flat" in n for n in r.notes)
 
 
+def test_offline_parser_says_a_shop_is_not_planned_instead_of_dropping_it():
+    r = parse_rules("30x40 north G+2 with a basement shop and 2bhk on each floor")
+    assert r.data["building"]["basement"] is True
+    assert any("Shops are not planned yet" in n for n in r.notes)
+    assert not any("Shops" in n for n in parse_rules("3bhk with a home office, 30x40 east").notes)
+
+
 def test_ai_contract_offers_every_type_and_feature():
     b = SCHEMA["properties"]["building"]["properties"]
     assert set(b["house_type"]["enum"]) == set(HOUSE_TYPES)

@@ -2,6 +2,7 @@
 
 - 31x40 north, G+2, a 2BHK + dining home on every floor: a bedroom opened off the stair lobby, outside the home.
 - 39x28 north, the same homes: the shared staircase was moved inside the ground-floor home, far from the entrance.
+- 40x40 L-shaped north with a lift: the lift was walled off behind the stairs; with basement stores, no plan at all.
 """
 from __future__ import annotations
 
@@ -26,6 +27,12 @@ def scenarios() -> list[dict]:
          "data": _load("reported_30x42_lift_basement.json")},
         {"name": "REPORTED | lift + parking at ground level, 30x42 ft north | 2BHK + dining x3", "expect": "works",
          "data": _ground_parking(_load("reported_30x42_lift_basement.json")), "checks": ["one_entrance"]},
+        # the lift stood behind the staircase's half landing, walled off from it: now in front, beside the stairs' foot
+        {"name": "REPORTED | stilt + lift, L-shaped 40x40 ft north | 2BHK below, 2 bed above", "expect": "works",
+         "data": _load("reported_40x40_lift_stilt.json"), "checks": ["one_entrance"]},
+        # a 25 ft wide house with a lift and the home on the ground floor found no layout (nor its basement)
+        {"name": "REPORTED | lift + basement stores, L-shaped 40x40 ft north | home from the ground floor",
+         "expect": "works", "data": _load("reported_40x40_lift_basement_store.json"), "checks": ["one_entrance"]},
     ]
 
 

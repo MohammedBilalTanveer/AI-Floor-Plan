@@ -230,7 +230,7 @@ def build_drawing(plan: BuildingPlan, floor: FloorPlan, opts: DrawOptions | None
     if floor.car_lift is not None:
         _car_lift_prims(P, floor.car_lift, floor.level, base, plot.road_side)
     for r in floor.rooms:
-        if r.type == "lift":  # the car in its shaft, the counterweight behind it, the landing doors
+        if r.type == "lift":  # the car in its shaft and the landing doors
             _lift_prims(P, r.clear, next((o for o in floor.openings if o.kind == "opening" and r.id in o.rooms), None))
         elif r.type in ("void", "shaft"):  # services duct and void over a double-height room: the crossed box
             c = r.clear
@@ -487,37 +487,22 @@ def _car_lift_prims(P: list, c: Rect, level: int, text_h: float, road_side: str)
 
 
 LIFT_GAP_MM = 90.0  # running clearance round the car
-LIFT_WEIGHT_MM = 200.0  # counterweight frame behind the car
 
 
 def _lift_prims(P: list, c: Rect, door: Opening | None) -> None:
-    """A lift as drawn on architects' plans: the car (crossed) in its shaft with running clearance, the
-    counterweight against the wall opposite the door, and two sliding landing-door panels in the doorway."""
-    if door is None:
-        side = "s"
-    elif door.orientation == "h":
-        side = "s" if abs(door.center[1] - c.y) <= abs(door.center[1] - c.y1) else "n"
-    else:
-        side = "w" if abs(door.center[0] - c.x) <= abs(door.center[0] - c.x1) else "e"
-    g, cw = LIFT_GAP_MM, LIFT_WEIGHT_MM
+    """A lift as drawn on house plans: the car (crossed) centred in its shaft with an even running clearance, and two
+    sliding landing-door panels in the doorway. (No counterweight box: inside the shaft it reads as a wall.)"""
+    g = LIFT_GAP_MM
     x0, y0, x1, y1 = c.x + g, c.y + g, c.x1 - g, c.y1 - g
-    # the counterweight takes a band along the back wall; the car the rest
-    if side == "s":
-        weight, y1 = (x0 + (x1 - x0) * 0.2, y1 - cw + g, x1 - (x1 - x0) * 0.2, y1), y1 - cw
-    elif side == "n":
-        weight, y0 = (x0 + (x1 - x0) * 0.2, y0, x1 - (x1 - x0) * 0.2, y0 + cw - g), y0 + cw
-    elif side == "w":
-        weight, x1 = (x1 - cw + g, y0 + (y1 - y0) * 0.2, x1, y1 - (y1 - y0) * 0.2), x1 - cw
-    else:
-        weight, x0 = (x0, y0 + (y1 - y0) * 0.2, x0 + cw - g, y1 - (y1 - y0) * 0.2), x0 + cw
     for a, b in (((x0, y0), (x1, y0)), ((x1, y0), (x1, y1)), ((x1, y1), (x0, y1)), ((x0, y1), (x0, y0)),
                  ((x0, y0), (x1, y1)), ((x0, y1), (x1, y0))):
         P.append(LineP("STAIR", a, b, "stair_line"))
-    wx0, wy0, wx1, wy1 = weight
-    for a, b in (((wx0, wy0), (wx1, wy0)), ((wx1, wy0), (wx1, wy1)), ((wx1, wy1), (wx0, wy1)), ((wx0, wy1), (wx0, wy0))):
-        P.append(LineP("STAIR", a, b, "stair_line"))
     if door is None:
         return
+    if door.orientation == "h":
+        side = "s" if abs(door.center[1] - c.y) <= abs(door.center[1] - c.y1) else "n"
+    else:
+        side = "w" if abs(door.center[0] - c.x) <= abs(door.center[0] - c.x1) else "e"
     # landing doors: two panels sliding to either side, drawn just inside the shaft's door wall
     along = door.center[0] if door.orientation == "h" else door.center[1]
     half = door.width / 2

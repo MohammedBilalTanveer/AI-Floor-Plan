@@ -55,6 +55,8 @@ FOYER_SUFFIX = "_foyer"  # id suffix of a Vastu arrangement's entrance foyer
 FOYER_TARGET_M2 = 4.5
 FOYER_PAIRS = 4  # front-corner room pairs tried beside the foyer
 FOYER_MAX = 24  # foyer arrangements tried (the most promising by the Vastu estimate), on top of the usual ones
+LATE_MAX = 24  # narrow-house lift-core arrangements tried after the usual ones
+NARROW_HOUSE_MM = 9150.0  # a house this wide (30 ft) or narrower may need them: wider ones keep the usual search
 
 
 @dataclass
@@ -241,7 +243,7 @@ def _groups(rooms: list[RoomInstance], exclude: set[str], wall: WallSpec) -> lis
             members.append(utility)
             kind = "kit"
         if lift is not None and r.id == stair.id:  # type: ignore[union-attr]
-            # the lift sits right behind the staircase, so the pair stacks as one block on every floor
+            # the lift sits at the end of the staircase, so the pair stacks as one block on every floor
             ids.append(lift.id)
             members.append(lift)
             kind = "core"
@@ -265,8 +267,12 @@ def _group_node(g: Group, bath_first: bool) -> Node:
     if g.kind == "bed":
         bed, bath = Leaf(g.ids[0]), Leaf(g.ids[1])
         return split("v", [bath, bed] if bath_first else [bed, bath])
-    if g.kind in ("kit", "core"):
+    if g.kind == "kit":
         return split("v", [Leaf(g.ids[0]), Leaf(g.ids[1])])
+    if g.kind == "core":
+        # [staircase, lift]: the lift in front (the road end, where the stairs start), so the lift doors and the foot
+        # of the stairs open side by side onto the same room; behind the stairs it would meet their half landing
+        return split("v", [Leaf(g.ids[1]), Leaf(g.ids[0])])
     if g.kind == "lobbycore":
         if len(g.ids) == 3:  # [staircase, lift, lobby]: the lobby with the lift beside it, the staircase behind
             return split("v", [split("u", [Leaf(g.ids[2]), Leaf(g.ids[1])]), Leaf(g.ids[0])])
@@ -477,6 +483,52 @@ def _row_bodies(groups: list[Group], hubs: list[RoomInstance], rooms_by_id: dict
             for k in sorted(splits):
                 out.append([_group_node(g, False) for g in beds[:k]] + middle + [_group_node(g, False) for g in beds[k:]])
     return out
+
+
+TWO_ROW_SPLITS = 3  # the most even ways of sharing the rooms between the two rows
+ACROSS_BODIES = 6  # side-column arrangements tried behind a lift core set across the front
+
+
+def _two_rows(groups: list[Group], hubs: list[RoomInstance], rooms_by_id: dict[str, RoomInstance], fp_w_mm: float,
+              hub_wall: float, force: bool = False) -> list[tuple[list[Node], list[Node]]]:
+    """The rooms behind a front band in two rows with a corridor between them, used only when they are too wide for
+    one row: the halls (dining) in the front row, so they open off the entry room; every other room opens off the
+    corridor. A bedroom keeps its bath beside it and stands at a row's end, against a side wall for its windows."""
+    if not hubs:
+        return []
+    beds = [g for g in groups if g.kind == "bed" or rooms_by_id[g.ids[0]].type == "bedroom"]
+
+    def width(g: Group) -> float:
+        return g.min_w + (1200 + hub_wall if g.kind == "bed" else 0.0)
+
+    hub_w = sum(h.spec.min_short_mm + hub_wall for h in hubs)
+    if not force and sum(width(g) for g in groups) + hub_w <= fp_w_mm:
+        return []  # one row fits: the classic house behind its corridor covers it
+
+    def node(g: Group, left: bool) -> Node:
+        if g.kind == "bed":
+            bed, bath = Leaf(g.ids[0]), Leaf(g.ids[1])
+            return split("u", [bed, bath] if left else [bath, bed])
+        return _group_node(g, False)
+
+    def row(gs: list[Group], halls: list[Node]) -> list[Node]:
+        b = [g for g in gs if g in beds]
+        mids = halls + [_group_node(g, False) for g in gs if g not in beds]
+        return [node(g, True) for g in b[:1]] + mids + [node(g, False) for g in b[1:]]
+
+    n = len(groups)
+    splits = []
+    for mask in range(0, 2 ** n):
+        front = [groups[i] for i in range(n) if mask >> i & 1]
+        back = [groups[i] for i in range(n) if not mask >> i & 1]
+        w1, w2 = sum(width(g) for g in front) + hub_w, sum(width(g) for g in back)
+        if not back or w1 > fp_w_mm or w2 > fp_w_mm or sum(1 for g in front if g in beds) > 2 \
+                or sum(1 for g in back if g in beds) > 2:
+            continue
+        splits.append((abs(w1 - w2), mask, front, back))
+    splits.sort(key=lambda s: (s[0], s[1]))
+    halls = [Leaf(h.id) for h in hubs]
+    return [(row(f, halls), row(b, [])) for _, _, f, b in splits[:TWO_ROW_SPLITS]]
 
 
 def _partitions(groups: list[Group], limit: int) -> list[tuple[list[Group], list[Group]]]:
@@ -748,12 +800,18 @@ def enumerate_layouts(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_
     # Vastu's entrance-foyer arrangements come on top of the capped list (solved first, never counted towards the early
     # stop), so the arrangements tried before are all still tried
     foyers = families.pop("foyer", [])
+    # the narrow-house lift cores (two rows behind the core, or the core across the front) come after the capped list:
+    # tried once everything that was tried before has been, so they only add plans, never crowd out the usual ones
+    late = families.pop("core-rows", []) + families.pop("core-across", [])
 
-    def with_foyers(chosen: list[LayoutVariant]) -> list[LayoutVariant]:
-        items = with_mirrors(foyers, {signature(v.tree) for v in chosen}) if include_mirrors else list(foyers)
+    def extras(items: list[LayoutVariant], chosen: list[LayoutVariant], most: int) -> list[LayoutVariant]:
+        items = with_mirrors(items, {signature(v.tree) for v in chosen}) if include_mirrors else list(items)
         if rank is not None:
             items.sort(key=lambda v: -rank(v))
-        return [LayoutVariant(v.tree, v.family, v.extra_rooms, alternative=True) for v in items[:FOYER_MAX]] + chosen
+        return [LayoutVariant(v.tree, v.family, v.extra_rooms, alternative=True) for v in items[:most]]
+
+    def with_foyers(chosen: list[LayoutVariant]) -> list[LayoutVariant]:
+        return extras(foyers, chosen, FOYER_MAX) + chosen + extras(late, chosen, LATE_MAX)
 
     if rank is None:  # unchanged order: interleave first, then each tree followed by its mirror
         base = interleave(families)
@@ -959,6 +1017,27 @@ def _enumerate(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_d_mm: f
         # Upper floors repeat the band with the core in the same place (the staircase and lift are pinned): the
         # home's entry room (lounge or living room, or a foyer) beside the lobby, a room or the terrace over the
         # parking.
+        if level < 0 and core_group is not None and len(core_group.ids) == 3 and fp_w_mm <= NARROW_HOUSE_MM:
+            # a basement under a lift core set across the front (see below): the same row of lift, lobby and staircase,
+            # the basement's hall, stores and open storage behind it
+            stair_id, lift_id, lobby_id = core_group.ids
+            if (rooms_by_id[stair_id].spec.min_long_mm + rooms_by_id[lobby_id].spec.min_short_mm
+                    + rooms_by_id[lift_id].spec.min_short_mm + 2 * hub_wall + 2 * wall.exterior_mm) <= fp_w_mm:
+                rest = [g for g in groups if g is not core_group]
+                for band in ([Leaf(lift_id), Leaf(lobby_id), Leaf(stair_id)],
+                             [Leaf(stair_id), Leaf(lobby_id), Leaf(lift_id)]):
+                    # (no hall of its own: the stores open off the stair lobby, or off a passage behind it)
+                    for hub_leaves, extra, hub_min_w in hub_variants(hubs):
+                        hub_col = split("v", hub_leaves + tail)
+                        for k, cols in enumerate(side_structures(rest)):
+                            if k >= ACROSS_BODIES:
+                                break
+                            nodes = [_column(c) for c in cols]
+                            body = split("u", [nodes[0], hub_col] + nodes[1:]) if nodes else hub_col
+                            add(split("v", [split("u", band), body]), "core-across", extra)
+                            if not hubs and nodes:
+                                add(split("v", [split("u", band)] + nodes) if len(nodes) == 1
+                                    else split("v", [split("u", band), split("u", nodes)]), "core-across", [])
         if level >= 0 and core_lobby is not None and core_group is not None:
             rest = [g for g in groups if g is not core_group]
             room_hub = living if level == 0 else next((r for r in hubs if r.type in ("family_lounge", "living")), None)
@@ -1035,6 +1114,39 @@ def _enumerate(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_d_mm: f
                                 for front in fronts:
                                     add(split("v", [split("u", front), Leaf(passage.id), split("u", row)]), "core-front",
                                         [passage] + filler_extra)
+                        for row1, row2 in (_two_rows(others, body_hubs, rooms_by_id, fp_w_mm, hub_wall)
+                                           if fp_w_mm <= NARROW_HOUSE_MM else []):
+                            # too many rooms for one row behind the corridor (a narrow house with a lift's wider core):
+                            # a row on each side of it, the dining hall in the front one, against the entry room
+                            for front in fronts:
+                                add(split("v", [split("u", front), split("u", row1), Leaf(passage.id), split("u", row2)]),
+                                    "core-rows", [passage] + filler_extra)
+                    if entry is not foyer and filler is None and len(core_group.ids) == 3 and fp_w_mm <= NARROW_HOUSE_MM:
+                        # a narrow house with a lift: the lift, the lobby and the staircase in one row across the front
+                        # (the flights running along the road, the lobby at their foot, the lift doors facing the
+                        # stairs across it), so the core is a staircase's width deep instead of a lift's depth plus a
+                        # staircase's length; the home is entered from the lobby into its entry room behind
+                        stair_id, lift_id, lobby_id = core_group.ids
+                        across_w = (rooms_by_id[stair_id].spec.min_long_mm + rooms_by_id[lobby_id].spec.min_short_mm
+                                    + rooms_by_id[lift_id].spec.min_short_mm + 2 * hub_wall + 2 * wall.exterior_mm)
+                        if across_w <= fp_w_mm:
+                            all_hubs = [entry] + body_hubs
+                            for band in ([Leaf(lift_id), Leaf(lobby_id), Leaf(stair_id)],
+                                         [Leaf(stair_id), Leaf(lobby_id), Leaf(lift_id)]):
+                                bnode = split("u", band)
+                                for row1, row2 in _two_rows(others, all_hubs, rooms_by_id, fp_w_mm, hub_wall, force=True):
+                                    add(split("v", [bnode, split("u", row1), Leaf(passage.id), split("u", row2)]),
+                                        "core-across", [passage])
+                                for hub_leaves, extra, hub_min_w in hub_variants(all_hubs):
+                                    hub_col = split("v", hub_leaves + tail)
+                                    for k, cols in enumerate(side_structures(others)):
+                                        if k >= ACROSS_BODIES:
+                                            break
+                                        if sum(max(g.min_w for g in c) for c in cols) + hub_min_w > fp_w_mm:
+                                            continue
+                                        nodes = [_column(c) for c in cols]
+                                        body = split("u", [nodes[0], hub_col] + nodes[1:]) if nodes else hub_col
+                                        add(split("v", [bnode, body]), "core-across", extra)
                     if entry is not foyer and not use_kitchen_tail and shallow:
                         # a shallow plot: one row of rooms behind the band, no corridor, each opening off the hall in
                         # front of it or off its neighbour; the staircase may stand beside its lobby along the road, so

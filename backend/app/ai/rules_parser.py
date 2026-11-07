@@ -97,6 +97,9 @@ def _house(text: str, data: dict, fields: list[str], notes: list[str]) -> None:
     if _wanted(text, "basement") or _wanted(text, "cellar"):
         b["basement"] = True
         fields.append("building.basement")
+    if re.search(r"\b(?:shops?|showrooms?|commercial)\b", text):
+        notes.append("Shops are not planned yet: the house is planned as homes only (a basement as parking or "
+                     "storage).")
     if _wanted(text, "lift") or _wanted(text, "elevator"):
         b["lift"] = True
         fields.append("building.lift")

@@ -59,6 +59,8 @@ class RoomInfo:
 
 # a staircase's way in that spans its whole side (within this) could start the flights at either end
 FOOT_TIE_MM = 300.0
+LIFT_BESIDE_MM = 400.0  # a lift this close past a staircase's end (one wall between) stands at that end
+LEAF_MM = 60.0  # a door leaf's thickness, open against a wall
 # a main door into a stair lobby takes Vastu's best spot on its wall only within this of where the stairs start
 DOOR_NEAR_STAIRS_MM = 1500.0
 MAIN_DOOR_CORNER_GAP_MM = 450.0  # a main door stands at least this far from the corners of the wall it is in
@@ -72,6 +74,8 @@ class OpeningPlanner:
         self.openings: list[Opening] = []
         self.access: list[AccessEdge] = []
         self.swings: dict[str, list[Rect]] = {}
+        # where each door's open leaf rests, by the room it opens into
+        self.leaves: dict[str, list[tuple[Rect, Opening]]] = {}
         self.n = 0
         # each staircase's floor landing, once its first opening has fixed which end is its foot
         self.stair_foot: dict[str, Rect] = {}
@@ -102,6 +106,28 @@ class OpeningPlanner:
                 c = r.clear
                 s_lo, s_hi = (c.x, c.x1) if sw.orientation == "h" else (c.y, c.y1)
                 return lo if lo - s_lo <= s_hi - hi else hi  # behind the lobby: the end the flights start from
+        return None
+
+    def _lift_end(self, stair: str, w: WallSegment) -> str | None:
+        """Which end of the staircase (along ``w``: "lo" or "hi") a lift stands against, end to end with the flights,
+        or None. The lift is pinned on every floor, so this picks the same foot all the way up."""
+        c = self.rooms[stair].clear
+        for r in self.rooms.values():
+            if r.type != "lift":
+                continue
+            lf = r.clear
+            if w.orientation == "h":
+                (a0, a1), (s0, s1), (l0, l1) = (lf.y, lf.y1), (c.y, c.y1), (lf.x, lf.x1)
+                lo, hi = c.x, c.x1
+            else:
+                (a0, a1), (s0, s1), (l0, l1) = (lf.x, lf.x1), (c.x, c.x1), (lf.y, lf.y1)
+                lo, hi = c.y, c.y1
+            if min(a1, s1) - max(a0, s0) < 0.5 * min(a1 - a0, s1 - s0):
+                continue  # not in line with the flights
+            if 0.0 <= l0 - hi <= LIFT_BESIDE_MM:
+                return "hi"
+            if 0.0 <= lo - l1 <= LIFT_BESIDE_MM:
+                return "lo"
         return None
 
     def _road_line(self, road: str | None, w: WallSegment) -> float | None:
@@ -160,11 +186,50 @@ class OpeningPlanner:
             blocks = hinge is None and kind in HUB_TYPES and depth - wd < WAY_CLEAR
         return hinge, blocks
 
+    def _leaf_doors(self, w: WallSegment, c: float, wd: float) -> list[Opening]:
+        """The doors already hung in a room beside ``w`` whose open leaf would rest across a way through it at ``c``."""
+        reach = w.thickness / 2 + 150.0
+        strip = (Rect(x=c - wd / 2, y=w.line - reach, w=wd, h=2 * reach) if w.orientation == "h"
+                 else Rect(x=w.line - reach, y=c - wd / 2, w=2 * reach, h=wd))
+        return [o for rid in w.rooms for leaf, o in self.leaves.get(rid, []) if leaf.intersection_area(strip) > 1.0]
+
+    def _rehang(self, o: Opening) -> None:
+        """Hang a door from its other jamb, when its leaf would then cover no doorway."""
+        other = "end" if o.hinge == "start" else "start"
+        if o.swing_room is None or self._leaf_covers(o, other):
+            return
+        w = next(x for x in self.walls if x.id == o.wall_id)
+        c = o.center[0] if o.orientation == "h" else o.center[1]
+        into = self.rooms[o.swing_room]
+        if into.type in HUB_TYPES:
+            # never so the open leaf stands across a hall: it must rest against the wall there, or leave the way past
+            clear = into.clear
+            lo, hi, depth = (clear.x, clear.x1, clear.h) if o.orientation == "h" else (clear.y, clear.y1, clear.w)
+            hinge_at = c - o.width / 2 if other == "start" else c + o.width / 2
+            rests = min(abs(hinge_at - lo), abs(hi - hinge_at)) <= FOLD_TOL
+            need = PASSAGE_CLEAR if into.type == "passage" else WAY_CLEAR
+            if (into.type == "passage" or not rests) and depth - o.width < need:
+                return
+        o.hinge = other  # type: ignore[assignment]
+        self.leaves[o.swing_room] = [(self._leaf_rect(w, c, o.width, o.swing_room, other), d) if d is o else (r, d)
+                                     for r, d in self.leaves[o.swing_room]]
+
+    def _leaf_rect(self, w: WallSegment, c: float, wd: float, room_id: str, hinge: str) -> Rect:
+        """The open leaf of a door in ``w`` at ``c``, resting square to the wall at its hinge side."""
+        depth, sign = self._face_offset(w, room_id)
+        face = w.line + sign * depth
+        p = c - wd / 2 if hinge == "start" else c + wd / 2
+        a, b = sorted((face, face + sign * wd))
+        return (Rect(x=p - LEAF_MM / 2, y=a, w=LEAF_MM, h=b - a) if w.orientation == "h"
+                else Rect(x=a, y=p - LEAF_MM / 2, w=b - a, h=LEAF_MM))
+
     def place(self, w: WallSegment, kind: str, width: float, prefer: str = "start",
               swing_room: str | None = None, corner_gap: float = 100.0, min_width: float | None = None,
               strict: bool = True, target: float | None = None,
-              within: tuple[float, float] | None = None) -> Opening | None:
-        """With ``strict``, a door that would swing open across a hall is not placed (see ``_hinge``).
+              within: tuple[float, float] | None = None, fixed_spot: bool = False) -> Opening | None:
+        """``fixed_spot``: the way in stands where it must (a staircase's, at its foot), not moved clear of a door's
+        open leaf: that door is hung from its other jamb instead, where it can be.
+        With ``strict``, a door that would swing open across a hall is not placed (see ``_hinge``).
         ``target``: a point along the wall the opening should sit at (or as near as it fits) before ``prefer``.
         ``within``: a staircase's floor landing along the wall: the opening must open onto it by at least a person's
         width (one a little wider than the landing may run past it beside the first step)."""
@@ -202,6 +267,9 @@ class OpeningPlanner:
                         fold, blocks = self._hinge(w, pos[k], wd, swing_room)
                         return blocks, not k.startswith("target"), fold is None
                     order = sorted(order, key=rank)
+            if kind in ("door", "opening") and not fixed_spot:
+                # first anywhere clear of the doors already hung: not where an open leaf would stand across this way
+                order = sorted(order, key=lambda k: bool(self._leaf_doors(w, pos[k], wd)))
             for key in order:
                 c = pos[key]
                 if c - wd / 2 < lo + 50 - TOL_MM or c + wd / 2 > hi - 50 + TOL_MM:
@@ -237,6 +305,12 @@ class OpeningPlanner:
                              rooms=list(w.rooms), center=center, width=wd, swing_room=swing_room, hinge=hinge,
                              swing_sign=sign, sill_mm=sill, head_mm=head)
                 self.openings.append(op)
+                if swing_room is not None and hinge is not None:
+                    self.leaves.setdefault(swing_room, []).append((self._leaf_rect(w, c, wd, swing_room, hinge), op))
+                if kind in ("door", "opening"):
+                    for d in self._leaf_doors(w, c, wd):  # a door whose open leaf would cover this way: the other jamb
+                        if d is not op:
+                            self._rehang(d)
                 return op
         return None
 
@@ -309,12 +383,17 @@ class OpeningPlanner:
                         s_lo, s_hi = (c.x, c.x1) if w.orientation == "h" else (c.y, c.y1)
                         prefer = "start_flush" if lo - s_lo <= s_hi - hi else "end_flush"
                         front = self._road_line(road, w)
-                        if front is not None and abs((lo - s_lo) - (s_hi - hi)) <= FOOT_TIE_MM:
+                        lift_end = self._lift_end(stair, w)
+                        if abs((lo - s_lo) - (s_hi - hi)) <= FOOT_TIE_MM and lift_end is not None:
+                            # either end can be the foot: the one the lift stands at, so the lift doors open right
+                            # beside the first step (at the other end the lift would meet the half landing, walled off)
+                            prefer = "start_flush" if lift_end == "lo" else "end_flush"
+                        elif front is not None and abs((lo - s_lo) - (s_hi - hi)) <= FOOT_TIE_MM:
                             # either end can be the foot: the one nearer the road, where the main door is, so the
                             # stairs start right inside the entrance (the same end on every floor, so flights stack)
                             prefer = "start_flush" if abs(lo - front) <= abs(hi - front) else "end_flush"
                     op = self.place(w, kind, width, prefer=prefer, swing_room=sw, min_width=min_width, strict=strict,
-                                    within=within)
+                                    within=within, fixed_spot=stair is not None and kind == "opening")
                     if op is not None:
                         self.access.append(AccessEdge(a=a, b=b, opening_id=op.id))
                         if stair is not None and kind == "opening" and foot is None and stair_foot is not None:
@@ -381,6 +460,41 @@ class OpeningPlanner:
                         reachable.add(r.id)
                         changed = True
                         break
+        self._free_leaves()
+
+    def _leaf_covers(self, o: Opening, hinge: str) -> bool:
+        """Whether ``o``'s leaf, hinged at ``hinge`` and opened back against the wall beside it, would stand across
+        another doorway of the room it opens into (a lift's doors next to the main door, say)."""
+        walls = {w.id: w for w in self.walls}
+        w = walls.get(o.wall_id)
+        if w is None or o.swing_room is None:
+            return False
+        depth, sign = self._face_offset(w, o.swing_room)
+        along = o.center[0] if o.orientation == "h" else o.center[1]
+        p = along - o.width / 2 if hinge == "start" else along + o.width / 2
+        face = w.line + sign * depth
+        leaf = (min(face, face + sign * o.width), max(face, face + sign * o.width))
+        for q in self.openings:
+            if q is o or q.kind in ("window", "ventilator") or q.orientation == o.orientation:
+                continue
+            if o.swing_room not in q.rooms:
+                continue
+            qw = walls.get(q.wall_id)
+            q_line = q.center[0] if q.orientation == "v" else q.center[1]
+            if abs(q_line - p) > (qw.thickness if qw else 230.0) / 2 + 150.0:
+                continue
+            qa = q.center[1] if q.orientation == "v" else q.center[0]
+            if min(leaf[1], qa + q.width / 2) - max(leaf[0], qa - q.width / 2) > 50.0:
+                return True
+        return False
+
+    def _free_leaves(self) -> None:
+        """A door whose open leaf would cover another doorway is hung from its other jamb, when that side is clear."""
+        for o in self.openings:
+            if o.hinge is None or o.swing_room is None:
+                continue
+            if self._leaf_covers(o, o.hinge):
+                self._rehang(o)
 
     # ------------------------------------------------------------ windows
     def plan_windows(self, ventilation: str) -> None:
