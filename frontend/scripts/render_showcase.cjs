@@ -59,7 +59,14 @@ async function webp(page, png, file) {
   await page.waitForURL(/\/new/);
 
   const job = await page.evaluate(async (body) => {
-    const tok = (await (await fetch("/api/v1/auth/refresh", { method: "POST", credentials: "include", headers: { "X-Requested-With": "planwright" } })).json()).access_token;
+    // the app refreshes its own session right after sign-up (which replaces the refresh cookie): retry until ours lands
+    let tok = null;
+    for (let i = 0; i < 8 && !tok; i++) {
+      await new Promise((r) => setTimeout(r, 750));
+      const res = await fetch("/api/v1/auth/refresh", { method: "POST", credentials: "include", headers: { "X-Requested-With": "planwright" } });
+      if (res.ok) tok = (await res.json()).access_token;
+    }
+    if (!tok) return { error: "sign-in" };
     const h = { "Content-Type": "application/json", Authorization: `Bearer ${tok}` };
     const j0 = await (await fetch("/api/v1/plans/generate", { method: "POST", headers: h, body: JSON.stringify({ requirements: body }) })).json();
     for (let i = 0; i < 240; i++) {
