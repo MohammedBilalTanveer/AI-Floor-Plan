@@ -66,7 +66,9 @@ def test_setbacks_come_off_the_shape():
     minx, miny, maxx, maxy = region.bounds
     assert miny == pytest.approx(5 * FT) and minx == pytest.approx(3 * FT) and maxy == pytest.approx(57 * FT)
     fit = fit_plot([(x * FT, y * FT) for x, y in L_SHAPE], {"front": 5 * FT, "rear": 3 * FT, "left": 3 * FT, "right": 3 * FT})
-    assert fit.house.w == pytest.approx(19 * FT, rel=0.03) and fit.house.h == pytest.approx(52 * FT, rel=0.03)
+    assert fit.rect.w == pytest.approx(19 * FT, rel=0.03) and fit.rect.h == pytest.approx(52 * FT, rel=0.03)
+    # the house follows the L instead of standing in that rectangle alone
+    assert fit.cuts and fit.house_area_m2 > 1.2 * fit.rect.area / 1e6
 
 
 def irregular(outline, **plot):
@@ -79,7 +81,8 @@ def test_irregular_plot_is_validated_from_its_corners():
     assert v.status == "ok"
     n = v.normalized
     assert n.frontage_mm == pytest.approx(40 * FT) and n.depth_mm == pytest.approx(60 * FT)
-    assert n.plot_outline_mm and n.setbacks_mm["right"] == pytest.approx(15 * FT, rel=0.02)
+    assert n.plot_outline_mm and n.footprint_cuts_mm  # the house follows the L ...
+    assert n.rect_setbacks_mm["right"] == pytest.approx(15 * FT, rel=0.02)  # ... or, failing that, its largest rectangle
     assert any(a.id == "irregular_plot" for a in v.assumptions)
     missing = validate_requirements(make_input(plot={"unit": "ft", "facing": "east", "shape": "irregular"}))
     assert [q.id for q in missing.questions] == ["plot.outline"]
@@ -95,8 +98,9 @@ def test_irregular_plot_is_planned_inside_its_outline():
     plan = out.candidates[0].plan
     assert out.candidates[0].validation.valid and plan.plot.outline_mm and len(plan.plot.outline_mm) == 6
     poly, _ = outline_polygon(plan.plot.outline_mm)
-    fp = plan.plot.footprint
-    assert poly.buffer(1).contains(fp.to_shapely())  # the house sits inside the real plot
+    from shapely.geometry import Polygon
+
+    assert poly.buffer(1).contains(Polygon(plan.plot.footprint_ring()))  # the house (its L shape) sits inside the plot
     d = build_drawing(plan, plan.floors[0])
     outline = next(p for p in d.prims if isinstance(p, PolygonP) and p.layer == "PLOT")
     assert len(outline.rings[0]) == 7  # six corners, closed

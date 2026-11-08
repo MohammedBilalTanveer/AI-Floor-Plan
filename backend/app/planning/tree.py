@@ -16,6 +16,14 @@ from typing import Literal, Union
 Side = Literal["left", "right", "front", "rear"]
 ALL_SIDES: frozenset[str] = frozenset({"left", "right", "front", "rear"})
 
+# leaves for the parts of the house's outer rectangle that lie off the plot (an L, T, U or Z house): pinned to those
+# parts, never built, taken out before the floor is drawn (planning/shape.py)
+OUTSIDE_PREFIX = "plot_out"
+
+
+def is_outside(room_id: str) -> bool:
+    return room_id.startswith(OUTSIDE_PREFIX)
+
 
 @dataclass(frozen=True)
 class Leaf:

@@ -252,7 +252,7 @@ def _required_ids(plan: BuildingPlan, fl: FloorPlan) -> set[str]:
 
 
 def _floor_areas(plan: BuildingPlan, fl: FloorPlan, passages: list[PassageInfo], quality: list[RoomQuality]) -> FloorAreas:
-    gross = plan.plot.footprint.area / 1e6
+    gross = plan.plot.built_area_mm2 / 1e6
     b = {"habitable": 0.0, "service": 0.0, "circulation": 0.0, "core": 0.0, "open": 0.0}
     walls = 0.0
     required = 0.0
@@ -305,7 +305,7 @@ def _entrance(plan: BuildingPlan, door_warnings: int) -> EntranceMetrics | None:
     to_stair = min((depth[s] for s in stair_ids if s in depth), default=None)
     lobby_area = room.clear_area_m2 if room.type == "lobby" else 0.0
     base = {"living": 100.0, "dining": 92.0, "family_lounge": 92.0, "lobby": 90.0, "passage": 55.0}.get(room.type, 45.0)
-    gross = plan.plot.footprint.area / 1e6
+    gross = plan.plot.built_area_mm2 / 1e6
     cap = max(8.0, 0.06 * gross)
     if lobby_area > cap:
         base -= min(25.0, 4.0 * (lobby_area - cap))

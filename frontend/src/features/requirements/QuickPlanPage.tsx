@@ -12,7 +12,7 @@ import type { Direction, RequirementsInput, RequirementsValidation } from "../..
 import { Alert, Button, buttonCls, cx, Field, NumberInput, Segmented, Select, SEVERITY_META, Badge, Toggle, useToast } from "../../components/ui";
 import { HelpProvider, InfoButton, useHelp } from "../../components/help/Help";
 import {
-  apartmentCore, applyHouseType, DOUBLE_HEIGHT_TYPES, FLATS_PER_FLOOR, HOUSE_TYPES, isStiltGround, LIFT_FROM_FLOORS, MAX_APARTMENT_FLOORS,
+  apartmentCore, applyHouseType, DOUBLE_HEIGHT_TYPES, FLATS_PER_FLOOR, HOUSE_TYPES, isParkingBasement, isStiltGround, LIFT_FROM_FLOORS, MAX_APARTMENT_FLOORS,
   MAX_FLOORS, roomFloors, typeForFloors,
 } from "../../lib/houseTypes";
 import type { HouseType } from "../../lib/types";
@@ -167,7 +167,7 @@ export function QuickPlanPage() {
   const floors = roomFloors(req);
   const plotErrors = useMemo(() => validatePlot(req), [req]);
   const errors = showErrors ? plotErrors : {};
-  const emptyFloors = floors.filter((f) => f.rooms.length === 0 && !isStiltGround(req, f.level));
+  const emptyFloors = floors.filter((f) => f.rooms.length === 0 && !isStiltGround(req, f.level) && !isParkingBasement(req, f.level));
   const kind = req.building.house_type ?? "independent";
   const u = req.plot.unit ?? "ft";
   const area = plotArea(req.plot.width, req.plot.length, req.plot.unit);
@@ -402,6 +402,17 @@ export function QuickPlanPage() {
           <Section n={4} title="Rooms on each floor" info="presets" {...section("rooms")}>
             <div className="space-y-3">
               {floors.map((f) => {
+                if (isParkingBasement(req, f.level) && f.rooms.length === 0) {
+                  return (
+                    <div key={f.level} className="rounded-xl border border-line bg-sunken/40 p-3.5">
+                      <p className="text-sm font-semibold">Basement · parking only</p>
+                      <p className="mt-1 text-xs text-muted">
+                        Kept for cars, with the staircase{req.building.lift ? " and lift" : ""}. Nothing to choose here; pick
+                        "Parking + store" above to add a store beside the cars.
+                      </p>
+                    </div>
+                  );
+                }
                 if (isStiltGround(req, f.level)) {
                   return (
                     <div key={f.level} className="rounded-xl border border-line bg-sunken/40 p-3.5">

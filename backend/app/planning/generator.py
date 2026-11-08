@@ -46,11 +46,15 @@ from app.planning.topology import (
     CELL_POS,
     CORE_LOBBY,
     ZoneSeeds,
+    _group_node,
+    _groups,
+    rooms_type,
     side_entry,
     stair_lobby,
     structural_check,
 )
-from app.planning.tree import leaves, mirror, relabel, signature, touching
+from app.planning.shape import compose, cut_cells, outside_rooms, wing_plan, with_cuts
+from app.planning.tree import Leaf, is_outside, leaves, mirror, relabel, signature, touching
 from app.rules.vastu import STRICT_STRENGTHS, evaluate_vastu, grading, load_profile, room_credit, violations
 from app.schemas.requirements import Assumption, NormalizedRequirements, RoomInstance
 from app.services.requirements import floor_name
@@ -117,6 +121,10 @@ VASTU_PULL = {"low": 0.0, "balanced": 0.0, "high": 40000.0}
 # Vastu: after the search, the best layouts are tried again with two rooms swapped (the most promising swaps by the Vastu
 # estimate only). The entrance hall, staircase, lobbies, parking and passages stay put.
 PULL_TIME_SHARE = 0.5  # of a solve's time budget, for the pulled re-solve (a refinement of a layout already sized)
+MAIN_SNAP_MM = 300.0  # the main rectangle of an irregular house snaps to an outline or cut edge this close
+WING_FILLERS = 6  # what may stand in one wing (rooms of the program, parking, open space)
+WING_ASSIGNMENTS = 12  # combinations of those across the wings
+WING_TREES = 40  # arrangements of the main rectangle per combination
 SWAPPABLE = frozenset({"bedroom", "bathroom", "kitchen", "dining", "study", "pooja", "store", "utility", "family_lounge"})
 SWAP_BASES = 5
 SWAPS_PER_BASE = 2
@@ -220,6 +228,22 @@ CAR_LIFT_WITH_LIFT = ("On this {width} wide front, the car lift's bay for the ba
                       "lift and keeps the passenger lift; or plan the house without the lift.")
 
 
+SHAPE_FALLBACK_NOTE = ("No arrangement of these rooms followed the plot's shape, so the house uses the largest rectangle "
+                       "that fits inside it; the rest of the plot stays open. Fewer or smaller rooms let it follow "
+                       "the shape.")
+
+
+def rect_footprint(req: NormalizedRequirements) -> NormalizedRequirements | None:
+    """An irregular plot's house in its largest single rectangle: the fallback when no arrangement follows the plot's
+    shape. None when the house is a rectangle already."""
+    if not req.footprint_cuts_mm or req.rect_setbacks_mm is None:
+        return None
+    notes = [a for a in req.assumptions if a.id != "irregular_plot"]
+    notes.append(Assumption(id="irregular_plot", message=SHAPE_FALLBACK_NOTE, field="plot.outline"))
+    return req.model_copy(update={"footprint_cuts_mm": [], "setbacks_mm": req.rect_setbacks_mm, "rect_setbacks_mm": None,
+                                  "assumptions": notes})
+
+
 def separate_homes(req: NormalizedRequirements) -> bool:
     """Whether the floors are separate homes (family or rental floors): two or more floors each have a kitchen. Their
     staircase is shared, so it can never move inside one of the homes."""
@@ -301,11 +325,41 @@ class LayoutGenerator:
         self.D = floor_units(dfp, self.grid)
         self.wfp, self.dfp = self.W * self.grid, self.D * self.grid
         self.trimmed = (wfp - self.wfp, dfp - self.dfp)
+        # an irregular plot: the parts of the outer rectangle off the plot, pinned on every floor (planning/shape.py)
+        self.cuts = cut_cells(req.footprint_cuts_mm, self.u0, self.v0, self.grid, self.W, self.D)
+        self.cut_rooms = outside_rooms(self.cuts, self.grid)
+        self.cut_pins = {r.id: c for r, c in zip(self.cut_rooms, self.cuts)}
+        if self.cuts:
+            self.mirror_free = False  # the shape is not the same both ways round
+        # ... and, where it decomposes so, the main rectangle with wings beside it (planning/shape.py)
+        self.wings = None
+        if self.cuts and req.rect_setbacks_mm:
+            rs = req.rect_setbacks_mm
+            g = self.grid
+
+            # the largest rectangle is found on a coarse step: its edges go to the outline's or a cut's edge when that
+            # close, so the main rectangle and the wings meet exactly
+            tol = max(1, round(MAIN_SNAP_MM / g))
+
+            def to_cell(lo: float, hi: float, n: int, edges: set[int]) -> tuple[int, int]:
+                def snap(v: int) -> int:
+                    near = min(edges, key=lambda e: abs(e - v))
+                    return near if abs(near - v) <= tol else v
+                return snap(max(0, round(lo / g))), snap(min(n, round(hi / g)))
+            xs = {0, self.W} | {c[0] for c in self.cuts} | {c[0] + c[2] for c in self.cuts}
+            ys = {0, self.D} | {c[1] for c in self.cuts} | {c[1] + c[3] for c in self.cuts}
+            ax0, ax1 = to_cell(rs["left"] - self.u0, req.frontage_mm - rs["right"] - self.u0, self.W, xs)
+            ay0, ay1 = to_cell(rs["front"] - self.v0, req.depth_mm - rs["rear"] - self.v0, self.D, ys)
+            self.main_cell = (ax0, ay0, ax1 - ax0, ay1 - ay0)
+            self.wings = wing_plan(self.main_cell, self.cuts, self.W, self.D)
         wx, wy = self.frame.world_size
         self.plot = PlotGeometry(
             width_x_mm=wx, depth_y_mm=wy, frontage_mm=req.frontage_mm, depth_mm=req.depth_mm,
             road_side=req.road_side, facing=req.facing, road_sides=req.road_sides,
             footprint=self.frame.to_world_rect(Rect(x=self.u0, y=self.v0, w=self.wfp, h=self.dfp)).rounded(),
+            footprint_cuts=[self.frame.to_world_rect(Rect(x=self.u0 + x * self.grid, y=self.v0 + y * self.grid,
+                                                          w=w * self.grid, h=h * self.grid)).rounded()
+                            for x, y, w, h in self.cuts],
             setbacks_mm=req.setbacks_mm, footprint_provisional=req.footprint_provisional, original_unit=req.unit,
             context=None if self.context.is_default_for(req.road_side) else self.context,
             outline_mm=[self.frame.to_world_point(x, y) for x, y in req.plot_outline_mm] if req.plot_outline_mm else None,
@@ -539,6 +593,9 @@ class LayoutGenerator:
                                      vastu=self.req.preferences.vastu_enabled, use=self.floor_use.get(level, "home"),
                                      seeds=(self.frame.world_direction("front"), self.frame.world_direction("left"),
                                             self.req.preferences.vastu_profile))
+        if self.cuts:
+            variants = self._wing_variants(level, rooms, explicit) + self._shaped(variants)
+            fixed = {**(fixed or {}), **self.cut_pins}
         st.trees += len(variants)
 
         def make_job(v: LayoutVariant, count: bool = True):
@@ -642,9 +699,11 @@ class LayoutGenerator:
         stop (circulation alternatives, pulled and swapped variants come on top of it)."""
         if not res.rects:
             return
+        rects = {k: c for k, c in res.rects.items() if not is_outside(k)}  # the parts off the plot are never built
+        all_rooms = [r for r in all_rooms if not is_outside(r.id)]
         if True:
             for mirrored in ((False,) if fixed or not self.mirror_free else (False, True)):
-                cells = self._cells_world(res.rects, mirrored)
+                cells = self._cells_world(rects, mirrored)
                 # a passage left far wider than a walkway is named as the hall it is; kept as a passage if that fails
                 named = name_wide_halls(all_rooms, cells, level, self.wall.interior_mm)
                 for rooms_try in ([named, all_rooms] if named is not all_rooms else [all_rooms]):
@@ -659,13 +718,116 @@ class LayoutGenerator:
                     for x in fails:
                         st.invalid[x.code] += 1
                     continue
-                fc = FloorCandidate(level, v, mirrored, rooms_try, res.rects, floor, res.objective or 0.0, res.status)
+                fc = FloorCandidate(level, v, mirrored, rooms_try, rects, floor, res.objective or 0.0, res.status)
                 fc.score = self._floor_score(fc, n_floors)
                 self.explored.setdefault(level, []).append(Explored(signature(v.tree), fc.score, passage_m2(floor)))
                 out.append(fc)
                 st.valid += 1
                 if count:
                     found[0] += 1
+
+    def _wing_fillers(self, level: int, rooms: list[RoomInstance], wing: tuple[int, int, int, int], k: int):
+        """What may stand in a wing: (node, rooms it takes from the program, rooms it adds). A room or group of the
+        program whose width suits the wing, the parking on a front wing of a ground floor, or else open space: a
+        terrace upstairs, storage below ground or on a parking floor, a sit-out on the ground."""
+        g = self.grid
+        short = min(wing[2], wing[3]) * g
+        out: list[tuple[object, set[str], list[RoomInstance]]] = []
+        use = self.floor_use.get(level, "home")
+        front = wing[1] == 0
+        unit = floor_unit(rooms)
+
+        def extra(kind: str, name: str) -> RoomInstance:
+            spec = auto_room(level, kind, name, unit).spec.model_copy(update={
+                "min_short_mm": 900.0, "min_long_mm": 900.0, "min_area_m2": 0.5, "max_aspect": 20.0,
+                "target_area_m2": round(wing[2] * wing[3] * g * g / 1e6, 1)})
+            return RoomInstance(id=f"f{level}_wing{k}", type=kind, name=name, level=level, provenance="inferred",
+                                spec=spec, unit=unit)
+        if use == "parking" or level < 0:
+            if use == "parking" and front:
+                r = extra("parking", "Parking (side)")
+                out.append((Leaf(r.id), set(), [r]))
+            r = extra("store", "Open Storage (side)")
+            out.append((Leaf(r.id), set(), [r]))
+            return out
+        groups = [gr for gr in _groups(rooms, set(), self.wall) if gr.kind not in ("core", "lobbycore")
+                  and rooms_type(rooms, gr.ids[0]) != "staircase"]
+        for gr in sorted(groups, key=lambda gr: -gr.area):
+            if gr.min_w <= short + 600 and gr.area * 1e6 <= wing[2] * wing[3] * g * g * 1.6:
+                out.append((_group_node(gr, False), set(gr.ids), []))
+        for r in rooms:
+            if r.type in ("living", "dining", "family_lounge") and r.spec.min_short_mm <= short + 300:
+                out.append((Leaf(r.id), {r.id}, []))
+        park = next((r for r in rooms if r.type == "parking"), None)
+        if park is not None and level == 0 and front:
+            out.insert(0, (Leaf(park.id), {park.id}, []))
+        r = extra("terrace", "Open Terrace (side)" if level > 0 else "Open Sit-out")
+        out.append((Leaf(r.id), set(), [r]))
+        return out[:WING_FILLERS]
+
+    def _wing_variants(self, level: int, rooms: list[RoomInstance], explicit: bool) -> list[LayoutVariant]:
+        """An irregular house as its main rectangle, planned by the usual families with what the wings leave of the
+        program, and the wings beside it, each holding a room, the parking or open space (planning/shape.py)."""
+        if not self.wings:
+            return []
+        axis, strips = self.wings
+        wings = [(si, pi, part[1]) for si, s in enumerate(strips) for pi, part in enumerate(s) if part[0] == "wing"]
+        if not wings:
+            return []
+        options = [self._wing_fillers(level, rooms, cell, k) for k, (_, _, cell) in enumerate(wings, start=1)]
+        assignments: list[list] = [[]]
+        for opts in options:
+            assignments = [a + [o] for a in assignments for o in opts
+                           if not (o[1] & set().union(*[x[1] for x in a]) if a else False)]
+        assignments = assignments[:WING_ASSIGNMENTS]
+        mx, my, mw, mh = self.main_cell
+        out: list[LayoutVariant] = []
+        seen: set[str] = set()
+        for a in assignments:
+            taken = set().union(*[x[1] for x in a]) if a else set()
+            main_rooms = [r for r in rooms if r.id not in taken]
+            if not main_rooms:
+                continue
+            trees = enumerate_layouts(main_rooms, level, mw * self.grid, mh * self.grid, self.wall, WING_TREES,
+                                      include_mirrors=explicit, vastu=self.req.preferences.vastu_enabled,
+                                      use=self.floor_use.get(level, "home"),
+                                      seeds=(self.frame.world_direction("front"), self.frame.world_direction("left"),
+                                             self.req.preferences.vastu_profile))
+            fills = iter(a)
+            strip_nodes: list[list] = []
+            adds: list[RoomInstance] = []
+            for s in strips:
+                nodes = []
+                for kind, ref in s:
+                    if kind == "cut":
+                        nodes.append(Leaf(self.cut_rooms[ref].id))
+                    else:
+                        node, _, extra = next(fills)
+                        nodes.append(node)
+                        adds += extra
+                strip_nodes.append(nodes)
+            for v in trees:
+                tree = compose(axis, v.tree, strip_nodes)
+                sig = signature(tree)
+                if sig in seen:
+                    continue
+                seen.add(sig)
+                out.append(LayoutVariant(tree, f"shape-{v.family}", v.extra_rooms + adds + self.cut_rooms))
+        return out
+
+    def _shaped(self, variants: list[LayoutVariant]) -> list[LayoutVariant]:
+        """Each arrangement with the parts of the outer rectangle off the plot as leaves of their own (a few places
+        for them per arrangement); arrangements that cannot hold them are left out."""
+        out: list[LayoutVariant] = []
+        seen: set[str] = set()
+        for v, trees in zip(variants, with_cuts([v.tree for v in variants], self.cuts, self.W, self.D)):
+            for t in trees:
+                sig = signature(t)
+                if sig in seen:
+                    continue
+                seen.add(sig)
+                out.append(LayoutVariant(t, v.family, v.extra_rooms + self.cut_rooms, alternative=v.alternative))
+        return out
 
     def _pinned_mismatch(self, tree, fixed: dict[str, tuple[int, int, int, int]] | None) -> str | None:
         """A pinned room (the staircase) can only land where its slot touches exactly the same footprint
@@ -750,6 +912,15 @@ class LayoutGenerator:
             c.trace = explain(c, self.explored)
         if out.candidates:
             return out
+        # an irregular plot whose shape no arrangement could follow: the house in the largest rectangle, as before
+        rect = rect_footprint(self.req)
+        if rect is not None:
+            self.progress("generating_candidates", {"retry": "rectangular house"})
+            alt = LayoutGenerator(rect, self.s, self.cancel, self.progress).run()
+            if alt.candidates:
+                for c in alt.candidates:
+                    c.plan.requirements_fingerprint = self.req.fingerprint()
+                return alt
         # a plot too tight for a proper staircase: first a compact one (its run falls back further by itself), else
         # for a stair core of its own, the staircase inside the home, as a builder would
         compact = compact_stair(self.req)
@@ -1135,6 +1306,8 @@ class LayoutGenerator:
         whose staircases must coincide, pairing arrangements that each work on their own. Remaining floors
         are then fitted around the shared staircase."""
         lead, leads = getattr(self, "_lead", (None, []))
+        if self.cuts:  # (the joint model knows nothing of the parts of the outer rectangle off the plot)
+            return []
         if lead is None or not leads:
             return []
         g_core, u_core = self._core_ids(floors_req[0]), self._core_ids(floors_req[lead])

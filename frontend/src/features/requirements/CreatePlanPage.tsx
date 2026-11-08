@@ -7,7 +7,7 @@ import { clearDraft, emptyRequirements, loadDraft, matchPreset, saveDraft, valid
 import type { RequirementsInput, RequirementsValidation } from "../../lib/types";
 import { Alert, Button, buttonCls, cx, Field, Input, useToast } from "../../components/ui";
 import { HelpProvider, InfoButton, useHelp } from "../../components/help/Help";
-import { apartmentCore, HOUSE_TYPES, isStiltGround, MAX_FLOORS, roomFloors } from "../../lib/houseTypes";
+import { apartmentCore, HOUSE_TYPES, isParkingBasement, isStiltGround, MAX_FLOORS, roomFloors } from "../../lib/houseTypes";
 import { ComingSoonNotice } from "./ComingSoonNotice";
 import { HELP_GROUPS, HELP_TOPICS } from "./helpContent";
 import { PromptPanel } from "./PromptPanel";
@@ -62,7 +62,7 @@ export function CreatePlanPage() {
   const stepValid = [
     Object.keys(plotErrors).length === 0,
     !!req.building.floors,
-    roomFloors(req).every((f) => f.rooms.length > 0 || isStiltGround(req, f.level)),
+    roomFloors(req).every((f) => f.rooms.length > 0 || isStiltGround(req, f.level) || isParkingBasement(req, f.level)),
     true,
     validation?.status === "ok",
   ];

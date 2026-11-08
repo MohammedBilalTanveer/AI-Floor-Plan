@@ -1,25 +1,32 @@
-"""Irregular plots: from the plot's corner points to the rectangle the house is planned in.
+"""Irregular plots: from the plot's corner points to the shape the house is planned in.
 
 Coordinates are the plot's own frame, in mm: x along the road frontage (left to right as seen from the road),
 y away from the road (y = 0 is the road side). Steps:
 
 1. the outline is shifted so its lowest x and y are 0 (its bounding box is then 0..W x 0..D);
 2. setbacks are taken off: the side and rear setbacks all round the shape, the front setback from the road;
-3. the largest axis-aligned rectangle inside what is left (on a fine grid; ties go to the one nearest the
-   road) is where the house goes. The rest of the plot stays open (garden, parking apron, setbacks).
+3. the house follows what is left: an outer rectangle with up to two rectangular parts cut out of its corners or
+   edges (an L, T, U or Z house). A plot with straight-across edges (L, T, U, Z, stepped) is covered exactly; on a
+   slanted plot (triangle, trapezoid) the house is the largest rectangle with a wing on one side, since rooms are
+   rectangles. Where following the shape gains little, the house is the largest single rectangle.
 
-Limits: the road must run along the bottom (y = 0) of the shape, and the house is one rectangle (no L-shaped
-houses yet).
+Limits: the road must run along the bottom (y = 0) of the shape; rooms are rectangles, so a slanted edge leaves a
+triangle of open ground beside it.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from shapely.geometry import LineString, Polygon, box
 
 from app.domain.geometry import Rect
 
 MAX_GRID_CELLS = 260  # per side; the grid step grows with the plot so the search stays fast
+MAX_CUTS = 2  # parts cut out of the house's outer rectangle
+MIN_CUT_MM = 900.0  # a cut narrower than this would leave a sliver of a room beside it: not followed
+MIN_WING_MM = 2400.0  # a wing narrower than this holds no room
+MIN_GAIN = 0.06  # follow the shape when it adds at least this share to the single rectangle ...
+MIN_GAIN_M2 = 5.0  # ... and at least this much floor
 
 
 @dataclass
@@ -28,7 +35,15 @@ class ShapeFit:
     width: float  # bounding box, mm
     depth: float
     area_m2: float
-    house: Rect | None  # where the house is planned (mm, plot frame)
+    house: Rect | None  # the house's outer rectangle (mm, plot frame)
+    cuts: list[Rect] = field(default_factory=list)  # parts of that rectangle outside the house (corners / notches)
+    rect: Rect | None = None  # the largest single rectangle: the house when the shape cannot be followed
+
+    @property
+    def house_area_m2(self) -> float:
+        if self.house is None:
+            return 0.0
+        return (self.house.area - sum(c.area for c in self.cuts)) / 1e6
 
 
 def outline_polygon(points: list[tuple[float, float]]) -> tuple[Polygon, list[tuple[float, float]]] | None:
@@ -108,11 +123,81 @@ def largest_rectangle(region, step: float | None = None) -> Rect | None:
     return best[2] if best else None
 
 
+def _rect_cuts(outer: Rect, house) -> list[Rect] | None:
+    """The parts of ``outer`` outside the ``house`` shape, when each is a rectangle reaching the outer edge and wide
+    enough not to leave a sliver; None otherwise (or with more than MAX_CUTS of them)."""
+    diff = box(outer.x, outer.y, outer.x1, outer.y1).difference(house)
+    parts = [p for p in getattr(diff, "geoms", [diff]) if not p.is_empty and p.area > 1e4]  # (over 0.01 m²)
+    cuts: list[Rect] = []
+    for p in parts:
+        r = Rect.from_bounds(*p.bounds)
+        if abs(p.area - r.area) > 1e4 or min(r.w, r.h) < MIN_CUT_MM:
+            return None
+        if not (r.x <= outer.x + 1 or r.x1 >= outer.x1 - 1 or r.y <= outer.y + 1 or r.y1 >= outer.y1 - 1):
+            return None  # a hole inside the house
+        cuts.append(r)
+    return cuts if len(cuts) <= MAX_CUTS else None
+
+
+def _wings(region, a: Rect) -> list[Rect]:
+    """Rectangles inside ``region`` standing against one side of ``a`` (a wing for an L or T house): on each side, the
+    largest one there, and the same kept within ``a``'s own span (no overhang past its corners)."""
+    minx, miny, maxx, maxy = region.bounds
+    out: list[Rect] = []
+    strips = {"rear": (minx, a.y1, maxx, maxy), "front": (minx, miny, maxx, a.y),
+              "left": (minx, miny, a.x, maxy), "right": (a.x1, miny, maxx, maxy)}
+    for side, (x0, y0, x1, y1) in strips.items():
+        if x1 - x0 < MIN_WING_MM or y1 - y0 < MIN_WING_MM:
+            continue
+        for clamp in (False, True):
+            bx = (a.x, y0, a.x1, y1) if clamp and side in ("rear", "front") else \
+                (x0, a.y, x1, a.y1) if clamp else (x0, y0, x1, y1)
+            part = region.intersection(box(*bx))
+            if part.is_empty:
+                continue
+            w = largest_rectangle(part)
+            if w is None or min(w.w, w.h) < MIN_WING_MM:
+                continue
+            touch = {"rear": abs(w.y - a.y1), "front": abs(w.y1 - a.y), "left": abs(w.x1 - a.x), "right": abs(w.x - a.x1)}
+            along = (min(w.x1, a.x1) - max(w.x, a.x)) if side in ("rear", "front") else (min(w.y1, a.y1) - max(w.y, a.y))
+            if touch[side] <= 60.0 and along >= MIN_WING_MM:
+                out.append(w)
+    return out
+
+
+def follow_shape(region, a: Rect) -> tuple[Rect, list[Rect]]:
+    """The house's outer rectangle and the parts cut out of it: the buildable region itself when it is a rectangle
+    with up to MAX_CUTS rectangular bites out of its edges (L, T, U, Z, stepped plots); else the largest rectangle
+    with a wing on one side; else the largest rectangle alone. The largest that gains enough over ``a`` wins."""
+    best: tuple[float, Rect, list[Rect]] = (a.area, a, [])
+    cands: list[tuple[Rect, object]] = []
+    if region.geom_type == "Polygon":
+        cands.append((Rect.from_bounds(*region.bounds), region))
+    for w in _wings(region, a):
+        union = box(a.x, a.y, a.x1, a.y1).union(box(w.x, w.y, w.x1, w.y1))
+        cands.append((Rect.from_bounds(*union.bounds), union))
+    for outer, shape in cands:
+        if outer.y > a.y + 60.0:  # the house keeps its front on the road side
+            continue
+        cuts = _rect_cuts(outer, shape)
+        if cuts is None:
+            continue
+        area = outer.area - sum(c.area for c in cuts)
+        if area > best[0] + 1.0:
+            best = (area, outer, cuts)
+    area, outer, cuts = best
+    if outer is not a and (area - a.area < MIN_GAIN * a.area or area - a.area < MIN_GAIN_M2 * 1e6):
+        return a, []
+    return outer, cuts
+
+
 def fit_plot(points_mm: list[tuple[float, float]], setbacks_mm: dict[str, float] | None) -> ShapeFit | None:
     shaped = outline_polygon(points_mm)
     if shaped is None:
         return None
     poly, pts = shaped
     minx, miny, maxx, maxy = poly.bounds
-    house = largest_rectangle(buildable(poly, maxx, maxy, setbacks_mm))
-    return ShapeFit(outline=pts, width=maxx, depth=maxy, area_m2=poly.area / 1e6, house=house)
+    region = buildable(poly, maxx, maxy, setbacks_mm)
+    rect = largest_rectangle(region)
+    house, cuts = follow_shape(region, rect) if rect is not None else (None, [])
+    return ShapeFit(outline=pts, width=maxx, depth=maxy, area_m2=poly.area / 1e6, house=house, cuts=cuts, rect=rect)

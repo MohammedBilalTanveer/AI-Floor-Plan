@@ -1,6 +1,6 @@
 import { CircleAlert } from "lucide-react";
 import { ROOM_LABELS } from "../../lib/format";
-import { HOUSE_TYPES } from "../../lib/houseTypes";
+import { HOUSE_TYPES, isParkingBasement } from "../../lib/houseTypes";
 import { floorName, VASTU_FOCUS, VASTU_MODES } from "../../lib/requirements";
 import type { RequirementsInput, RequirementsValidation } from "../../lib/types";
 import { Alert, Badge, SEVERITY_META, Skeleton, cx } from "../../components/ui";
@@ -48,7 +48,7 @@ export function ReviewStep({ req, validation, loading, error, goto, toggleAssump
       <Summary title="Rooms" onEdit={() => goto(2)}>
         {req.floors.map((f) => (
           <Row key={f.level} k={floorName(f.level)}>
-            {f.rooms.length ? f.rooms.map((r) => `${r.count}× ${ROOM_LABELS[r.type]}${r.attached_bathroom ? " (+bath)" : ""}${r.required ? "" : " (optional)"}`).join(", ") : <Missing />}
+            {f.rooms.length ? f.rooms.map((r) => `${r.count}× ${ROOM_LABELS[r.type]}${r.attached_bathroom ? " (+bath)" : ""}${r.required ? "" : " (optional)"}`).join(", ") : isParkingBasement(req, f.level) ? "Parking only" : <Missing />}
             {" "}{tag(`floors.${f.level}.rooms`)}
           </Row>
         ))}

@@ -190,7 +190,8 @@ def _title_block(c: canvas.Canvas, cand: Candidate | None, plan, floor, scale: i
     plot = plan.plot
     line(f"Scale 1:{scale} @ {page_name}   •   Units: {'feet-inches' if unit == 'ft' else 'metres'}", 7.5)
     if plot.outline_mm:
-        line(f"Irregular plot, road on {plot.road_side}; house within {format_length_with_unit(plot.footprint.w, unit)} × "
+        shaped = "following the plot's shape " if plot.footprint_cuts else ""
+        line(f"Irregular plot, road on {plot.road_side}; house {shaped}within {format_length_with_unit(plot.footprint.w, unit)} × "
              f"{format_length_with_unit(plot.footprint.h, unit)} (dashed)", 7.5)
     else:
         line(f"Plot {format_length_with_unit(plot.frontage_mm, unit)} frontage × {format_length_with_unit(plot.depth_mm, unit)} "

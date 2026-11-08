@@ -159,7 +159,8 @@ def build_drawing(plan: BuildingPlan, floor: FloorPlan, opts: DrawOptions | None
     else:
         P.append(PolygonP("PLOT", [_rect_ring(plot.rect)], "plot"))
     if opts.setbacks and (plot.outline_mm or (plot.setbacks_mm and any(v > TOL_MM for v in plot.setbacks_mm.values()))):
-        P.append(PolygonP("SETBACK", [_rect_ring(fp)], "setback"))
+        # where the house goes: its rectangle, or the L / T / U / Z shape it takes on an irregular plot
+        P.append(PolygonP("SETBACK", [plot.footprint_ring()[:-1]], "setback"))
     if opts.zone_grid:
         # Vastu zones are taken over the house (building footprint), labelled so anyone can read them
         for i in (1, 2):

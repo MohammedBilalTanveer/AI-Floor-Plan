@@ -32,7 +32,20 @@ describe("BasementOptions", () => {
   it("records the choice", () => {
     const draft = req(true);
     render(<BasementOptions req={draft} patch={(fn) => fn(draft)} />);
-    fireEvent.click(screen.getByRole("radio", { name: "Parking" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Parking only" }));
     expect(draft.building.basement_use).toBe("parking");
+  });
+
+  it("parking only empties the basement's rooms; parking + store keeps one store", () => {
+    const draft = req(true);
+    draft.floors = [{ level: -1, rooms: [{ type: "store", count: 1 }] }] as unknown as RequirementsInput["floors"];
+    const { rerender } = render(<BasementOptions req={draft} patch={(fn) => fn(draft)} />);
+    fireEvent.click(screen.getByRole("radio", { name: "Parking only" }));
+    expect(draft.floors.find((f) => f.level === -1)!.rooms).toEqual([]);
+    rerender(<BasementOptions req={{ ...draft }} patch={(fn) => fn(draft)} />);
+    expect(screen.getByRole("radio", { name: "Parking only" })).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(screen.getByRole("radio", { name: "Parking + store" }));
+    expect(draft.building.basement_use).toBe("parking");
+    expect(draft.floors.find((f) => f.level === -1)!.rooms.map((r) => r.type)).toEqual(["store"]);
   });
 });

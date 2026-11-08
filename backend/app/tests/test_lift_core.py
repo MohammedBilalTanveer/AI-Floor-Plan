@@ -91,7 +91,8 @@ def test_a_lift_is_drawn_as_its_car_alone(stilt):
 
 
 def _leaf_covers(fl: FloorPlan, o: Opening) -> bool:
-    """Whether the door's leaf, opened back against the wall beside its hinge, stands across another doorway."""
+    """Whether the door's leaf, opened back against the wall beside its hinge, stands across the lift's doors or the
+    stairs' way in."""
     walls = {w.id: w for w in fl.walls}
     w = walls[o.wall_id]
     depth = w.thickness if len(w.rooms) == 1 else w.thickness / 2
@@ -102,6 +103,8 @@ def _leaf_covers(fl: FloorPlan, o: Opening) -> bool:
     for q in fl.openings:
         if q is o or q.kind in ("window", "ventilator") or q.orientation == o.orientation or o.swing_room not in q.rooms:
             continue
+        if not any((r := fl.room(x)) is not None and r.type in ("lift", "staircase") for x in q.rooms):
+            continue  # (a store's door in a tight lobby may be covered: the lift and stairs never)
         q_line = q.center[0] if q.orientation == "v" else q.center[1]
         if abs(q_line - p) > walls[q.wall_id].thickness / 2 + 150.0:
             continue

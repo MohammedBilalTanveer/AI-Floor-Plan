@@ -104,6 +104,11 @@ export function isStiltGround(req: RequirementsInput, level: number): boolean {
   return level === 0 && (t === "stilt" || t === "apartment" || req.floors.some((f) => f.level === 0 && f.use === "parking"));
 }
 
+/** A basement kept for parking: it may have no rooms of its own (the parking is planned on its own). */
+export function isParkingBasement(req: RequirementsInput, level: number): boolean {
+  return level < 0 && !!req.building.basement && req.building.basement_use === "parking";
+}
+
 /** The floors whose rooms are chosen: every storey; for an apartment building, the stilt floor and one flat
  * (level 1) that every flat on every floor is planned from. */
 export function roomFloors(req: RequirementsInput): FloorRequirements[] {

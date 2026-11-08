@@ -163,10 +163,30 @@ class PlotGeometry(BaseModel):
     context: FootprintSpec | None = None
     # irregular plots: the plot's corners (world mm); None = the rectangle 0..width_x x 0..depth_y
     outline_mm: list[tuple[float, float]] | None = None
+    # a house that follows an irregular plot (L, T, U, Z): the parts of the footprint rectangle off the plot (world mm)
+    footprint_cuts: list[Rect] = Field(default_factory=list)
 
     @property
     def rect(self) -> Rect:
         return Rect(x=0, y=0, w=self.width_x_mm, h=self.depth_y_mm)
+
+    @property
+    def built_area_mm2(self) -> float:
+        """The house's own footprint area: its rectangle less the parts cut out of it."""
+        return self.footprint.area - sum(c.area for c in self.footprint_cuts)
+
+    def footprint_ring(self) -> list[tuple[float, float]]:
+        """The house's outline (world mm, closed): the footprint rectangle, or its L / T / U / Z shape."""
+        fp = self.footprint
+        if not self.footprint_cuts:
+            return [(fp.x, fp.y), (fp.x1, fp.y), (fp.x1, fp.y1), (fp.x, fp.y1), (fp.x, fp.y)]
+        from shapely.geometry import box
+
+        shape = box(fp.x, fp.y, fp.x1, fp.y1)
+        for c in self.footprint_cuts:
+            shape = shape.difference(box(c.x, c.y, c.x1, c.y1))
+        poly = max(getattr(shape, "geoms", [shape]), key=lambda g: g.area)
+        return [(round(x, 1), round(y, 1)) for x, y in poly.exterior.coords]
 
     def footprint_spec(self, level: int = 0) -> FootprintSpec:
         spec = self.context or FootprintSpec.default(self.road_side)

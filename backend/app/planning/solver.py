@@ -27,7 +27,7 @@ from app.planning.topology import CORE_LOBBY, AccessRequirement
 
 # caps key: the most a core lobby with its staircase right behind it may be deep (front to rear), (None, mm)
 CORE_LOBBY_DEPTH_CAP = "core_lobby_depth"
-from app.planning.tree import Leaf, Node, Split, neighbours_by_side, potential_adjacencies, touching
+from app.planning.tree import Leaf, Node, Split, is_outside, neighbours_by_side, potential_adjacencies, touching
 from app.schemas.requirements import RoomInstance
 
 OPEN_TYPES = frozenset({"parking", "terrace"})
@@ -56,7 +56,15 @@ def side_insets_mm(tree: Node, rooms: dict[str, RoomInstance], wall: WallSpec,
     for rid, by_side in nb.items():
         is_open = rooms[rid].type in OPEN_TYPES
         out[rid] = {}
+        if is_outside(rid):  # a part of the outer rectangle off the plot: no walls of its own
+            out[rid] = {side: 0.0 for side in by_side}
+            continue
         for side, neigh in by_side.items():
+            if neigh and all(is_outside(n) for n in neigh):
+                # against the plot's edge where the house steps in: an outside wall, as on the footprint edge
+                out[rid][side] = 0.0 if is_open else wall.exterior_mm
+                continue
+            neigh = [n for n in neigh if not is_outside(n)]
             if side in root_sides[rid]:
                 kind = sides.get(side, "open")
                 if kind == "open":

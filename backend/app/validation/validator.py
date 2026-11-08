@@ -61,9 +61,18 @@ def validate_plan(plan: BuildingPlan, required_rooms: dict[int, list[str]] | Non
     fp = plot.footprint
 
     # ------------------------------------------------------------------ site
-    if not plot.rect.contains(fp):
+    off_plot = []
+    if plot.outline_mm:
+        # an irregular plot: every room within its real outline (an L, T, U or Z house steps in with the plot)
+        from shapely.geometry import Polygon, box
+
+        outline = Polygon(plot.outline_mm).buffer(5.0)
+        off_plot = [r.name for fl in plan.floors for r in fl.rooms
+                    if not outline.contains(box(r.rect.x, r.rect.y, r.rect.x1, r.rect.y1))]
+    if not plot.rect.contains(fp) or off_plot:
         f.append(Finding(code=ErrorCode.ROOM_OUTSIDE_FOOTPRINT.value, severity="fail", category="site",
-                         message="The building footprint extends outside the plot.",
+                         message="The building footprint extends outside the plot"
+                                 + (f" ({', '.join(sorted(set(off_plot))[:4])})." if off_plot else "."),
                          suggestion="Reduce the footprint or correct the setbacks."))
     else:
         f.append(Finding(code="FOOTPRINT_IN_PLOT", severity="pass", category="site",

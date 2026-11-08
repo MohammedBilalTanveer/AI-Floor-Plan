@@ -2,7 +2,7 @@ import { Car, Minus, Plus, Trash2 } from "lucide-react";
 import { BasementOptions } from "./BasementOptions";
 import { plotArea } from "../../lib/format";
 import {
-  applyHouseType, DOUBLE_HEIGHT_TYPES, FLATS_PER_FLOOR, HOUSE_TYPES, isStiltGround, LIFT_FROM_FLOORS, MAX_APARTMENT_FLOORS, roomFloors,
+  applyHouseType, DOUBLE_HEIGHT_TYPES, FLATS_PER_FLOOR, HOUSE_TYPES, isParkingBasement, isStiltGround, LIFT_FROM_FLOORS, MAX_APARTMENT_FLOORS, roomFloors,
   typeForFloors,
 } from "../../lib/houseTypes";
 import { EACH_FLAT, floorName, isIrregular, PRESETS, presetsFor, room, syncFloors, VASTU_FOCUS, VASTU_MODES, type PlotErrors } from "../../lib/requirements";
@@ -234,7 +234,9 @@ export function RoomsStep({ req, patch, level, setLevel }: { req: RequirementsIn
       </div>
 
       <RoomOptionsGuide />
-      {fl.rooms.length === 0 ? (
+      {fl.rooms.length === 0 && isParkingBasement(req, fl.level) ? (
+        <Alert title="Basement: parking only">The basement is kept for cars; the parking is planned on its own. Add a store or another room here only if you want one.</Alert>
+      ) : fl.rooms.length === 0 ? (
         <Alert title={`No rooms on the ${floorName(fl.level).toLowerCase()} yet`}>Use a quick-start preset or add rooms below.</Alert>
       ) : (
         <ul className="divide-y divide-line rounded-xl border border-line bg-surface">

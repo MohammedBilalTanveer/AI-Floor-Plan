@@ -184,6 +184,11 @@ class NormalizedRequirements(BaseModel):
     setbacks_mm: dict[str, float] | None
     footprint_provisional: bool
     plot_outline_mm: list[tuple[float, float]] | None = None  # irregular plots: corners, plot frame, mm
+    # irregular plots: parts of the house's outer rectangle (the setbacks above) outside the plot, (x, y, w, h) in the
+    # plot frame, mm: the house follows an L, T, U or Z plot instead of leaving its corners empty
+    footprint_cuts_mm: list[tuple[float, float, float, float]] = Field(default_factory=list)
+    # ... and the largest single rectangle as setbacks, the fallback when no layout fits the shape
+    rect_setbacks_mm: dict[str, float] | None = None
     floors: list[NormalizedFloor]
     preferences: Preferences
     wall_spec: WallSpec = Field(default_factory=WallSpec)

@@ -194,9 +194,10 @@ class OpeningPlanner:
         return [o for rid in w.rooms for leaf, o in self.leaves.get(rid, []) if leaf.intersection_area(strip) > 1.0]
 
     def _rehang(self, o: Opening) -> None:
-        """Hang a door from its other jamb, when its leaf would then cover no doorway."""
+        """Hang a door from its other jamb, when its leaf would then cover less (no doorway, or a store's door rather
+        than the lift's or the stairs')."""
         other = "end" if o.hinge == "start" else "start"
-        if o.swing_room is None or self._leaf_covers(o, other):
+        if o.swing_room is None or self._leaf_covers(o, other) >= self._leaf_covers(o, o.hinge):  # type: ignore[arg-type]
             return
         w = next(x for x in self.walls if x.id == o.wall_id)
         c = o.center[0] if o.orientation == "h" else o.center[1]
@@ -462,9 +463,10 @@ class OpeningPlanner:
                         break
         self._free_leaves()
 
-    def _leaf_covers(self, o: Opening, hinge: str) -> bool:
+    def _leaf_covers(self, o: Opening, hinge: str) -> int:
         """Whether ``o``'s leaf, hinged at ``hinge`` and opened back against the wall beside it, would stand across
-        another doorway of the room it opens into (a lift's doors next to the main door, say)."""
+        another doorway of the room it opens into: 2 across the lift's doors or the stairs' way in, 1 across another
+        doorway, 0 across none."""
         walls = {w.id: w for w in self.walls}
         w = walls.get(o.wall_id)
         if w is None or o.swing_room is None:
@@ -474,6 +476,7 @@ class OpeningPlanner:
         p = along - o.width / 2 if hinge == "start" else along + o.width / 2
         face = w.line + sign * depth
         leaf = (min(face, face + sign * o.width), max(face, face + sign * o.width))
+        worst = 0
         for q in self.openings:
             if q is o or q.kind in ("window", "ventilator") or q.orientation == o.orientation:
                 continue
@@ -485,8 +488,9 @@ class OpeningPlanner:
                 continue
             qa = q.center[1] if q.orientation == "v" else q.center[0]
             if min(leaf[1], qa + q.width / 2) - max(leaf[0], qa - q.width / 2) > 50.0:
-                return True
-        return False
+                core = any(self.rooms[x].type in ("lift", "staircase") for x in q.rooms if x in self.rooms)
+                worst = max(worst, 2 if core else 1)
+        return worst
 
     def _free_leaves(self) -> None:
         """A door whose open leaf would cover another doorway is hung from its other jamb, when that side is clear."""

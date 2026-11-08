@@ -21,6 +21,7 @@ from app.domain.house_types import (
     apartment_core,
     separate_entry,
 )
+from app.domain.geometry import Rect
 from app.domain.plan import RoomSpecSnapshot, WallSpec
 from app.domain.plot_shape import fit_plot, outline_polygon
 from app.domain.units import area_to_m2, from_mm, m2_to_area, to_mm
@@ -38,6 +39,8 @@ from app.schemas.requirements import (
 )
 
 MAX_FLOORS_SUPPORTED = 6  # G+5
+# planned as one rectangle on an irregular plot: twin halves are mirrored, an apartment plate is a template
+SINGLE_RECT_TYPES = ("twin", "apartment")
 MAX_ROOMS_PER_FLOOR = 14
 MIN_FOOTPRINT_SIDE_MM = 4000
 ENTRANCE_HUBS = ("living", "dining", "family_lounge")
@@ -293,20 +296,38 @@ def validate_requirements(inp: RequirementsInput) -> RequirementsValidation:
                "No setbacks were provided, so the whole plot is used as a PROVISIONAL building footprint. "
                "Local setback rules must be checked before use.", "plot.setbacks", requires_confirmation=True)
 
+    cuts_mm: list[tuple[float, float, float, float]] = []
+    rect_setbacks_mm: dict[str, float] | None = None
     if outline_mm is not None:
+        had_setbacks = bool(setbacks_mm and any(v > 0 for v in setbacks_mm.values()))
         fit = fit_plot(outline_mm, setbacks_mm)
         if fit is None or fit.house is None:
             findings.append(Finding(code="FOOTPRINT_TOO_SMALL", severity="fail", category="site",
                                     message="No room for a house is left inside the plot outline after setbacks.",
                                     suggestion="Check the corner points and setbacks."))
         else:
-            h = fit.house
             # the fitted rectangle expressed as offsets from the outline's bounding box, like setbacks
-            setbacks_mm = {"front": h.y, "rear": fit.depth - h.y1, "left": h.x, "right": fit.width - h.x1}
-            assume("irregular_plot",
-                   f"Irregular plot ({m2_to_area(fit.area_m2, unit):.0f} {unit}²): the house uses the largest rectangle "
-                   f"that fits inside the buildable area, {from_mm(h.w, unit):.1f} × {from_mm(h.h, unit):.1f} {unit}; "
-                   "the rest of the plot stays open.", "plot.outline")
+            def as_setbacks(h: Rect) -> dict[str, float]:
+                return {"front": h.y, "rear": fit.depth - h.y1, "left": h.x, "right": fit.width - h.x1}
+
+            shaped = bool(fit.cuts) and inp.building.house_type not in SINGLE_RECT_TYPES
+            h = fit.house if shaped else fit.rect
+            setbacks_mm = as_setbacks(h)
+            if shaped:
+                cuts_mm = [(c.x, c.y, c.w, c.h) for c in fit.cuts]
+                rect_setbacks_mm = as_setbacks(fit.rect)
+                exact = not had_setbacks and abs(fit.house_area_m2 - fit.area_m2) < 0.5
+                assume("irregular_plot",
+                       f"Irregular plot ({m2_to_area(fit.area_m2, unit):.0f} {unit}²): the house follows its shape, "
+                       f"{m2_to_area(fit.house_area_m2, unit):.0f} {unit}² within {from_mm(h.w, unit):.1f} × "
+                       f"{from_mm(h.h, unit):.1f} {unit}"
+                       + (", covering the whole plot." if exact else "; rooms are rectangles, so any slanted edge leaves "
+                          "a strip of open ground beside it."), "plot.outline")
+            else:
+                assume("irregular_plot",
+                       f"Irregular plot ({m2_to_area(fit.area_m2, unit):.0f} {unit}²): the house uses the largest rectangle "
+                       f"that fits inside the buildable area, {from_mm(h.w, unit):.1f} × {from_mm(h.h, unit):.1f} {unit}; "
+                       "the rest of the plot stays open.", "plot.outline")
 
     if plot.width and plot.length and plot.unit:
         F, D = to_mm(plot.width, plot.unit), to_mm(plot.length, plot.unit)
@@ -546,6 +567,8 @@ def validate_requirements(inp: RequirementsInput) -> RequirementsValidation:
             setbacks_mm=setbacks_mm,
             footprint_provisional=provisional,
             plot_outline_mm=outline_mm,
+            footprint_cuts_mm=cuts_mm,
+            rect_setbacks_mm=rect_setbacks_mm,
             floors=norm_floors,
             preferences=effective_preferences(inp.preferences),
             provenance=prov,
