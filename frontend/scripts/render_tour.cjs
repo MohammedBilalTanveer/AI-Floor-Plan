@@ -123,7 +123,9 @@ const SHOTS = [
   // the frames joined at an exact frame rate (the frames folder is kept beside the result for checking)
   const ff = process.env.FFMPEG || "ffmpeg";
   execFileSync(ff, ["-y", "-loglevel", "error", "-framerate", String(FPS), "-i", path.join(frames, "%05d.jpg"),
-    "-vf", "scale=1600:-2", "-an", "-c:v", "libvpx-vp9", "-crf", "33", "-b:v", "0", "-row-mt", "1", "-deadline", "good",
+    // square pixels and video (not JPEG) colour range: the frames' own JPEG settings give files some decoders refuse
+    "-vf", "scale=1600:900:out_range=tv:out_color_matrix=bt709,setsar=1,format=yuv420p", "-color_range", "tv",
+    "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-an", "-c:v", "libvpx-vp9", "-crf", "33", "-b:v", "0", "-row-mt", "1", "-deadline", "good",
     "-cpu-used", "2", outFile]);
   console.log(path.basename(outFile), fs.statSync(outFile).size, `${(n / FPS).toFixed(1)} s`);
 })();
