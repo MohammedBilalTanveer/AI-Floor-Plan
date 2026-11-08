@@ -369,7 +369,7 @@ def test_no_layout_report_names_a_lift_on_a_narrow_home_first():
     assert v.status == "ok", v.questions
     gen = LayoutGenerator(v.normalized, settings())
     report = gen._infeasibility({f.level: list(f.rooms) for f in v.normalized.floors})
-    assert report["suggestions"][0].startswith("The lift stands behind the staircase")
+    assert report["suggestions"][0].startswith("The lift stands at the foot of the staircase")
 
 
 def test_a_better_layout_that_breaks_vastu_is_shown_apart_as_an_alternative(two_floor_outcome):

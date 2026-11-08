@@ -22,7 +22,7 @@ const LAYERS: { key: LayerKey; label: string }[] = [
   { key: "OPENINGS", label: "Doors & windows" },
   { key: "STAIR", label: "Stair" },
   { key: "SITE", label: "Plot & setbacks" },
-  { key: "ANNOTATION", label: "North arrow & road" },
+  { key: "ANNOTATION", label: "Compass (N/E/S/W) & road" },
 ];
 
 type Tab = "properties" | "validation" | "vastu" | "score";

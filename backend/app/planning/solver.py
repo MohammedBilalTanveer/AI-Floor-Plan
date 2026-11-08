@@ -27,6 +27,9 @@ from app.planning.topology import CORE_LOBBY, AccessRequirement
 
 # caps key: the most a core lobby with its staircase right behind it may be deep (front to rear), (None, mm)
 CORE_LOBBY_DEPTH_CAP = "core_lobby_depth"
+# a passage a home's front door from the stair lobby opens into: the 1 m door standing open plus 0.9 m to walk past it
+# (the validator's DOOR_PASSAGE_CLEAR), as a cell with its walls
+ENTRY_PASSAGE_MM = 1000.0 + 900.0 + 150.0
 from app.planning.tree import Leaf, Node, Split, is_outside, neighbours_by_side, potential_adjacencies, touching
 from app.schemas.requirements import RoomInstance
 
@@ -70,7 +73,9 @@ def side_insets_mm(tree: Node, rooms: dict[str, RoomInstance], wall: WallSpec,
                 if kind == "open":
                     out[rid][side] = 0.0 if is_open else wall.exterior_mm
                 else:
-                    out[rid][side] = wall.party_mm if kind == "party" else wall.exterior_mm
+                    # a party side is the line the wall shared with the neighbouring home is centred on (twin homes,
+                    # flats): this home has half of it
+                    out[rid][side] = wall.party_mm / 2 if kind == "party" else wall.exterior_mm
                 continue
             if any(unit_of(rooms[n].unit) != unit_of(rooms[rid].unit) for n in neigh):
                 out[rid][side] = wall.party_mm / 2
@@ -426,6 +431,11 @@ def _model_tree(m: cp_model.CpModel, tree: Node, rooms: dict[str, RoomInstance],
                 m.Add(bx + bw - ax >= L).OnlyEnforceIf(b)
                 m.Add(aw >= L).OnlyEnforceIf(b)
                 m.Add(bw >= L).OnlyEnforceIf(b)
+            if rooms[req.room].type == "passage" and p.endswith(CORE_LOBBY):
+                # a home's front door from the stair lobby opens into this passage: deep enough, across that door, to
+                # walk past it standing open (its leaf has no room in the lobby, where the main door swings)
+                deep = math.ceil(ENTRY_PASSAGE_MM / grid_mm - 1e-9)
+                m.Add((aw if line == "v" else ah) >= deep).OnlyEnforceIf(b)
             lits.append(b)
         if not lits:
             return None

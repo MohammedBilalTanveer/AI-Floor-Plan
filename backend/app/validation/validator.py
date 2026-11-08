@@ -54,6 +54,28 @@ def _along(o: Opening) -> float:
     return o.center[0] if o.orientation == "h" else o.center[1]
 
 
+def porch_side(floor: FloorPlan, plan: BuildingPlan, w: WallSegment) -> str | None:
+    """When ``w`` is the wall between a room and a car porch (ground-floor open parking that reaches the footprint's
+    edge), the world side that porch opens to: a narrow plot's front door may stand in that wall. Else None."""
+    if floor.level != 0 or len(w.rooms) != 2 or w.kind != "exterior":
+        return None
+    fp = plan.plot.footprint
+    for rid in w.rooms:
+        r = floor.room(rid)
+        if r is None or r.type != "parking":
+            continue
+        c = r.rect
+        for side, (a, b) in (("south", (c.y, fp.y)), ("north", (c.y1, fp.y1)), ("west", (c.x, fp.x)),
+                             ("east", (c.x1, fp.x1))):
+            if abs(a - b) <= 1.0 and side == plan.plot.road_side:
+                return side
+        for side, (a, b) in (("south", (c.y, fp.y)), ("north", (c.y1, fp.y1)), ("west", (c.x, fp.x)),
+                             ("east", (c.x1, fp.x1))):
+            if abs(a - b) <= 1.0:
+                return side
+    return None
+
+
 def validate_plan(plan: BuildingPlan, required_rooms: dict[int, list[str]] | None = None) -> ValidationReport:
     f: list[Finding] = []
     unit = plan.display_unit
@@ -295,6 +317,8 @@ def _validate_floor(plan: BuildingPlan, floor: FloorPlan, n_floors: int,
         if o.kind in ("window", "ventilator", "main_door", "side_door"):
             others = [x for x in w.rooms]
             on_open = len(others) == 2 and any((floor.room(x).type == "terrace") for x in others)  # type: ignore[union-attr]
+            # a narrow plot's front door from the car porch (open parking on the road side)
+            on_open = on_open or (o.kind == "main_door" and porch_side(floor, plan, w) is not None)
             outer = ("exterior", "corridor") if o.kind in ("main_door", "side_door") else ("exterior",)
             if w.kind not in outer or (len(w.rooms) != 1 and not on_open):
                 op_fail += 1
@@ -326,7 +350,8 @@ def _validate_floor(plan: BuildingPlan, floor: FloorPlan, n_floors: int,
             # from any side its lobby meets
             any_side = e.role == "secondary" and e.unit == COMMON
             good = [o for o in floor.openings if o.kind == kind and walls.get(o.wall_id)
-                    and (any_side or walls[o.wall_id].exterior_direction == e.direction)
+                    and (any_side or walls[o.wall_id].exterior_direction == e.direction
+                         or (kind == "main_door" and porch_side(floor, plan, walls[o.wall_id]) == e.direction))
                     and unit_of(getattr(floor.room(o.rooms[0]), "unit", None)) == e.unit]
             if any_side:
                 if good:

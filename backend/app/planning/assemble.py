@@ -118,6 +118,18 @@ def _meets(cell: Rect, fp: Rect, direction: str) -> bool:
     return abs(a - b) <= 1.0
 
 
+PORCH_DOOR_MM = 1000.0  # a front door from the car porch needs this much shared wall
+
+
+def shared_edge(a: Rect, b: Rect) -> float:
+    """Length of the boundary two cells share (0 when they only meet at a corner or not at all)."""
+    if abs(a.x1 - b.x) <= 1.0 or abs(b.x1 - a.x) <= 1.0:
+        return max(0.0, min(a.y1, b.y1) - max(a.y, b.y))
+    if abs(a.y1 - b.y) <= 1.0 or abs(b.y1 - a.y) <= 1.0:
+        return max(0.0, min(a.x1, b.x1) - max(a.x, b.x))
+    return 0.0
+
+
 def entrances_for(rooms: list[RoomInstance], cells: dict[str, Rect], fp: Rect,
                   spec: FootprintSpec) -> list[tuple[str, str, str]]:
     """(room, world direction, door kind) for each ground-floor entrance, main first. A main entrance opens
@@ -128,8 +140,13 @@ def entrances_for(rooms: list[RoomInstance], cells: dict[str, Rect], fp: Rect,
         mine = [r for r in rooms if unit_of(r.unit) == e.unit]
         if e.role == "main":
             # the hall on that side (the search keeps one there); a passage when a flat is entered from its corridor
+            # ... or, on a narrow plot, the hall beside the car porch (the front door in the wall between them)
+            porches = [cells[r.id] for r in rooms if r.type == "parking" and _meets(cells[r.id], fp, e.direction)]
             room = next((r for t in ENTRY_ROOMS + ("passage",) for r in mine
-                         if r.type == t and _meets(cells[r.id], fp, e.direction)), None)                 or next((r for t in ENTRY_ROOMS for r in mine if r.type == t), None)
+                         if r.type == t and _meets(cells[r.id], fp, e.direction)), None) \
+                or next((r for t in ENTRY_ROOMS for r in mine if r.type == t
+                         and any(shared_edge(cells[r.id], p) >= PORCH_DOOR_MM for p in porches)), None) \
+                or next((r for t in ENTRY_ROOMS for r in mine if r.type == t), None)
             if room is not None:
                 out.append((room.id, e.direction, "main_door"))
             continue

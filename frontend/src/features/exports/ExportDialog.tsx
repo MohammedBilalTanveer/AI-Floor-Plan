@@ -79,7 +79,7 @@ export function ExportDialog({ open, onClose, planId, version, floors }: {
           <div className="space-y-3 rounded-lg border border-line p-4">
             <Toggle label="Dimensions" checked={opts.dimensions} onChange={(v) => setOpts({ ...opts, dimensions: v })} />
             <Toggle label="Room labels" checked={opts.labels} onChange={(v) => setOpts({ ...opts, labels: v })} />
-            <Toggle label="North arrow" checked={opts.north_arrow} onChange={(v) => setOpts({ ...opts, north_arrow: v })} />
+            <Toggle label="Compass (N/E/S/W)" checked={opts.north_arrow} onChange={(v) => setOpts({ ...opts, north_arrow: v })} />
             <Toggle label="Setback lines" checked={opts.setbacks} onChange={(v) => setOpts({ ...opts, setbacks: v })} />
             {fmt === "pdf" && <Toggle label="Validation & Vastu report pages" checked={opts.report} onChange={(v) => setOpts({ ...opts, report: v })} />}
           </div>

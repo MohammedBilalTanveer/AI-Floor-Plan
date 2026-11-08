@@ -8,7 +8,8 @@ Rules
   an exterior-grade wall centred on it.
 * Open spaces get no wall on the footprint edge.
 * A footprint side shared with a neighbour (``party``) or against earth
-  (``retaining``) gets a wall of that kind, also behind open spaces.
+  (``retaining``) gets a wall of that kind, also behind open spaces (a party
+  wall is centred on that edge: half of it is this home's).
 * A boundary between rooms of different dwelling units is a party wall.
 Walls are split per room pair so every wall knows the rooms it separates.
 """
@@ -76,7 +77,9 @@ def build_walls(level: int, cells: dict[str, Rect], room_types: dict[str, str], 
                     side = sides.get(direction, "open")
                     if room_types[rid] in OPEN_TYPES and side == "open":
                         continue
-                    t = spec.party_mm if side == "party" else spec.exterior_mm
+                    # (a party side: the shared wall is centred on the footprint edge, so this home holds half of it;
+                    # the whole building is rebuilt with that one wall)
+                    t = spec.party_mm / 2 if side == "party" else spec.exterior_mm
                     p0, p1 = (line, line + t) if high is not None else (line - t, line)
                     s0, s1 = a, b
                     kind, rooms = ("exterior" if side == "open" else side), [rid]

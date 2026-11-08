@@ -302,8 +302,12 @@ class OpeningPlanner:
                     sill = 900.0
                 elif kind == "ventilator":
                     sill = 1800.0
+                rooms = list(w.rooms)
+                if kind in ("main_door", "side_door") and swing_room in rooms:
+                    # (a front door from the car porch: the room it opens into first, as for any front door)
+                    rooms = [swing_room] + [x for x in rooms if x != swing_room]
                 op = Opening(id=f"L{self.level}-O{self.n}", kind=kind, wall_id=w.id, orientation=w.orientation,
-                             rooms=list(w.rooms), center=center, width=wd, swing_room=swing_room, hinge=hinge,
+                             rooms=rooms, center=center, width=wd, swing_room=swing_room, hinge=hinge,
                              swing_sign=sign, sill_mm=sill, head_mm=head)
                 self.openings.append(op)
                 if swing_room is not None and hinge is not None:
@@ -331,6 +335,10 @@ class OpeningPlanner:
             # a flat planned on its own: its front door is on the corridor side
             ext = [w for w in self.walls if w.rooms == [rid] and w.exterior_direction == direction
                    and w.kind in ("exterior", "corridor")]
+            if not ext:
+                # a narrow plot: the room is entered from the car porch, through the wall between them
+                ext = [w for w in self.walls if len(w.rooms) == 2 and rid in w.rooms and w.kind == "exterior"
+                       and any(self.rooms[x].type == "parking" for x in w.rooms if x != rid)]
             ext.sort(key=lambda w: -(w.end - w.start))
             prefer = "end" if vastu else "center"
 

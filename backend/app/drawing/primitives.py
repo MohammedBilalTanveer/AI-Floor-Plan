@@ -271,10 +271,18 @@ def build_drawing(plan: BuildingPlan, floor: FloorPlan, opts: DrawOptions | None
         hinge = pt(hinge_al, face)
         # the main door is drawn as every door is (a thin leaf and its swing); the arrow outside marks it
         P.append(LineP("DOOR", hinge, leaf_end, "door", obj_id=o.id))
+        porch = next((floor.room(x) for x in o.rooms if floor.room(x) is not None and floor.room(x).type == "parking"),
+                     None) if o.kind == "main_door" and not w.exterior_direction else None
         if o.kind in ("main_door", "side_door") and w.exterior_direction:
             # the main entrance, and a side door on a corner plot's other road when one is asked for
             label = "MAIN ENTRANCE" if o.kind == "main_door" else "SIDE ENTRANCE"
             _entrance_prims(P, along, lo_face, hi_face, o.orientation, w.exterior_direction, base, label)
+        elif porch is not None:
+            # a narrow plot's front door from the car porch: the arrow stands in the porch, pointing in
+            pc = porch.rect.center
+            side = (("north" if pc[1] > w.line else "south") if o.orientation == "h"
+                    else ("east" if pc[0] > w.line else "west"))
+            _entrance_prims(P, along, lo_face, hi_face, o.orientation, side, base, "MAIN ENTRANCE")
         v1 = (leaf_end[0] - hinge[0], leaf_end[1] - hinge[1])
         free = pt(free_al, face)
         v2 = (free[0] - hinge[0], free[1] - hinge[1])
@@ -345,18 +353,31 @@ def build_drawing(plan: BuildingPlan, floor: FloorPlan, opts: DrawOptions | None
     if opts.dimensions:
         _dimension_prims(P, plan, floor, base)
 
-    # ---------------------------------------------------------------- north arrow
+    # ---------------------------------------------------------------- compass (N, E, S, W)
     extra = 2.6 * base + 1500
     if opts.north_arrow:
-        nx, ny = W + extra * 0.75, H + extra * 0.35
-        r = base * 2.2
-        P.append(PolylineP("ANNOTATION", [(nx + r * math.cos(math.radians(a)), ny + r * math.sin(math.radians(a)))
-                                          for a in range(0, 360, 10)], "north_ring", closed=True))
-        P.append(PolygonP("ANNOTATION", [[(nx, ny + r * 0.95), (nx - r * 0.38, ny - r * 0.7), (nx, ny - r * 0.35),
-                                          (nx + r * 0.38, ny - r * 0.7)]], "north_arrow"))
-        P.append(TextP("ANNOTATION", (nx, ny + r + base * 0.9), "N", base * 1.2, "north_text"))
+        _compass_prims(P, W + extra * 0.75, H + extra * 0.35, base)
     d.bounds = (-extra, -extra, W + extra * 1.25, H + extra * 0.95)
     return d
+
+
+def _compass_prims(P: list, nx: float, ny: float, base: float) -> None:
+    """A compass rose at (nx, ny) in the world frame (y = north): a ring with a tick at each quarter, the north point
+    filled and the south point open, and the four letters N, E, S, W outside the ring."""
+    r = base * 2.2
+    P.append(PolylineP("ANNOTATION", [(nx + r * math.cos(math.radians(a)), ny + r * math.sin(math.radians(a)))
+                                      for a in range(0, 360, 10)], "north_ring", closed=True))
+    for dx, dy in ((0, 1), (1, 0), (0, -1), (-1, 0)):  # quarter ticks across the ring
+        P.append(LineP("ANNOTATION", (nx + dx * r * 0.82, ny + dy * r * 0.82), (nx + dx * r * 1.12, ny + dy * r * 1.12),
+                       "north_tick"))
+    w = r * 0.3
+    P.append(PolygonP("ANNOTATION", [[(nx, ny + r * 0.95), (nx - w, ny), (nx + w, ny)]], "north_arrow"))
+    P.append(PolylineP("ANNOTATION", [(nx, ny - r * 0.95), (nx - w, ny), (nx + w, ny)], "north_south", closed=True))
+    P.append(LineP("ANNOTATION", (nx - r * 0.7, ny), (nx + r * 0.7, ny), "north_tick"))
+    gap = r + base * 0.9
+    for text, (dx, dy), size in (("N", (0, 1), 1.2), ("E", (1, 0), 1.0), ("S", (0, -1), 1.0), ("W", (-1, 0), 1.0)):
+        P.append(TextP("ANNOTATION", (nx + dx * gap, ny + dy * gap), text, base * size,
+                       "north_text" if text == "N" else "compass_text"))
 
 
 CAR_BAY_MM = (2700.0, 5000.0)  # width along the road, depth

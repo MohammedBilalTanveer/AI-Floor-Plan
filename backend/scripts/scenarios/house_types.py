@@ -53,7 +53,10 @@ def scenarios() -> list[dict]:
               building={"floors": 5, "units_per_floor": 4}, plot_=plot(60, 80)),
         typed("APARTMENT | G+9 100x80 ft south, 6 flats per floor, Vastu | 2BHK", "works", "apartment", [P2],
               building={"floors": 10, "units_per_floor": 6}, plot_=plot(100, 80, facing="south"), vastu=True),
-        typed("APARTMENT | G+19 120x100 ft west, 8 flats per floor (rear flats too narrow) | 2BHK", "fails",
+        # (120 ft wide fits since each flat keeps half of a shared wall, not a whole one: 110 ft does not)
+        typed("APARTMENT | G+19 110x100 ft west, 8 flats per floor (rear flats too narrow) | 2BHK", "fails",
+              "apartment", [P2], building={"floors": 20, "units_per_floor": 8}, plot_=plot(110, 100, facing="west")),
+        typed("APARTMENT | G+19 120x100 ft west, 8 flats per floor | 2BHK", "works",
               "apartment", [P2], building={"floors": 20, "units_per_floor": 8}, plot_=plot(120, 100, facing="west")),
         typed("APARTMENT | 4 flats per floor on 30x40 ft", "invalid", "apartment", [P2],
               building={"floors": 4, "units_per_floor": 4}),

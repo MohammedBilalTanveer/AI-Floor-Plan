@@ -602,7 +602,8 @@ class LayoutGenerator:
             """(variant, its rooms, door requirements), or None when the arrangement can never work."""
             all_rooms = rooms + v.extra_rooms
             reason = (structural_check(v.tree, all_rooms, level, self.open_sides if level >= 0 else frozenset(),
-                                       self.entry_side) or self._pinned_mismatch(v.tree, fixed))
+                                       self.entry_side, porch_ok=v.family == "porch")
+                      or self._pinned_mismatch(v.tree, fixed))
             if not reason:
                 if level == 0:
                     er = (entrance_room(all_rooms) if self.entry_side == "front"
@@ -1420,10 +1421,11 @@ class LayoutGenerator:
                                f"There is a kitchen on {len(kitchens)} floors. One kitchen (on the ground floor) leaves "
                                "room upstairs for the other rooms.")
         if self.wfp < LIFT_NARROW_MM and any(r.type == "lift" for rs in floors_req.values() for r in rs):
-            # the usual cause on a narrow home: the lift stands right behind the staircase, one block ~2 m x 5.3 m
-            suggestions.insert(0, f"The lift stands behind the staircase as one block about 2 m wide and 5.3 m deep; on a "
-                                  f"{format_length(self.wfp, self.unit)} wide home that leaves too little room for the other "
-                                  "rooms. Try without the lift, or with fewer rooms on the upper floors.")
+            # the usual cause on a narrow home: the lift and its landing at the foot of the stairs, a block ~3 m x 5 m
+            suggestions.insert(0, f"The lift stands at the foot of the staircase with a landing in front of its doors, a "
+                                  f"block about 3 m wide and 5 m deep; on a {format_length(self.wfp, self.unit)} wide home "
+                                  "that leaves too little room for the other rooms. Try without the lift, or with fewer "
+                                  "rooms on the ground floor.")
         if self._car_lift_with_lift():
             suggestions.insert(0, CAR_LIFT_WITH_LIFT.format(width=format_length(self.wfp, self.unit)))
         if self.wfp < 7000:

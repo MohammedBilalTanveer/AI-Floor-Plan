@@ -20,7 +20,7 @@ from app.services.requirements import floor_name, validate_requirements
 
 log = get_logger("alternatives")
 
-MAX_TRIED = 4  # alternatives run at most
+MAX_TRIED = 5  # alternatives run at most
 MAX_KEPT = 2  # stop once this many work
 MIN_TRY_S = 20.0  # no point starting a try with less time than this left
 FLATS = ("flats_per_floor", "apartment")  # every floor its own home: a kitchen on each is the point
@@ -81,6 +81,14 @@ def proposals(inp: RequirementsInput) -> list[Alternative]:
         d["building"]["house_type"] = "independent"
         out.append(Alternative("one_house", "One house instead of twin homes",
                                "The whole plot for one home, so each floor has the full width.", d))
+        if b.get("lift") and b.get("parking") and b.get("parking_required"):
+            # each twin home has half the frontage: often neither change alone is enough, both together are
+            d = copy.deepcopy(base)
+            d["building"]["lift"] = False
+            d["building"]["parking_required"] = False
+            out.append(Alternative("twin_light", "Twin homes without the lift, parking only if it fits",
+                                   "Keeps the two homes and every room; each home's half of the plot is too narrow for "
+                                   "a lift core and a car bay beside its rooms.", d))
     if b.get("parking") and b.get("parking_required"):
         d = copy.deepcopy(base)
         d["building"]["parking_required"] = False

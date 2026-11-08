@@ -151,6 +151,20 @@ def main_door_target(frame: Rect, w: WallSegment, lo: float, hi: float, width: f
     return spot[1]
 
 
+SET_BACK_MM = 600.0  # a main door farther than this from every side of the house stands behind a car porch
+
+
+def _set_back(frame: Rect, x: float, y: float) -> bool:
+    return min(abs(y - frame.y), abs(frame.y1 - y), abs(x - frame.x), abs(frame.x1 - x)) > SET_BACK_MM
+
+
+def _on_side(frame: Rect, x: float, y: float, side: str) -> tuple[float, float]:
+    """The point on ``side`` of ``frame`` straight out from (x, y)."""
+    x = min(max(x, frame.x), frame.x1)
+    y = min(max(y, frame.y), frame.y1)
+    return {"north": (x, frame.y1), "south": (x, frame.y), "east": (frame.x1, y), "west": (frame.x, y)}[side]
+
+
 def zone_frame(plan: BuildingPlan, profile: dict) -> Rect:
     """The rectangle split into the nine zones: the house footprint (default) or the whole plot."""
     if profile.get("grid_basis", "footprint") == "plot":
@@ -351,8 +365,15 @@ def _outcomes(plan: BuildingPlan, prof: dict, g: dict, frame: Rect, unit: str | 
             x, y = door.center
             # a flat's front door opens off the common lobby inside: only its zone counts, no outside pada
             side = edge_of_point_in(frame, x, y) if where == "house" else None
+            porch = ""
+            if where == "house" and _set_back(frame, x, y):
+                # a narrow plot's front door in the wall behind the car porch: graded where the way in meets the road,
+                # at the same point along that side
+                side = plan.plot.road_side
+                x, y = _on_side(frame, x, y, side)
+                porch = " It opens from the car porch, so it is taken where the porch meets the road."
             res, zone, pada, good = entrance_grade(prof, rule, frame, x, y, side)
-            expl = f"The main door is in the {ZONE_NAMES[zone]} part of the {where}; Vastu prefers {zones_text(pref)}."
+            expl = f"The main door is in the {ZONE_NAMES[zone]} part of the {where}; Vastu prefers {zones_text(pref)}.{porch}"
             if pada is not None and side is not None:
                 table = prof["entrance_padas"]
                 fine = ", ".join(str(p) for p in table["good"].get(side, [])) or "none"

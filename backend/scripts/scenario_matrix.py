@@ -250,7 +250,7 @@ def run_one(sc: dict) -> dict:
     from app.planning.generator import LayoutGenerator
     from app.schemas.requirements import RequirementsInput
     from app.services.requirements import validate_requirements
-    from app.validation.validator import validate_plan
+    from app.validation.validator import porch_side, validate_plan
     from ezdxf import recover
 
     t0 = time.perf_counter()
@@ -290,8 +290,9 @@ def run_one(sc: dict) -> dict:
                     g = c.plan.floor(0)
                     door = next((o for o in g.openings if o.kind == "main_door"), None)
                     wall = next((w for w in g.walls if door and w.id == door.wall_id), None)
-                    if wall is None or wall.exterior_direction != c.plan.plot.road_side:
-                        problems.append("main door not on road side")
+                    porch = wall is not None and porch_side(g, c.plan, wall) == c.plan.plot.road_side
+                    if wall is None or (wall.exterior_direction != c.plan.plot.road_side and not porch):
+                        problems.append("main door not on road side")  # (a narrow plot's: from its car porch)
                     # every plan: no door stands open across a hall
                     if any(f.code == "DOOR_BLOCKS_WAY" for f in rep.findings):
                         problems.append("a door stands open across a hall")

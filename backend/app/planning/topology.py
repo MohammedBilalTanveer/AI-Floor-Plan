@@ -34,6 +34,7 @@ from app.planning.circulation import corridor_alternatives
 from app.planning.tree import (
     Leaf,
     Node,
+    Split,
     canonical_signature,
     mirror,
     potential_adjacencies,
@@ -105,8 +106,12 @@ def floor_unit(rooms: list[RoomInstance]) -> str | None:
 
 
 def door_overlap_mm(room_type: str, wall: WallSpec) -> float:
+    """How long a shared boundary (cell edges, wall centre lines) must be for a door: the door, a jamb at each end and
+    the walls that meet the boundary at its two ends, each at most half an outside wall thick on this side of it (the
+    door planner keeps the door that far inside the clear span; a whole outside wall at each end kept narrow halls, stair
+    landings and lift lobbies from ever getting their door on tight plots)."""
     width = 1000.0 if room_type in HUB_TYPES or room_type == "staircase" else CATALOG[room_type].door_width_mm
-    return width + 2 * JAMB_MM + 2 * wall.exterior_mm
+    return width + 2 * JAMB_MM + wall.exterior_mm
 
 
 def access_requirements(rooms: list[RoomInstance], tree: Node, level: int, wall: WallSpec,
@@ -147,6 +152,11 @@ def access_requirements(rooms: list[RoomInstance], tree: Node, level: int, wall:
         if not partners:
             return [], f"{by_id[r.id].name} cannot be reached in this arrangement"
         reqs.append(AccessRequirement(r.id, partners, door_overlap_mm(r.type, wall)))
+    if level == 0:
+        # a room entered from outside that does not meet the road is entered from the car porch: room for that door
+        for root in sorted(roots):
+            if root in by_id and (porch := porch_requirement(tree, rooms, wall, root)) is not None:
+                reqs.append(porch)
     return reqs, None
 
 
@@ -154,9 +164,11 @@ ALL_SIDES = frozenset({"front", "rear", "left", "right"})
 
 
 def structural_check(tree: Node, rooms: list[RoomInstance], level: int,
-                     open_sides: frozenset[str] = ALL_SIDES, entry_side: str = "front") -> str | None:
+                     open_sides: frozenset[str] = ALL_SIDES, entry_side: str = "front",
+                     porch_ok: bool = False) -> str | None:
     """``open_sides``: footprint sides (road frame) open to the outside; party / retaining sides give no window.
-    ``entry_side``: where the main door is (a flat in an apartment building is entered from its corridor)."""
+    ``entry_side``: where the main door is (a flat in an apartment building is entered from its corridor).
+    ``porch_ok``: a narrow plot's car-porch arrangement, whose front door may open from the porch."""
     t = touching(tree)
     for r in rooms:
         sides = t.get(r.id)
@@ -169,11 +181,40 @@ def structural_check(tree: Node, rooms: list[RoomInstance], level: int,
             return "parking is not on the road side"  # (a stilt floor's rear parking joins the front one)
     if level == 0 and entry_side == "front":
         entrance = entrance_room(rooms)
-        if entrance is None or "front" not in t[entrance.id]:
+        if entrance is None or ("front" not in t[entrance.id]
+                                and not (porch_ok and porch_parking(tree, rooms, entrance.id) is not None)):
             return "entrance room is not on the road side"
     elif level == 0 and side_entry(rooms, t, entry_side) is None:
         return "no hall meets the corridor"
     return None
+
+
+def porch_parking(tree: Node, rooms: list[RoomInstance], room_id: str) -> str | None:
+    """The car porch ``room_id`` is entered from, when it does not meet the road itself: open parking on the road side
+    right beside it (a narrow plot's usual front door, in the wall between the porch and the house)."""
+    found = _porches(tree, rooms, room_id)
+    return found[0] if found else None
+
+
+def _porches(tree: Node, rooms: list[RoomInstance], room_id: str) -> list[str]:
+    t = touching(tree)
+    parks = {r.id for r in rooms if r.type == "parking" and "front" in t.get(r.id, set())}
+    out = []
+    for p in potential_adjacencies(tree):
+        if p.a == room_id and p.b in parks:
+            out.append(p.b)
+        elif p.b == room_id and p.a in parks:
+            out.append(p.a)
+    return sorted(set(out))
+
+
+def porch_requirement(tree: Node, rooms: list[RoomInstance], wall: WallSpec,
+                      room_id: str | None) -> AccessRequirement | None:
+    """A door-width boundary between the entrance room and its car porch, when it is entered from one."""
+    if room_id is None or "front" in touching(tree).get(room_id, set()):
+        return None
+    parks = _porches(tree, rooms, room_id)
+    return AccessRequirement(room_id, tuple(parks), door_overlap_mm("lobby", wall)) if parks else None
 
 
 ENTRY_HALLS = ("living", "lobby", "dining", "family_lounge", "passage")
@@ -742,6 +783,219 @@ def _stilt_family(rooms: list[RoomInstance], wall: WallSpec) -> list[LayoutVaria
     return out
 
 
+PORCH_MAX = 48  # car-porch arrangements tried on a narrow plot, after the usual ones
+# only this narrow a footprint (about 23 ft) is entered from its car porch: a wider one has the room for the car
+# beside the entrance on the road, as the usual arrangements place them
+PORCH_MAX_WIDTH_MM = 7000.0
+PORCH_LANDING = "_plandg"  # id suffix of the landing a porch column's stairs and lift open onto
+PORCH_BODIES = 14  # house bodies tried behind each porch band
+PORCH_FILLERS = 3  # rooms tried over the car porch upstairs (besides an open terrace)
+# (body families that bring a hall of their own to the front, which the porch band replaces)
+PORCH_SKIP_FAMILIES = frozenset({"foyer", "core-front", "core-row", "core-rows", "core-across", "stilt"})
+
+
+def _porch_family(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_d_mm: float, wall: WallSpec,
+                  vastu: bool, seeds: tuple[str, str, str] | None) -> list[LayoutVariant]:
+    """A narrow plot whose front cannot hold the car parking beside the entrance (a 20-25 ft home, a twin's half):
+    the car porch takes one front corner and a narrow column stands beside it, the stair core (its lobby at the
+    rear, against the porch, the stairs in front) or a small room; the rest of the house is behind them both. The
+    front door opens from the porch: into the stair lobby, or into the hall right behind the porch. Upstairs the same
+    column holds the core, with an open terrace or a room over the porch.
+        +-------------------------------+
+        |  rest of the house (bodies of the usual families)  |
+        +-------------------------------+
+        | car porch |  stair (+lift)    |  front band on the road; the lobby at the rear of the
+        |           |  lobby | lift     |  column, its door from the porch
+        +-------------------------------+
+    """
+    if level < 0 or fp_w_mm > PORCH_MAX_WIDTH_MM:
+        return []
+    by_id = {r.id: r for r in rooms}
+    stair = next((r for r in rooms if r.type == "staircase"), None)
+    lift = next((r for r in rooms if r.type == "lift"), None) if stair else None
+    lobby = stair_lobby(rooms)
+    parking = next((r for r in rooms if r.type == "parking"), None)
+    if level == 0 and parking is None:
+        return []
+    if level > 0 and stair is None:
+        return []
+    core_ids: list[str] = []
+    cols: list[Node] = []
+    core_extra: list[RoomInstance] = []  # a landing the planner adds to the core
+    if stair is not None and lobby is not None:
+        core_ids = [stair.id, lobby.id] + ([lift.id] if lift else [])
+        if lift is not None:  # the lobby against the porch (its door), the lift beside it; or the other way round
+            cols = [split("v", [Leaf(stair.id), split("u", [Leaf(lobby.id), Leaf(lift.id)])]),
+                    split("v", [Leaf(stair.id), split("u", [Leaf(lift.id), Leaf(lobby.id)])])]
+        else:
+            cols = [split("v", [Leaf(stair.id), Leaf(lobby.id)])]
+    elif stair is not None:
+        core_ids = [stair.id] + ([lift.id] if lift else [])
+        cols = [Leaf(stair.id)]  # the stairs on the road, their foot opening into the hall behind
+        if lift is not None:
+            # the stairs on the road; behind them the lift and a landing beside it, which the stairs come down onto,
+            # the lift opens onto and which leads into the hall behind
+            landing = RoomInstance(id=f"f{level}{PORCH_LANDING}", type="lobby", name="Stair Landing", level=level,
+                                   provenance="inferred", unit=floor_unit(rooms), spec=snapshot("lobby"))
+            by_id[landing.id] = landing
+            core_ids.append(landing.id)
+            cols = [split("v", [Leaf(stair.id), split("u", [Leaf(landing.id), Leaf(lift.id)])]),
+                    split("v", [Leaf(stair.id), split("u", [Leaf(lift.id), Leaf(landing.id)])])]
+            core_extra = [landing]
+    groups = [g for g in _groups([r for r in rooms if r.id not in core_ids], set(), wall)]
+    core_set = set(core_ids)
+    # the column beside the porch without the stairs (they stay in the house behind): a small room
+    smalls = sorted((g for g in groups if g.kind in ("single", "bed", "kit") and by_id[g.ids[0]].type not in ("staircase",)),
+                    key=lambda g: (g.min_w, g.ids))
+    col_sets: list[tuple[Node, list[str]]] = [(c, list(core_ids)) for c in cols]
+    if level == 0 and lobby is None:
+        col_sets += [(_group_node(g, False), list(g.ids)) for g in smalls[:PORCH_FILLERS]]
+    # what stands over the porch upstairs: an open terrace (a balcony over the car), or a room
+    terrace = auto_room(level, "terrace", "Open Terrace", floor_unit(rooms)) if level > 0 else None
+    corners: list[tuple[Node, list[str], list[RoomInstance]]] = []
+    if level == 0:
+        corners = [(Leaf(parking.id), [parking.id], [])]  # type: ignore[union-attr]
+    else:
+        corners = [(Leaf(terrace.id), [], [terrace])]  # type: ignore[union-attr]
+        corners += [(_group_node(g, False), list(g.ids), []) for g in smalls[:PORCH_FILLERS] if g.kind != "kit"]
+    out: list[LayoutVariant] = []
+    seen: set[str] = set()
+    for col, col_ids in col_sets:
+        for corner, corner_ids, corner_extra in corners:
+            if set(corner_ids) & set(col_ids):
+                continue
+            used = set(col_ids) | set(corner_ids)
+            body_rooms = [r for r in rooms if r.id not in used]
+            if not any(r.type in HUB_TYPES for r in body_rooms):
+                continue
+            band_d = max(5000.0, (stair.spec.min_long_mm + 1500.0 + wall.interior_mm) if stair is not None and stair.id in col_ids
+                         else 0.0)
+            fams = _enumerate(body_rooms, level, fp_w_mm, max(3000.0, fp_d_mm - band_d - wall.interior_mm), wall, vastu,
+                              seeds)
+            bodies = [v for batch in itertools.zip_longest(*[vs for f, vs in fams.items() if f not in PORCH_SKIP_FAMILIES])
+                      for v in batch if v is not None]
+            if fp_w_mm <= NARROW_BODY_MM:  # a narrow house's own bodies first: never more than two rooms across
+                bodies = [LayoutVariant(t, "narrow", x) for t, x in _narrow_bodies(body_rooms, level, wall, vastu)] + bodies
+            n = 0
+            for b in bodies:
+                extra_ids = {r.id for r in b.extra_rooms}
+                if extra_ids & ({terrace.id} if terrace is not None and corner_extra else set()):
+                    continue  # (the body's own terrace: the porch's is the one)
+                tree = split("v", [split("u", [corner, col]), b.tree])
+                sig = canonical_signature(tree)
+                if sig in seen:
+                    continue
+                seen.add(sig)
+                extra = corner_extra + (core_extra if core_set & set(col_ids) else []) + list(b.extra_rooms)
+                out.append(LayoutVariant(tree, "porch", extra))
+                n += 1
+                if n >= PORCH_BODIES:
+                    break
+    return out
+
+
+NARROW_BODY_MM = 7000.0  # a footprint this narrow (about 23 ft) or narrower also gets the narrow-house arrangements
+NARROW_ORDERS = 4  # column orders tried per rear room
+NARROW_MAX = 60  # narrow-house arrangements tried, after the usual ones
+
+
+def _narrow_bodies(rooms: list[RoomInstance], level: int, wall: WallSpec, vastu: bool,
+                   hall_first: bool = True) -> list[tuple[Node, list[RoomInstance]]]:
+    """The rooms of a narrow house behind its front: the hall across the whole width (``hall_first``), then a column
+    of rooms beside a slim corridor running back from it (each room opening onto the corridor's long side), and a
+    bedroom with its bath beside it across the rear, where the corridor ends. Returns (tree, rooms it adds)."""
+    by_id = {r.id: r for r in rooms}
+    hubs = [r for r in rooms if r.type in HUB_TYPES and r.id != (stair_lobby(rooms).id if stair_lobby(rooms) else None)]
+    hall = next((r for t in ("living", "family_lounge", "dining", "lobby") for r in hubs if r.type == t), None)
+    if hall_first and hall is None:
+        return []
+    others_hubs = [h for h in hubs if h is not hall] if hall_first else hubs
+    groups = _groups([r for r in rooms if r.type != "lobby" or not r.id.endswith(CORE_LOBBY)], set(), wall)
+    if any(g.kind == "lobbycore" for g in groups):
+        return []  # (a stair core with its own lobby stands in the front band: see the porch arrangements)
+    passage = auto_room(level, "passage", "Passage", floor_unit(rooms))
+
+    def node(g: Group) -> Node:
+        if g.kind == "bed":  # the bath beside its bedroom, both opening off the corridor side... the bath from the bed
+            return split("u", [Leaf(g.ids[0]), Leaf(g.ids[1])])
+        return _group_node(g, False)
+
+    beds = [g for g in groups if g.kind == "bed" or by_id[g.ids[0]].type == "bedroom"]
+    out: list[tuple[Node, list[RoomInstance]]] = []
+    seen: set[str] = set()
+    for rear in [None] + beds[:2]:
+        col_groups = [g for g in groups if g is not rear]
+        if not col_groups and not others_hubs:
+            continue
+        orders = _orders(col_groups, by_id, level != 0, NARROW_ORDERS, vastu) if col_groups else [[]]
+        for order in orders[:NARROW_ORDERS + (4 if vastu else 0)]:
+            col_nodes = [Leaf(h.id) for h in others_hubs] + [node(g) for g in order]
+            col = split("v", col_nodes)
+            spine = split("u", [col, Leaf(passage.id)])
+            parts = ([Leaf(hall.id)] if hall_first and hall else []) + [spine] + ([node(rear)] if rear else [])
+            tree = split("v", parts)
+            sig = canonical_signature(tree)
+            if sig not in seen:
+                seen.add(sig)
+                out.append((tree, [passage]))
+    return out
+
+
+def _narrow_family(rooms: list[RoomInstance], level: int, fp_w_mm: float, wall: WallSpec,
+                   vastu: bool) -> list[LayoutVariant]:
+    """A narrow house (a 20-23 ft home, a twin's half): rows from the road back, never more than two rooms side by
+    side. The front: the car parking beside the living room where both fit, else the living room across the width;
+    upstairs the lounge (or an open terrace beside it). Behind it the narrow bodies above.
+        +--------------------------+
+        | bedroom        | bath    |   rear: a bedroom across the width
+        +--------------------------+
+        | kitchen        |         |
+        | bath           | corridor|   a column of rooms beside the corridor
+        | bedroom + bath |         |
+        +--------------------------+
+        | parking  | living room   |   front on the road (or the living room alone)
+        +--------------------------+
+    """
+    if level < 0 or fp_w_mm > NARROW_BODY_MM or stair_lobby(rooms) is not None:
+        return []
+    parking = next((r for r in rooms if r.type == "parking"), None)
+    out: list[LayoutVariant] = []
+    seen: set[str] = set()
+
+    def add(tree: Node, extra: list[RoomInstance]) -> None:
+        sig = canonical_signature(tree)
+        if sig not in seen:
+            seen.add(sig)
+            out.append(LayoutVariant(tree, "narrow", extra))
+
+    hall = next((r for t in ("living", "family_lounge", "dining") for r in rooms if r.type == t), None)
+    if hall is None:
+        return []
+    inner = fp_w_mm - 2 * wall.exterior_mm
+    if level == 0 and parking is not None:
+        rest = [r for r in rooms if r.id != parking.id]
+        if parking.spec.min_short_mm + wall.exterior_mm + hall.spec.min_short_mm <= inner + wall.exterior_mm / 2:
+            # the car beside the living room on the road; the rooms behind
+            for body, extra in _narrow_bodies([r for r in rest if r.id != hall.id], level, wall, vastu,
+                                              hall_first=False):
+                for band in (split("u", [Leaf(parking.id), Leaf(hall.id)]), split("u", [Leaf(hall.id), Leaf(parking.id)])):
+                    add(split("v", [band, body]), extra)
+        return out  # (the car porch with the living room behind it: see the porch arrangements)
+    if level == 0:
+        for body, extra in _narrow_bodies(rooms, level, wall, vastu):
+            add(body, extra)
+        return out
+    # upstairs: the lounge across the front, or an open terrace beside it over the car below
+    terrace = auto_room(level, "terrace", "Open Terrace", floor_unit(rooms))
+    for body, extra in _narrow_bodies(rooms, level, wall, vastu):
+        add(body, extra)
+        if isinstance(body, Split) and body.children and isinstance(body.children[0], Leaf):
+            first = body.children[0]
+            for band in (split("u", [Leaf(terrace.id), first]), split("u", [first, Leaf(terrace.id)])):
+                add(split("v", [band] + list(body.children[1:])), extra + [terrace])
+    return out
+
+
 def _with_circulation_alternatives(chosen: list[LayoutVariant], rooms: list[RoomInstance]) -> list[LayoutVariant]:
     """Each chosen tree with a passage cut across the whole house is followed by the same rooms with a short connector
     or with no passage at all (planning/circulation.py), so the corridor has to win rather than be the default. The
@@ -803,6 +1057,10 @@ def enumerate_layouts(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_
     # the narrow-house lift cores (two rows behind the core, or the core across the front) come after the capped list:
     # tried once everything that was tried before has been, so they only add plans, never crowd out the usual ones
     late = families.pop("core-rows", []) + families.pop("core-across", [])
+    # a narrow plot's car-porch arrangements (the front door from the porch), likewise after everything else
+    porch = _porch_family(rooms, level, fp_w_mm, fp_d_mm, wall, vastu, seeds) if use == "home" else []
+    # a narrow house's own rows (two rooms across at most), likewise
+    narrow = _narrow_family(rooms, level, fp_w_mm, wall, vastu) if use == "home" else []
 
     def extras(items: list[LayoutVariant], chosen: list[LayoutVariant], most: int) -> list[LayoutVariant]:
         items = with_mirrors(items, {signature(v.tree) for v in chosen}) if include_mirrors else list(items)
@@ -811,7 +1069,8 @@ def enumerate_layouts(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_
         return [LayoutVariant(v.tree, v.family, v.extra_rooms, alternative=True) for v in items[:most]]
 
     def with_foyers(chosen: list[LayoutVariant]) -> list[LayoutVariant]:
-        return extras(foyers, chosen, FOYER_MAX) + chosen + extras(late, chosen, LATE_MAX)
+        return (extras(foyers, chosen, FOYER_MAX) + chosen + extras(late, chosen, LATE_MAX)
+                + extras(narrow, chosen, NARROW_MAX) + extras(porch, chosen, PORCH_MAX))
 
     if rank is None:  # unchanged order: interleave first, then each tree followed by its mirror
         base = interleave(families)

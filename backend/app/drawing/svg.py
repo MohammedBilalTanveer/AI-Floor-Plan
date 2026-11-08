@@ -68,8 +68,11 @@ CSS = """
 .dim text,.dim_setback text{fill:#374151}
 .dim_setback line{stroke:#9AA4AD;stroke-dasharray:60 50}
 .north_ring{fill:none;stroke:#374151;stroke-width:12}
-.north_arrow{fill:#1F2328}
-.north_text{fill:#1F2328;font-weight:700}
+.north_arrow{fill:#B91C1C}
+.north_south{fill:#FFFFFF;stroke:#374151;stroke-width:10}
+.north_tick{stroke:#374151;stroke-width:10}
+.north_text{fill:#B91C1C;font-weight:800}
+.compass_text{fill:#374151;font-weight:700}
 .zone{stroke:#C08A2B;stroke-width:10;stroke-dasharray:80 80}
 .zone_text{fill:#B7791F;fill-opacity:.55;font-weight:800}
 text{font-family:Inter,'Segoe UI',Arial,sans-serif;text-anchor:middle;dominant-baseline:central}

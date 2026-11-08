@@ -59,7 +59,9 @@ STYLES: dict[str, tuple[str | None, str | None, float, tuple | None]] = {
     "stair_head": (None, "#0F766E", 0.1, None),
     "road": ("#8B949C", None, 0.35, (8, 3)),
     "north_ring": ("#374151", None, 0.25, None),
-    "north_arrow": (None, "#1F2328", 0.1, None),
+    "north_arrow": (None, "#B91C1C", 0.1, None),
+    "north_south": ("#374151", "#FFFFFF", 0.2, None),
+    "north_tick": ("#374151", None, 0.2, None),
     "zone": ("#C08A2B", None, 0.2, (1.5, 1.5)),
     "dim": ("#6B7280", None, 0.15, None),
     "dim_setback": ("#9AA4AD", None, 0.15, (1.2, 1)),
@@ -67,7 +69,7 @@ STYLES: dict[str, tuple[str | None, str | None, float, tuple | None]] = {
 TEXT_COLORS = {"label": ("#1F2328", True), "label_sub": ("#4B535C", False), "stair_text": ("#0F766E", True),
                "stair_note": ("#0F766E", False), "label_note": ("#2F6F95", False),
                "entrance_text": ("#C2410C", True), "zone_text": ("#D9A75A", True),
-               "road_text": ("#6B7280", True), "north_text": ("#1F2328", True), "dim": ("#374151", False),
+               "road_text": ("#6B7280", True), "north_text": ("#B91C1C", True), "compass_text": ("#374151", True), "dim": ("#374151", False),
                "dim_setback": ("#374151", False)}
 
 

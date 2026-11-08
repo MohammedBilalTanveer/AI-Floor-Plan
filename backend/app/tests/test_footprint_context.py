@@ -41,7 +41,9 @@ def test_party_side_gets_a_party_wall_and_no_daylight():
     cells = {"a": Rect(x=0, y=0, w=4000, h=6000), "p": Rect(x=4000, y=0, w=4000, h=6000)}
     walls = build_walls(0, cells, {"a": "bedroom", "p": "parking"}, FP, SPEC, sides={"west": "party", "east": "party"})
     west = [w for w in walls if w.exterior_direction == "west"]
-    assert [w.kind for w in west] == ["party"] and west[0].thickness == SPEC.party_mm
+    # the shared wall is centred on the party edge: this home holds half of it (twin homes lost 115 mm when each
+    # half kept a whole one)
+    assert [w.kind for w in west] == ["party"] and west[0].thickness == SPEC.party_mm / 2
     # an open space on a party side still gets the shared wall
     assert any(w.exterior_direction == "east" and w.rooms == ["p"] and w.kind == "party" for w in walls)
     assert exterior_sides(cells["a"], FP, {"west": "party"}) == ["south", "north"]

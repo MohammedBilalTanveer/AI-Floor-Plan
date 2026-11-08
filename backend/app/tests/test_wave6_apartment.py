@@ -188,7 +188,8 @@ def test_drawings_name_the_flats_and_the_sheet_carries_the_area_statement(six):
 
 
 def test_a_building_whose_flats_cannot_be_planned_says_which_flats_and_why():
-    out = generate(apartment(width=120, length=100, facing="west", floors=20, flats=8))
+    # (120 ft wide now fits: each flat keeps half of the wall it shares with its neighbour, not a whole one)
+    out = generate(apartment(width=110, length=100, facing="west", floors=20, flats=8))
     assert not out.candidates
     msg = out.infeasibility["message"]
     assert "middle flats of the rear row" in msg and "outside wall" in msg
