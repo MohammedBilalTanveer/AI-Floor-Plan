@@ -129,6 +129,9 @@ SWAPPABLE = frozenset({"bedroom", "bathroom", "kitchen", "dining", "study", "poo
 SWAP_BASES = 5
 SWAPS_PER_BASE = 2
 SWAP_MAX = 10
+# Vastu at "high", one-storey houses: swaps tried on more of the best layouts (scripts/vastu_bench.py: +8 on a west road,
+# +3 on a 3BHK). Not for taller houses, whose search runs to its time limit: there the time is better spent stacking.
+SWAP_LIMITS_HIGH = (8, 3, 20)
 SWAP_MIN_GAIN = 0.02  # the estimated Vastu gain (on a -1..1 scale) a swap must promise to be solved
 
 
@@ -421,6 +424,8 @@ class LayoutGenerator:
             return []
         est = VastuEstimator(prefs.vastu_profile, self.frame, self.u0, self.v0, self.wfp, self.dfp, self.plot.footprint,
                              n_floors if level == 0 else 1, ground=level == 0)
+        n_bases, per_base, most = (SWAP_LIMITS_HIGH if prefs.vastu_strength == "high" and n_floors == 1
+                                   else (SWAP_BASES, SWAPS_PER_BASE, SWAP_MAX))
         bases: list[FloorCandidate] = []
         seen: set[str] = set()
         for fc in sorted(out, key=lambda c: -c.score):
@@ -428,7 +433,7 @@ class LayoutGenerator:
             if sig not in seen and not fc.variant.alternative:
                 seen.add(sig)
                 bases.append(fc)
-            if len(bases) >= SWAP_BASES:
+            if len(bases) >= n_bases:
                 break
         jobs, tried = [], set(seen)
         for fc in bases:
@@ -447,12 +452,12 @@ class LayoutGenerator:
                     gain = est.estimate(t, rmap, fc.mirrored) - base
                     if gain > SWAP_MIN_GAIN:
                         ranked.append((gain, sig, t))
-            for _gain, sig, t in sorted(ranked, key=lambda x: (-x[0], x[1]))[:SWAPS_PER_BASE]:
+            for _gain, sig, t in sorted(ranked, key=lambda x: (-x[0], x[1]))[:per_base]:
                 tried.add(sig)
                 job = make_job(LayoutVariant(t, fc.variant.family, fc.variant.extra_rooms, alternative=True), count=False)
                 if job is not None:
                     jobs.append(job)
-        return jobs[:SWAP_MAX]
+        return jobs[:most]
 
     def _zoner(self, level: int, n_floors: int, explicit: bool):
         """With Vastu on: a function giving, for one arrangement, each room's Vastu target for the solver: the preferred

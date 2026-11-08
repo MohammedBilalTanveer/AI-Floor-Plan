@@ -40,6 +40,9 @@ SIMILARITY_PENALTY = 25.0
 # VASTU_TIE_MARGIN points better on Vastu is shown first.
 NEAR_TIE = 1.0
 VASTU_TIE_MARGIN = 5.0
+# Vastu set to "high": the person asked for Vastu first, so a wider tie on overall score (and a smaller Vastu lead)
+NEAR_TIE_HIGH = 4.0
+VASTU_TIE_MARGIN_HIGH = 3.0
 LEAD_NOTE = "Shown first: practically tied on overall score, with better Vastu"
 
 
@@ -69,9 +72,11 @@ def _lead(pool: list[Candidate]) -> Candidate:
     top = pool[0]
     if not top.vastu.enabled or top.vastu.score is None:
         return top
-    close = [c for c in pool if top.score.total - c.score.total <= NEAR_TIE and c.vastu.score is not None]
+    high = top.vastu.strength == "high"
+    tie, margin = (NEAR_TIE_HIGH, VASTU_TIE_MARGIN_HIGH) if high else (NEAR_TIE, VASTU_TIE_MARGIN)
+    close = [c for c in pool if top.score.total - c.score.total <= tie and c.vastu.score is not None]
     best = max(close, key=lambda c: (c.vastu.score, c.score.total))
-    return best if best.vastu.score - top.vastu.score >= VASTU_TIE_MARGIN else top
+    return best if best.vastu.score - top.vastu.score >= margin else top
 
 
 def vastu_tier(c: Candidate) -> int:
