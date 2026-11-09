@@ -98,6 +98,9 @@ export function notBuiltYet(req: RequirementsInput): ComingSoon[] {
 /** Halls that can be double height (open to the floor above). */
 export const DOUBLE_HEIGHT_TYPES = ["living", "family_lounge", "dining"];
 
+/** Besides the parking, lobby and staircase, a stilt floor may hold these (backend STILT_ROOMS). */
+const STILT_ROOMS: string[] = ["store", "bathroom"];
+
 /** A stilt house's (and an apartment building's) ground floor is its parking floor: no rooms to choose there. */
 export function isStiltGround(req: RequirementsInput, level: number): boolean {
   const t = req.building.house_type;
@@ -112,7 +115,12 @@ export function isParkingBasement(req: RequirementsInput, level: number): boolea
 /** The floors whose rooms are chosen: every storey; for an apartment building, the stilt floor and one flat
  * (level 1) that every flat on every floor is planned from. */
 export function roomFloors(req: RequirementsInput): FloorRequirements[] {
-  if (req.building.house_type !== "apartment") return syncFloors(req.floors, req.building.floors ?? 1);
+  if (req.building.house_type !== "apartment") {
+    // a stilt ground floor is not chosen in the form: a home's rooms left there from before the switch are
+    // not sent (a store or toilet a description put there is kept)
+    return syncFloors(req.floors, req.building.floors ?? 1).map((f) =>
+      isStiltGround(req, f.level) && f.rooms.some((r) => !STILT_ROOMS.includes(r.type)) ? { ...f, rooms: [] } : f);
+  }
   const given = req.floors.filter((f) => f.level >= 0 && f.rooms.length);
   const flat = given.find((f) => f.level === 1) ?? given.find((f) => f.level === 0) ?? given[0];
   return [{ level: 0, rooms: [] }, { level: 1, rooms: flat ? flat.rooms : [] }];
@@ -136,6 +144,19 @@ export function applyHouseType(d: RequirementsInput, k: HouseType): void {
   const n = HOUSE_TYPES[k].floors ?? (k === "stilt" || k === "flats_per_floor" ? Math.max(2, count) : Math.min(count, MAX_FLOORS));
   d.building.floors = n;
   d.floors = syncFloors(d.floors, n);
+  if (k === "stilt") {
+    // the ground floor becomes the parking: rooms chosen there move up to a first floor that is empty or
+    // still holds only the starter rooms
+    const ground = d.floors.find((f) => f.level === 0)!;
+    const first = d.floors.find((f) => f.level === 1)!;
+    if (ground.rooms.some((r) => !STILT_ROOMS.includes(r.type))) {
+      if (!first.rooms.length || d.provenance["floors.1.rooms"] === "default") {
+        first.rooms = ground.rooms;
+        d.provenance["floors.1.rooms"] = d.provenance["floors.0.rooms"] ?? "user_form";
+      }
+      ground.rooms = [];
+    }
+  }
 }
 
 /** An apartment building's core by its height, as the planner sizes it (about 3 m per storey): a second

@@ -1413,7 +1413,12 @@ class LayoutGenerator:
                 suggestions.append(f"{floor_name(lvl)}: minimum room areas ({format_area(need, self.unit)}) leave too "
                                    f"little room for walls in a {format_area(fp_m2, self.unit)} footprint. Remove a room "
                                    "or move rooms to another floor.")
-            if any(r.type == "parking" for r in rooms):
+            if self.floor_use.get(lvl) == "parking":
+                # a stilt floor is the parking: removing it is no answer, the plot is too narrow for it
+                suggestions.append(f"{floor_name(lvl)}: the stilt floor needs the car space (about 2.7 × 5.0 m) "
+                                   "beside or in front of the entrance lobby and staircase; a wider or deeper plot, "
+                                   "or an independent house without stilt parking, can help.")
+            elif any(r.type == "parking" for r in rooms):
                 suggestions.append("Remove parking or mark it 'if feasible' (it needs about 2.7 × 5.0 m).")
             biggest = sorted((r for r in rooms if r.type in ("bedroom", "study", "pooja", "store", "utility")),
                              key=lambda r: r.spec.priority)[:1]
