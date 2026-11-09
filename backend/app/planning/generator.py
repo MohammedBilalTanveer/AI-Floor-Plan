@@ -95,6 +95,9 @@ STAIR_CAP_M2 = 12.0
 STAIR_MAX_SHORT_MM = 2300.0  # a dog-leg's well: two flights of about 1.1 m and the gap between them, no wider
 # no room grows past this many times its standard (target) area: (living / dining / lounge, every other room)
 ROOM_GROWTH = (2.0, 1.6)
+SIZED_TIME_SHARE = 0.35  # of the time limit, for each try of a house sized to its rooms ...
+SIZING_BUDGET_SHARE = 0.5  # ... and for all of them together
+MIN_SIZING_TRY_S = 10.0
 ROOM_GROWTH_LOOSE = (3.0, 2.5)  # ... and when a ground floor finds no layout within that
 # with a lift beside the stair lobby, the staircase behind them is as wide as both (about 3.1 m by 3.8 m and more):
 # a 12 m2 cap ruled out every lift core on most plots
@@ -328,10 +331,13 @@ class LayoutGenerator:
     def __init__(self, req: NormalizedRequirements, settings: Settings,
                  cancel: Callable[[], bool] | None = None,
                  progress: Callable[[str, dict], None] | None = None,
-                 context: FootprintSpec | None = None) -> None:
+                 context: FootprintSpec | None = None, fallbacks: bool = True) -> None:
         self.req = req
         self.s = settings
         self._own_context = context is None  # not one half of a twin pair or one flat of a building
+        # the retries (house sized to its rooms, compact stair, compact rooms ...) run once, from the first generator:
+        # a retry's own search never starts the chain again (that repeated work and multiplied the time)
+        self._fallbacks = fallbacks
         self.cancel = cancel or (lambda: False)
         self.progress = progress or (lambda stage, info: None)
         self.wall = req.wall_spec
@@ -982,17 +988,23 @@ class LayoutGenerator:
     def run(self) -> GenerationOutcome:
         # a plot far larger than the rooms need: the house sized to them first, the rest of the plot left open
         tried: set[tuple] = set()
-        for factor in SIZED_HOUSE_FACTORS:
+        limit = self.s.generation_timeout_seconds
+        sizing_until = time.monotonic() + SIZING_BUDGET_SHARE * limit
+        for factor in (SIZED_HOUSE_FACTORS if self._fallbacks else ()):
             sized = sized_footprint(self.req, self._own_context, factor)
             if sized is None or tuple(sorted(sized.setbacks_mm.items())) in tried:
                 continue
+            left = sizing_until - time.monotonic()
+            if left < MIN_SIZING_TRY_S:
+                break
             tried.add(tuple(sorted(sized.setbacks_mm.items())))
             self.progress("generating_candidates", {"retry": "house sized to its rooms"})
-            alt = LayoutGenerator(sized, self.s, self.cancel, self.progress).run()
+            # (a nicety: the tries share part of the time, and the whole plot keeps its full search below)
+            alt = self._retry(sized, min(SIZED_TIME_SHARE, left / limit))
             if alt.candidates:
-                for c in alt.candidates:
-                    c.plan.requirements_fingerprint = self.req.fingerprint()
                 return alt
+        if tried:
+            self.deadline = time.monotonic() + limit  # the whole plot's own search: its full time, after the tries
         if self.req.house_type == "twin":
             return self._run_twin()
         if self.req.apartment is not None:
@@ -1002,37 +1014,39 @@ class LayoutGenerator:
         out = self._run_house()
         for c in out.candidates:
             c.trace = explain(c, self.explored)
-        if out.candidates:
+        if out.candidates or not self._fallbacks:
             return out
         # an irregular plot whose shape no arrangement could follow: the house in the largest rectangle, as before
         rect = rect_footprint(self.req)
         if rect is not None:
             self.progress("generating_candidates", {"retry": "rectangular house"})
-            alt = LayoutGenerator(rect, self.s, self.cancel, self.progress).run()
+            alt = LayoutGenerator(rect, self.s, self.cancel, self.progress).run()  # (with its own retries)
             if alt.candidates:
                 for c in alt.candidates:
                     c.plan.requirements_fingerprint = self.req.fingerprint()
                 return alt
-        # a plot too tight for a proper staircase: first a compact one (its run falls back further by itself), else
-        # for a stair core of its own, the staircase inside the home, as a builder would
+        # a plot too tight for a proper staircase: a compact one, and for a stair core of its own, the staircase inside
+        # the home, as a builder would (with the compact staircase when there is one)
         compact = compact_stair(self.req)
-        inside = None if compact or separate_homes(self.req) else stair_inside(self.req)
+        inside = None if separate_homes(self.req) else stair_inside(compact or self.req)
         if out.infeasibility is not None and self._car_lift_with_lift():
             out.infeasibility["message"] = CAR_LIFT_WITH_LIFT.format(width=format_length(self.wfp, self.unit))
         elif out.infeasibility is not None and separate_homes(self.req) and stair_inside(self.req) is not None:
             out.infeasibility["message"] = SHARED_STAIR_FAILED
         # the last resort on a tight plot: the rooms at compact (building-code minimum) sizes
         small = compact_rooms(compact or self.req) if self._own_context else None  # with the compact stair too
+        small_inside = None if small is None or separate_homes(self.req) else stair_inside(small)
         # ... and on a narrow plot of separate homes, every home off the staircase landing (no stair lobby upstairs)
         tight = compact_rooms(compact or self.req, code_minimum=True) if self._own_context else None
         narrow = landing_stair(tight) if tight is not None and self.wfp <= PORCH_MAX_WIDTH_MM else None
         furthest, furthest_why = out, None
         for alt_req, why in ((compact, "compact staircase"), (inside, "staircase inside the home"),
-                             (small, "compact room sizes"), (narrow, "homes off the stair landing")):
+                             (small, "compact room sizes"), (small_inside, "compact room sizes"),
+                             (narrow, "homes off the stair landing")):
             if alt_req is None:
                 continue
             self.progress("generating_candidates", {"retry": why})
-            alt = LayoutGenerator(alt_req, self.s, self.cancel, self.progress).run()
+            alt = self._retry(alt_req)
             if alt.candidates:
                 for c in alt.candidates:
                     c.plan.requirements_fingerprint = self.req.fingerprint()
@@ -1054,6 +1068,15 @@ class LayoutGenerator:
             out.infeasibility["per_floor"] = rep.get("per_floor", out.infeasibility.get("per_floor"))
             out.infeasibility["suggestions"] = rep.get("suggestions", out.infeasibility.get("suggestions"))
         return out
+
+    def _retry(self, req: NormalizedRequirements, share: float = 1.0) -> GenerationOutcome:
+        """One retry of the chain: its own search only (never the chain again), with ``share`` of the time limit."""
+        s = self.s if share >= 1.0 else self.s.model_copy(
+            update={"generation_timeout_seconds": self.s.generation_timeout_seconds * share})
+        alt = LayoutGenerator(req, s, self.cancel, self.progress, fallbacks=False).run()
+        for c in alt.candidates:
+            c.plan.requirements_fingerprint = self.req.fingerprint()
+        return alt
 
     def _run_house(self) -> GenerationOutcome:
         dropped: list[str] = []
