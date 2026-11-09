@@ -1245,11 +1245,16 @@ def _enumerate(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_d_mm: f
                 return [g for *_, g in sorted(ranked, key=lambda x: x[:3])][:2]
 
             pairs: list[tuple[Node, Node, list[Group]]] = []
-            for a in suited(corners[0], set()):
-                for b in suited(corners[1], {id(a)}):
-                    pairs.append((_group_node(a, False), _group_node(b, False), [a, b]))
-            if parking is not None:  # the parking takes one front corner (mirroring tries the other)
+            if parking is not None:
+                # the car parking is on the road: it takes one front corner, the room that suits the other corner best
+                # takes that one (each way round: the corners' zones differ). A pair without the parking would leave
+                # it out of the plan, so it never could be one.
                 pairs += [(Leaf(parking.id), _group_node(b, False), [b]) for b in suited(corners[1], set())]
+                pairs += [(_group_node(a, False), Leaf(parking.id), [a]) for a in suited(corners[0], set())]
+            else:
+                for a in suited(corners[0], set()):
+                    for b in suited(corners[1], {id(a)}):
+                        pairs.append((_group_node(a, False), _group_node(b, False), [a, b]))
             hub_orders = [list(reversed(hubs)), list(hubs)] if len(hubs) > 1 else [list(hubs)]
             for a_node, b_node, used in pairs[:FOYER_PAIRS]:
                 rest = [g for g in groups if all(g is not u for u in used)]
