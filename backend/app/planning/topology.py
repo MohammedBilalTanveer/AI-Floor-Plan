@@ -715,7 +715,7 @@ def _corridor_family(rooms_by_id, hubs, groups_all, parking, terrace, passage, l
                     add(split("v", [split("u", front_nodes), split("u", back)]), "corridor", list(fextra))
 
 
-def _stilt_family(rooms: list[RoomInstance], wall: WallSpec) -> list[LayoutVariant]:
+def _stilt_family(rooms: list[RoomInstance], wall: WallSpec, fp_w_mm: float | None = None) -> list[LayoutVariant]:
     """Stilt floor: an enclosed core column on one side (entrance lobby on the road with any store / toilet
     beside it, and the staircase (+ lift)), open parking beside the column and behind the core. The core sits
     behind the lobby, behind the lobby and the rear parking, or on the road beside the lobby, so upper floors
@@ -736,6 +736,22 @@ def _stilt_family(rooms: list[RoomInstance], wall: WallSpec) -> list[LayoutVaria
         out.append(LayoutVariant(split("u", [column, Leaf(main.id)]), "stilt", []))
 
     rear = [Leaf(r.id) for r in behind]
+    if fp_w_mm is not None and fp_w_mm <= PORCH_MAX_WIDTH_MM and core.kind == "lobbycore":
+        # a narrow plot (up to ~23 ft): the car across the whole front and the core behind it, its lobby entered
+        # from the open parking (no room for the car beside the staircase); any rear open area beside or behind it
+        lobby_id = lobby.id
+        others = [i for i in core.ids if i != lobby_id]
+        cols = [_group_node(core, False)]
+        if len(others) == 1:
+            cols += [split("u", [Leaf(lobby_id), Leaf(others[0])]), split("u", [Leaf(others[0]), Leaf(lobby_id)])]
+        for col in cols:
+            col = split("v", services + [col]) if services else col
+            out.append(LayoutVariant(split("v", [Leaf(main.id), col] + rear), STILT_PORCH, []))
+            if rear:
+                out.append(LayoutVariant(split("v", [Leaf(main.id), split("u", [col] + rear)]), STILT_PORCH, []))
+                # ... or the other open area in the front band too, beside the car
+                for band in (split("u", [Leaf(main.id)] + rear), split("u", rear + [Leaf(main.id)])):
+                    out.append(LayoutVariant(split("v", [band, col]), STILT_PORCH, []))
     # a core with a lift: its lobby on either side of the lift, so it faces whichever side the floors above enter
     # their homes from (mirroring after solving puts the core against either wall)
     cores = [_group_node(core, False)]
@@ -783,6 +799,7 @@ def _stilt_family(rooms: list[RoomInstance], wall: WallSpec) -> list[LayoutVaria
     return out
 
 
+STILT_PORCH = "stilt-porch"  # a narrow stilt floor: the car in front, the core behind it entered from the parking
 PORCH_MAX = 48  # car-porch arrangements tried on a narrow plot, after the usual ones
 # only this narrow a footprint (about 23 ft) is entered from its car porch: a wider one has the room for the car
 # beside the entrance on the road, as the usual arrangements place them
@@ -891,6 +908,60 @@ def _porch_family(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_d_mm
                 n += 1
                 if n >= PORCH_BODIES:
                     break
+    return out
+
+
+REAR_CORE = "rear-core"  # a narrow upper floor over a car-in-front stilt floor: the home in front, the core behind
+REAR_CORE_BODIES = 16  # house bodies tried in front of the rear core
+
+
+def _flip_v(n: Node) -> Node:
+    """The tree turned front to back (the rear rooms to the front)."""
+    if isinstance(n, Leaf):
+        return n
+    kids = [_flip_v(c) for c in n.children]
+    return split(n.axis, kids[::-1] if n.axis == "v" else kids)
+
+
+def _rear_core_family(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_d_mm: float, wall: WallSpec,
+                      vastu: bool, seeds: tuple[str, str, str] | None) -> list[LayoutVariant]:
+    """A narrow upper floor whose staircase stands across the rear with its lobby beside it (as on a stilt floor
+    with the car in front): the home in front of them, its hall at the back, where the lobby's door opens.
+        +-------------------------------+
+        |  lobby  |  staircase          |  rear band (the stairs run front to back)
+        +-------------------------------+
+        |  the home (bodies of the usual families, hall towards the rear)  |
+        +-------------------------------+   road
+    """
+    if level <= 0 or fp_w_mm > PORCH_MAX_WIDTH_MM:
+        return []
+    stair = next((r for r in rooms if r.type == "staircase"), None)
+    lobby = stair_lobby(rooms)
+    if stair is None or lobby is None or any(r.type == "lift" for r in rooms):
+        return []
+    body_rooms = [r for r in rooms if r.id not in (stair.id, lobby.id)]
+    if not any(r.type in HUB_TYPES for r in body_rooms):
+        return []
+    band_d = stair.spec.min_long_mm + wall.interior_mm
+    fams = _enumerate(body_rooms, level, fp_w_mm, max(3000.0, fp_d_mm - band_d - wall.interior_mm), wall, vastu, seeds)
+    bodies = [v for batch in itertools.zip_longest(*[vs for f, vs in fams.items() if f not in PORCH_SKIP_FAMILIES])
+              for v in batch if v is not None]
+    if fp_w_mm <= NARROW_BODY_MM:
+        bodies = [LayoutVariant(t, "narrow", x) for t, x in _narrow_bodies(body_rooms, level, wall, vastu)] + bodies
+    bands = [split("u", [Leaf(lobby.id), Leaf(stair.id)]), split("u", [Leaf(stair.id), Leaf(lobby.id)])]
+    out: list[LayoutVariant] = []
+    seen: set[str] = set()
+    for b in bodies:
+        for body in (_flip_v(b.tree), b.tree):  # the hall at the rear first: the lobby's door opens into it
+            for band in bands:
+                tree = split("v", [body, band])
+                sig = canonical_signature(tree)
+                if sig in seen:
+                    continue
+                seen.add(sig)
+                out.append(LayoutVariant(tree, REAR_CORE, list(b.extra_rooms)))
+        if len(out) >= 4 * REAR_CORE_BODIES:
+            break
     return out
 
 
@@ -1028,7 +1099,7 @@ def enumerate_layouts(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_
     the arrangements inside each family *before* families are interleaved and the list is capped, so the
     cap keeps the most promising ones (used for Vastu). ``use="parking"``: a stilt floor. ``seeds``: (the world
     direction of the road side, of the frame's left side, the Vastu profile) to build arrangements from the Vastu map."""
-    families = {"stilt": _stilt_family(rooms, wall)} if use == "parking" else \
+    families = {"stilt": _stilt_family(rooms, wall, fp_w_mm)} if use == "parking" else \
         _enumerate(rooms, level, fp_w_mm, fp_d_mm, wall, vastu, seeds)
     if level < 0 and use != "parking" and any(r.type == "parking" for r in rooms):
         # basement parking: laid out like a stilt floor (the stair core in a column, the cars beside it)
@@ -1061,6 +1132,8 @@ def enumerate_layouts(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_
     porch = _porch_family(rooms, level, fp_w_mm, fp_d_mm, wall, vastu, seeds) if use == "home" else []
     # a narrow house's own rows (two rooms across at most), likewise
     narrow = _narrow_family(rooms, level, fp_w_mm, wall, vastu) if use == "home" else []
+    # ... and a narrow upper floor's home in front of a staircase across the rear, likewise
+    rear_core = _rear_core_family(rooms, level, fp_w_mm, fp_d_mm, wall, vastu, seeds) if use == "home" else []
 
     def extras(items: list[LayoutVariant], chosen: list[LayoutVariant], most: int) -> list[LayoutVariant]:
         items = with_mirrors(items, {signature(v.tree) for v in chosen}) if include_mirrors else list(items)
@@ -1070,7 +1143,8 @@ def enumerate_layouts(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_
 
     def with_foyers(chosen: list[LayoutVariant]) -> list[LayoutVariant]:
         return (extras(foyers, chosen, FOYER_MAX) + chosen + extras(late, chosen, LATE_MAX)
-                + extras(narrow, chosen, NARROW_MAX) + extras(porch, chosen, PORCH_MAX))
+                + extras(narrow, chosen, NARROW_MAX) + extras(porch, chosen, PORCH_MAX)
+                + extras(rear_core, chosen, 4 * REAR_CORE_BODIES))
 
     if rank is None:  # unchanged order: interleave first, then each tree followed by its mirror
         base = interleave(families)

@@ -35,7 +35,7 @@ from app.planning.trace import Explored, explain, passage_m2
 from app.planning.prerank import WASTED_PASSAGE_RANK, AnchorEstimator, VastuEstimator, approx_cells, wasted_passages
 from app.planning.scoring import score_candidate
 from app.planning.selection import assemble_candidate, diverse, select_final
-from app.planning.solver import CORE_LOBBY_DEPTH_CAP, JointPart, solve_joint, solve_tree
+from app.planning.solver import CORE_LOBBY_DEPTH_CAP, ROOM_GROWTH_CAP, JointPart, solve_joint, solve_tree
 from app.planning.topology import (
     LayoutVariant,
     access_requirements,
@@ -45,6 +45,8 @@ from app.planning.topology import (
     floor_unit,
     CELL_POS,
     CORE_LOBBY,
+    REAR_CORE,
+    STILT_PORCH,
     ZoneSeeds,
     _group_node,
     _groups,
@@ -53,6 +55,7 @@ from app.planning.topology import (
     stair_lobby,
     structural_check,
 )
+from app.planning.sizing import SIZED_HOUSE_FACTORS, SIZED_NOTE_ID, compact_rooms, sized_footprint
 from app.planning.shape import compose, cut_cells, outside_rooms, wing_plan, with_cuts
 from app.planning.tree import Leaf, is_outside, leaves, mirror, relabel, signature, touching
 from app.rules.vastu import STRICT_STRENGTHS, evaluate_vastu, grading, load_profile, room_credit, violations
@@ -88,6 +91,9 @@ SOLVE_BATCH = 8
 # a dog-leg staircase and a house lift never need more than this: a bigger cell is wasted floor (on a stilt
 # floor the parking takes the rest; elsewhere the halls and rooms do)
 STAIR_CAP_M2 = 12.0
+# no room grows past this many times its standard (target) area: (living / dining / lounge, every other room)
+ROOM_GROWTH = (2.0, 1.6)
+ROOM_GROWTH_LOOSE = (3.0, 2.5)  # ... and when a ground floor finds no layout within that
 # with a lift beside the stair lobby, the staircase behind them is as wide as both (about 3.1 m by 3.8 m and more):
 # a 12 m2 cap ruled out every lift core on most plots
 STAIR_CAP_LIFT_M2 = 15.0
@@ -288,6 +294,7 @@ class LayoutGenerator:
                  context: FootprintSpec | None = None) -> None:
         self.req = req
         self.s = settings
+        self._own_context = context is None  # not one half of a twin pair or one flat of a building
         self.cancel = cancel or (lambda: False)
         self.progress = progress or (lambda stage, info: None)
         self.wall = req.wall_spec
@@ -505,11 +512,21 @@ class LayoutGenerator:
         plan = self._plan([c.floor for c in chain], GeneratorInfo(), [])
         return len(evaluate_vastu(plan, True, prefs.vastu_profile, prefs.vastu_strength).violations)
 
-    def _caps(self, level: int, ground_room_caps: bool = True) -> dict[str, tuple[float | None, float | None]] | None:
+    def _growth_cap(self, loose: bool = False) -> dict[str, tuple[float, float]]:
+        """The cap on how far a room grows past its standard size, for a house sized to its rooms on a big plot (its
+        spare area is shared by every room): on any other plot the spare area goes where the plan (and Vastu) is
+        best served, as before."""
+        sized = any(a.id == SIZED_NOTE_ID for a in self.req.assumptions)
+        return {ROOM_GROWTH_CAP: ROOM_GROWTH_LOOSE if loose else ROOM_GROWTH} if sized else {}
+
+    def _caps(self, level: int, ground_room_caps: bool | str = True) -> dict[str, tuple[float | None, float | None]] | None:
         # oversized circulation happens upstairs, around the pinned staircase, and on stilt floors (the parking
         # should take the space). The relaxed retry lifts these caps.
         if not self.strict_caps:
-            return None
+            # the relaxed retry lifts every cap; a house sized to its rooms keeps its rooms from growing without
+            # bound (if that fails, the next size and at last the whole plot are tried, exactly as before)
+            sized = any(a.id == SIZED_NOTE_ID for a in self.req.assumptions)
+            return (self._growth_cap(loose=True) or None) if sized and level >= 0 and self.floor_use.get(level) != "parking" else None
         vertical = {"staircase": (STAIR_CAP_LIFT_M2 if self.has_lift else STAIR_CAP_M2, None), "lift": (LIFT_CAP_M2, None)}
         if level == 0 and self.floor_use.get(0) != "parking":
             # an ordinary ground floor's halls may be as large as the plan makes them (a wide one is named as the
@@ -518,9 +535,15 @@ class LayoutGenerator:
             # worked still works.
             if not ground_room_caps:
                 return vertical
-            return vertical | {"bathroom": (BATH_CAP_M2, None), CORE_LOBBY_DEPTH_CAP: (None, CORE_LOBBY_DEPTH_MM)}
+            if ground_room_caps == "loose":  # the first retry: rooms may grow further, nothing else is capped
+                return vertical | self._growth_cap(loose=True)
+            return vertical | {"bathroom": (BATH_CAP_M2, None), CORE_LOBBY_DEPTH_CAP: (None, CORE_LOBBY_DEPTH_MM)} |                 self._growth_cap()
         caps = {"lobby": (lobby_cap_m2(self.wfp * self.dfp / 1e6), None), "passage": (None, PASSAGE_MAX_WIDTH_MM),
                 "bathroom": (BATH_CAP_M2, None), CORE_LOBBY_DEPTH_CAP: (None, CORE_LOBBY_DEPTH_MM)} | vertical
+        if level > 0 and self.floor_use.get(level) != "parking" and any(a.id == SIZED_NOTE_ID for a in self.req.assumptions):
+            # upstairs a floor with few rooms leaves its spare space as an open terrace; only a house sized to its
+            # rooms (whose floors are all of a size with the rooms) keeps them from growing without bound
+            caps |= self._growth_cap()
         if level < 0:  # basement: rooms keep a sensible size and the open storage takes the rest (the hall the
             # stairs open into - a lounge or home theatre - may stay large: it is the basement's main space)
             caps |= {t: (BASEMENT_ROOM_CAP * CATALOG[t].target_area_m2, None)
@@ -584,7 +607,7 @@ class LayoutGenerator:
     # ------------------------------------------------------------------ floors
     def solve_floor(self, level: int, rooms: list[RoomInstance], n_floors: int,
                     fixed: dict[str, tuple[int, int, int, int]] | None = None,
-                    enough: int | None = None, ground_room_caps: bool = True,
+                    enough: int | None = None, ground_room_caps: bool | str = True,
                     contain: dict[str, tuple[int, int, int, int]] | None = None) -> list[FloorCandidate]:
         """Size every candidate topology of one floor. With ``enough``, stop solving new topologies once
         that many valid floor layouts exist (arrangements are interleaved across families, so the
@@ -607,7 +630,7 @@ class LayoutGenerator:
             """(variant, its rooms, door requirements), or None when the arrangement can never work."""
             all_rooms = rooms + v.extra_rooms
             reason = (structural_check(v.tree, all_rooms, level, self.open_sides if level >= 0 else frozenset(),
-                                       self.entry_side, porch_ok=v.family == "porch")
+                                       self.entry_side, porch_ok=v.family in ("porch", STILT_PORCH))
                       or self._pinned_mismatch(v.tree, fixed))
             if not reason:
                 if level == 0:
@@ -643,6 +666,7 @@ class LayoutGenerator:
                 snap = None if fixed else self.snap
                 kw = kwargs if not zones else {**kwargs, "deterministic_time": kwargs["deterministic_time"] * PULL_TIME_SHARE,
                                                "max_time": kwargs["max_time"] * PULL_TIME_SHARE}
+                kw = {**kw, "stairs_any_way": v.family in (STILT_PORCH, REAR_CORE)}
                 r = solve_tree(v.tree, rooms_map, access, self.W, self.D, self.grid, self.wall, snap_units=snap,
                                zones=zones, **kw)
                 if snap and not r.rects and r.status == "INFEASIBLE":
@@ -680,8 +704,10 @@ class LayoutGenerator:
         st.seconds += time.perf_counter() - t0
         if (not out and ground_room_caps and caps != self._caps(level, False) and not self.cancel()
                 and time.monotonic() < self.deadline):
-            # no ground floor keeps its bathrooms and passages within bounds: plan it as before, without those caps
-            return self.solve_floor(level, rooms, n_floors, fixed, enough, ground_room_caps=False, contain=contain)
+            # no ground floor keeps its bathrooms and passages within bounds: the rooms allowed to grow further, then
+            # planned as before, without those caps
+            nxt: bool | str = "loose" if ground_room_caps is True and self._growth_cap() else False
+            return self.solve_floor(level, rooms, n_floors, fixed, enough, ground_room_caps=nxt, contain=contain)
         out.sort(key=lambda c: (-c.score, c.objective, signature(c.variant.tree), c.mirrored))
         return out
 
@@ -907,6 +933,19 @@ class LayoutGenerator:
 
     # ------------------------------------------------------------------ main
     def run(self) -> GenerationOutcome:
+        # a plot far larger than the rooms need: the house sized to them first, the rest of the plot left open
+        tried: set[tuple] = set()
+        for factor in SIZED_HOUSE_FACTORS:
+            sized = sized_footprint(self.req, self._own_context, factor)
+            if sized is None or tuple(sorted(sized.setbacks_mm.items())) in tried:
+                continue
+            tried.add(tuple(sorted(sized.setbacks_mm.items())))
+            self.progress("generating_candidates", {"retry": "house sized to its rooms"})
+            alt = LayoutGenerator(sized, self.s, self.cancel, self.progress).run()
+            if alt.candidates:
+                for c in alt.candidates:
+                    c.plan.requirements_fingerprint = self.req.fingerprint()
+                return alt
         if self.req.house_type == "twin":
             return self._run_twin()
         if self.req.apartment is not None:
@@ -935,7 +974,10 @@ class LayoutGenerator:
             out.infeasibility["message"] = CAR_LIFT_WITH_LIFT.format(width=format_length(self.wfp, self.unit))
         elif out.infeasibility is not None and separate_homes(self.req) and stair_inside(self.req) is not None:
             out.infeasibility["message"] = SHARED_STAIR_FAILED
-        for alt_req, why in ((compact, "compact staircase"), (inside, "staircase inside the home")):
+        # the last resort on a tight plot: the rooms at compact (building-code minimum) sizes
+        small = compact_rooms(compact or self.req) if self._own_context else None  # with the compact stair too
+        for alt_req, why in ((compact, "compact staircase"), (inside, "staircase inside the home"),
+                             (small, "compact room sizes")):
             if alt_req is None:
                 continue
             self.progress("generating_candidates", {"retry": why})

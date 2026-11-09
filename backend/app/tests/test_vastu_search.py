@@ -263,14 +263,17 @@ def test_a_lift_with_parking_at_ground_level_fits_a_30_ft_plot():
         assert any(r.type == "lift" for r in fl.rooms)
 
 
-def test_a_car_lift_and_a_lift_that_cannot_fit_say_why_and_offer_ground_parking():
+def test_a_car_lift_and_a_lift_fit_at_compact_sizes_and_ground_parking_is_offered():
     from app.services.alternatives import proposals
     from scripts.scenarios.reported import _load
 
+    # at standard room sizes the car lift's bay, the lift core and the living room cannot stand side by side; the
+    # plan comes from the last fallback, every room at compact (building-code minimum) sizes, and says so
     out = LayoutGenerator(_lift_brief("below"), settings(generation_workers=4)).run()
-    assert not out.candidates
-    assert "car lift" in out.infeasibility["message"] and "ground level" in out.infeasibility["message"]
-    assert not any("One kitchen" in x for x in out.infeasibility["suggestions"])  # separate homes: never one kitchen
+    assert out.candidates
+    for c in out.candidates:
+        assert c.validation.valid
+        assert any("compact sizes" in a for a in c.plan.assumptions)
     keys = [p.key for p in proposals(RequirementsInput.model_validate(_load("reported_30x42_lift_basement.json")))]
     assert keys[0] == "ground_parking"
 

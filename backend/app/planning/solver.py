@@ -27,6 +27,10 @@ from app.planning.topology import CORE_LOBBY, AccessRequirement
 
 # caps key: the most a core lobby with its staircase right behind it may be deep (front to rear), (None, mm)
 CORE_LOBBY_DEPTH_CAP = "core_lobby_depth"
+# caps key: (factor for halls, factor for other rooms): no room grows past that many times its target area, so
+# spare floor area is shared by every room instead of piling into the living or dining room
+ROOM_GROWTH_CAP = "room_growth"
+GROWTH_HALLS = frozenset({"living", "dining", "family_lounge"})
 # a passage a home's front door from the stair lobby opens into: the 1 m door standing open plus 0.9 m to walk past it
 # (the validator's DOOR_PASSAGE_CLEAR), as a cell with its walls
 ENTRY_PASSAGE_MM = 1000.0 + 900.0 + 150.0
@@ -106,13 +110,14 @@ def solve_tree(
     sides: Mapping[str, str] | None = None,
     contain: dict[str, tuple[int, int, int, int]] | None = None,
     zones: dict[str, tuple[int, int, int, int, int]] | None = None,
+    stairs_any_way: bool = False,
 ) -> SizingResult:
     """``contain``: rooms that must enclose a rectangle (grid units), e.g. basement parking round a car lift.
     ``zones``: Vastu targets, room -> (x0, y0, x1, y1, cost per grid unit of the room outside that zone)."""
     t0 = time.perf_counter()
     m = cp_model.CpModel()
     built = _model_tree(m, tree, rooms, access, fp_w_units, fp_d_units, grid_mm, wall, snap_units, fixed, caps, sides,
-                        contain, zones)
+                        contain, zones, stairs_any_way)
     if built is None:
         return SizingResult("PRUNED", wall_time=time.perf_counter() - t0)
     leaf_vars, objective_terms = built
@@ -245,7 +250,8 @@ def _model_tree(m: cp_model.CpModel, tree: Node, rooms: dict[str, RoomInstance],
                 caps: dict[str, tuple[float | None, float | None]] | None,
                 sides: Mapping[str, str] | None = None,
                 contain: dict[str, tuple[int, int, int, int]] | None = None,
-                zones: dict[str, tuple[int, int, int, int, int]] | None = None):
+                zones: dict[str, tuple[int, int, int, int, int]] | None = None,
+                stairs_any_way: bool = False):
     """Add one floor's sizing model to ``m``. Returns (leaf variables x/y/w/h per room, objective terms),
     or None when the arrangement can never work (a room has no possible door partner, a pinned room is absent)."""
     nodes: dict[int, tuple] = {}
@@ -316,7 +322,8 @@ def _model_tree(m: cp_model.CpModel, tree: Node, rooms: dict[str, RoomInstance],
 
     collect(tree)
     runs_back = stairs_behind_lobby(tree)
-    runs_along = stairs_beside_lobby(tree)
+    # ``stairs_any_way``: a narrow stilt floor's stair beside its lobby may run front to back, the lobby along it
+    runs_along = set() if stairs_any_way else stairs_beside_lobby(tree)
     # a stair core's lobby with its staircase right behind it is kept shallow, so the stairs start just inside the door
     lobby_depth = (caps or {}).get(CORE_LOBBY_DEPTH_CAP, (None, None))[1]
     shallow_lobbies = lobbies_before_stairs(tree) if lobby_depth else set()
@@ -360,6 +367,11 @@ def _model_tree(m: cp_model.CpModel, tree: Node, rooms: dict[str, RoomInstance],
         area = m.NewIntVar(0, W * D, f"a_{rid}")
         m.AddMultiplicationEquality(area, [cw, ch])
         m.Add(area >= math.ceil(r.spec.min_area_m2 * 1e6 / g2 - 1e-9))
+        growth = (caps or {}).get(ROOM_GROWTH_CAP)
+        if growth and (cat.category in ("habitable", "service", "wet") or r.type == "parking"):
+            factor = growth[0] if r.type in GROWTH_HALLS else growth[1]
+            m.Add(area <= max(math.ceil(r.spec.min_area_m2 * 1e6 / g2),
+                              int(math.floor(factor * r.spec.target_area_m2 * 1e6 / g2))))
         if caps and r.type in caps:  # upper bounds for circulation (max clear area, max short side)
             max_area, max_short = caps[r.type]
             if max_area is not None:
@@ -375,7 +387,7 @@ def _model_tree(m: cp_model.CpModel, tree: Node, rooms: dict[str, RoomInstance],
         o1 = m.NewIntVar(0, max(1, int(0.3 * target)), "")
         o2 = m.NewIntVar(0, W * D, "")
         u1 = m.NewIntVar(0, max(1, int(0.15 * target)), "")
-        u2 = m.NewIntVar(0, W * D, "")
+        u2 = m.NewIntVar(0, max(W * D, target), "")  # (a target larger than the floor is a shortfall, never infeasible)
         m.Add(area - target == o1 + o2 - u1 - u2)
         prio = PRIORITY_WEIGHT.get(r.spec.priority, 1.0)
         cu = max(1, int(round(1e7 * cat.under_weight * prio / target)))
