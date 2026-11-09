@@ -104,7 +104,8 @@ def test_a_two_storey_house_can_put_its_stair_core_mid_front(facing):
     out = LayoutGenerator(validate_requirements(RequirementsInput.model_validate(sc["data"])).normalized,
                           settings(generation_workers=4)).run()
     c = out.candidates[0]
-    assert c.vastu.score >= 65, c.vastu.score  # was 53 (south) and 41 (west)
+    # was 53 (south) and 41 (west); 64 since the staircase is kept to the width of its two flights (west 66 -> 64)
+    assert c.vastu.score >= 64, c.vastu.score
     stair = next(o for o in c.vastu.outcomes if o.rule_id == "V-STAIR")
     assert stair.outcome != "not_met", stair.explanation
 

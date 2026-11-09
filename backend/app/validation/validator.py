@@ -17,7 +17,7 @@ from shapely.ops import unary_union
 from app.core.errors import ErrorCode
 from app.domain.catalog import CATALOG, HUB_TYPES, PASSAGE_MAX_WIDTH_MM, lobby_cap_m2
 from app.domain.findings import Finding, ValidationReport
-from app.domain.footprint import COMMON, HOME, front_door_rank, may_enter, unit_of
+from app.domain.footprint import COMMON, HOME, front_door_rank, landing_entry, may_enter, unit_of
 from app.domain.plan import BuildingPlan, FloorPlan, Opening, WallSegment
 from app.domain.units import TOL_MM, format_area, format_length_with_unit
 
@@ -376,6 +376,7 @@ def _validate_floor(plan: BuildingPlan, floor: FloorPlan, n_floors: int,
                                  message=f"No second entrance could be placed on the {e.direction} side."))
 
     # connectivity
+    landing = lvl > 0 and landing_entry(rooms)
     op_ids = {o.id: o for o in floor.openings}
     graph: dict[str, set[str]] = {r.id: set() for r in rooms}
     for e in floor.access:
@@ -387,7 +388,8 @@ def _validate_floor(plan: BuildingPlan, floor: FloorPlan, n_floors: int,
         ua, ub = unit_of(getattr(floor.room(e.a), "unit", None)), unit_of(getattr(floor.room(e.b), "unit", None))
         ra, rb = floor.room(e.a), floor.room(e.b)
         if ua != ub and COMMON in (ua, ub) and ra is not None and rb is not None and not (
-                may_enter(ra.unit, ra.type, rb.unit, rb.type, HUB_TYPES) or may_enter(rb.unit, rb.type, ra.unit, ra.type, HUB_TYPES)):
+                may_enter(ra.unit, ra.type, rb.unit, rb.type, HUB_TYPES, landing)
+                or may_enter(rb.unit, rb.type, ra.unit, ra.type, HUB_TYPES, landing)):
             f.append(Finding(code="FLAT_ENTRY_INVALID", severity="fail", category="circulation", level=lvl,
                              object_ids=[e.a, e.b],
                              message="A home must be entered through its front door from the common lobby."))

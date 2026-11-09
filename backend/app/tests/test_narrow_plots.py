@@ -61,3 +61,42 @@ def test_a_twin_with_a_lift_and_parking_is_offered_both_dropped_together():
     b = props["twin_light"].data["building"]
     assert b["house_type"] == "twin" and not b["lift"] and not b["parking_required"]
     assert list(props).index("twin_light") < alt.MAX_TRIED  # it is among the fixes actually tried
+
+
+def _stilt_15x30(rooms):
+    return make_input(plot={"width": 15, "length": 30, "unit": "ft", "facing": "north", "road_sides": ["north"]},
+                      building={"floors": 4, "house_type": "stilt", "parking": True},
+                      floors=[{"level": 0, "rooms": []}] + [{"level": i, "rooms": rooms} for i in (1, 2, 3)],
+                      confirmed_assumptions=["provisional_footprint"])
+
+
+def test_a_15_ft_stilt_house_fits_a_1bhk_on_every_floor():
+    """15 x 30 ft, stilt + three floors, a 1BHK on each (a home per floor): the staircase no wider than its two flights,
+    each home's door straight off the stair landing (no stair lobby upstairs) and the rooms at the building-code
+    minimums, as on most 15 ft buildings: it was 'no layout' before."""
+    one_bhk = [{"type": "living"}, {"type": "kitchen"}, {"type": "bedroom"}, {"type": "bathroom"}]
+    v = validate_requirements(_stilt_15x30(one_bhk))
+    assert v.status == "ok"
+    out = LayoutGenerator(v.normalized, settings(generation_workers=2)).run()
+    assert out.candidates
+    for c in out.candidates:
+        assert c.validation.valid
+        assert any("off the staircase landing" in a for a in c.plan.assumptions)
+        for fl in c.plan.floors:
+            stair = next(r for r in fl.rooms if r.type == "staircase")
+            assert min(stair.clear.w, stair.clear.h) <= 2300 + 26  # (one 1-inch grid step)
+            if fl.level > 0:
+                assert {r.type for r in fl.rooms} >= {"living", "kitchen", "bedroom", "bathroom"}
+                assert not any(r.type == "lobby" for r in fl.rooms)
+
+
+def test_a_15_ft_stilt_house_with_a_2bhk_on_every_floor_offers_what_fits():
+    """A 2BHK on each floor does not fit: the failure names the floor, and the changes offered are tested to work."""
+    two_bhk = [{"type": "living"}, {"type": "kitchen"}, {"type": "bedroom", "is_master": True, "attached_bathroom": True},
+               {"type": "bedroom"}, {"type": "bathroom"}]
+    inp = _stilt_15x30(two_bhk)
+    out = LayoutGenerator(validate_requirements(inp).normalized, settings(generation_workers=2)).run()
+    assert not out.candidates
+    assert "could then be planned, but not the" in out.infeasibility["message"]
+    found = [a["key"] for a in alt.find_working(inp, settings(generation_workers=2))]
+    assert found and found[0] == "one_bhk_per_floor"

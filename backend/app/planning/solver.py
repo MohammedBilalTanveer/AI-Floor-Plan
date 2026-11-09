@@ -30,6 +30,10 @@ CORE_LOBBY_DEPTH_CAP = "core_lobby_depth"
 # caps key: (factor for halls, factor for other rooms): no room grows past that many times its target area, so
 # spare floor area is shared by every room instead of piling into the living or dining room
 ROOM_GROWTH_CAP = "room_growth"
+# caps key: (None, width mm): the staircase's short side beyond this costs (a strong preference, not a rule: the well
+# stays as narrow as its two flights wherever that costs the plan nothing else)
+STAIR_SOFT_WIDTH = "stair_soft_width"
+STAIR_SOFT_COST_PER_MM = 4000.0
 GROWTH_HALLS = frozenset({"living", "dining", "family_lounge"})
 # a passage a home's front door from the stair lobby opens into: the 1 m door standing open plus 0.9 m to walk past it
 # (the validator's DOOR_PASSAGE_CLEAR), as a cell with its walls
@@ -367,6 +371,14 @@ def _model_tree(m: cp_model.CpModel, tree: Node, rooms: dict[str, RoomInstance],
         area = m.NewIntVar(0, W * D, f"a_{rid}")
         m.AddMultiplicationEquality(area, [cw, ch])
         m.Add(area >= math.ceil(r.spec.min_area_m2 * 1e6 / g2 - 1e-9))
+        soft = (caps or {}).get(STAIR_SOFT_WIDTH)
+        if soft and r.type == "staircase":
+            xs = max(ms, int(math.floor(soft[1] / grid_mm)))
+            short_s = m.NewIntVar(0, max(W, D), "")
+            m.AddMinEquality(short_s, [cw, ch])
+            excess = m.NewIntVar(0, max(W, D), "")
+            m.Add(excess >= short_s - xs)
+            objective_terms.append(int(round(STAIR_SOFT_COST_PER_MM * grid_mm)) * excess)
         growth = (caps or {}).get(ROOM_GROWTH_CAP)
         if growth and (cat.category in ("habitable", "service", "wet") or r.type == "parking"):
             factor = growth[0] if r.type in GROWTH_HALLS else growth[1]

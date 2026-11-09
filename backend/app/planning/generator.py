@@ -35,7 +35,7 @@ from app.planning.trace import Explored, explain, passage_m2
 from app.planning.prerank import WASTED_PASSAGE_RANK, AnchorEstimator, VastuEstimator, approx_cells, wasted_passages
 from app.planning.scoring import score_candidate
 from app.planning.selection import assemble_candidate, diverse, select_final
-from app.planning.solver import CORE_LOBBY_DEPTH_CAP, ROOM_GROWTH_CAP, JointPart, solve_joint, solve_tree
+from app.planning.solver import CORE_LOBBY_DEPTH_CAP, ROOM_GROWTH_CAP, STAIR_SOFT_WIDTH, JointPart, solve_joint, solve_tree
 from app.planning.topology import (
     LayoutVariant,
     access_requirements,
@@ -45,6 +45,7 @@ from app.planning.topology import (
     floor_unit,
     CELL_POS,
     CORE_LOBBY,
+    PORCH_MAX_WIDTH_MM,
     REAR_CORE,
     STILT_PORCH,
     ZoneSeeds,
@@ -91,6 +92,7 @@ SOLVE_BATCH = 8
 # a dog-leg staircase and a house lift never need more than this: a bigger cell is wasted floor (on a stilt
 # floor the parking takes the rest; elsewhere the halls and rooms do)
 STAIR_CAP_M2 = 12.0
+STAIR_MAX_SHORT_MM = 2300.0  # a dog-leg's well: two flights of about 1.1 m and the gap between them, no wider
 # no room grows past this many times its standard (target) area: (living / dining / lounge, every other room)
 ROOM_GROWTH = (2.0, 1.6)
 ROOM_GROWTH_LOOSE = (3.0, 2.5)  # ... and when a ground floor finds no layout within that
@@ -279,6 +281,41 @@ def stair_inside(req: NormalizedRequirements) -> NormalizedRequirements | None:
             a = a.model_copy(update={"message": a.message.replace("in the entrance lobby, outside the home", "inside the home")})
         notes.append(a)
     notes.append(Assumption(id="stair_inside", message=STAIR_INSIDE_NOTE, field="building.house_type"))
+    return req.model_copy(update={"floors": floors, "assumptions": notes})
+
+
+def _solved(floor_report: dict) -> bool:
+    """Whether a floor of an infeasibility report had any layout sized."""
+    return any(k in ("OPTIMAL", "FEASIBLE") and n > 0 for k, n in floor_report.get("solver", {}).items())
+
+
+def _floors_solved(rep: dict | None) -> int:
+    """How far a failed attempt got: the floors that had a layout."""
+    return sum(1 for f in (rep or {}).get("per_floor", []) if _solved(f))
+
+
+def _join(names: list[str]) -> str:
+    names = [n.lower() for n in names]
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+
+
+LANDING_NOTE = ("On this narrow plot each floor's home opens straight off the staircase landing, without a separate "
+                "stair lobby (as in most 15-20 ft buildings), and the rooms are at the building-code minimum sizes. A "
+                "wider plot, or fewer rooms per floor, leaves room for a stair lobby and roomier spaces.")
+LANDING_NOTE_ID = "landing_entry"
+
+
+def landing_stair(req: NormalizedRequirements) -> NormalizedRequirements | None:
+    """A separate home on each floor of a narrow plot: the upper floors without their stair lobby, each home's front
+    door off the staircase landing (the stair lobby and the staircase beside it take over a third of a 15 ft floor).
+    None when the floors are not separate homes or have no stair lobby upstairs."""
+    if not separate_homes(req) or any(a.id == LANDING_NOTE_ID for a in req.assumptions):
+        return None
+    lobbies = {r.id for f in req.floors if f.level > 0 for r in f.rooms if r.id.endswith(CORE_LOBBY)}
+    if not lobbies:
+        return None
+    floors = [f.model_copy(update={"rooms": [r for r in f.rooms if r.id not in lobbies]}) for f in req.floors]
+    notes = [*req.assumptions, Assumption(id=LANDING_NOTE_ID, message=LANDING_NOTE, field="floors")]
     return req.model_copy(update={"floors": floors, "assumptions": notes})
 
 
@@ -528,6 +565,16 @@ class LayoutGenerator:
             sized = any(a.id == SIZED_NOTE_ID for a in self.req.assumptions)
             return (self._growth_cap(loose=True) or None) if sized and level >= 0 and self.floor_use.get(level) != "parking" else None
         vertical = {"staircase": (STAIR_CAP_LIFT_M2 if self.has_lift else STAIR_CAP_M2, None), "lift": (LIFT_CAP_M2, None)}
+        # the ground floor decides the staircase's cell (every floor above takes the same): no wider than its two flights
+        # need, so the floors above do not inherit a stair stretched across a band (dropped with the last ground retry)
+        # (a hard limit on a narrow plot, where every bit of width counts; elsewhere a strong preference, so no layout
+        # is lost and no retry is needed)
+        if level == 0 and self.wfp <= PORCH_MAX_WIDTH_MM:
+            tight = vertical | {"staircase": (vertical["staircase"][0], STAIR_MAX_SHORT_MM)}
+        elif level == 0:
+            tight = vertical | {STAIR_SOFT_WIDTH: (None, STAIR_MAX_SHORT_MM)}
+        else:
+            tight = vertical
         if level == 0 and self.floor_use.get(0) != "parking":
             # an ordinary ground floor's halls may be as large as the plan makes them (a wide one is named as the
             # dining or family area it is, planning/halls.py); but spare space must not pile into a bathroom (a
@@ -536,10 +583,10 @@ class LayoutGenerator:
             if not ground_room_caps:
                 return vertical
             if ground_room_caps == "loose":  # the first retry: rooms may grow further, nothing else is capped
-                return vertical | self._growth_cap(loose=True)
-            return vertical | {"bathroom": (BATH_CAP_M2, None), CORE_LOBBY_DEPTH_CAP: (None, CORE_LOBBY_DEPTH_MM)} |                 self._growth_cap()
+                return tight | self._growth_cap(loose=True)
+            return tight | {"bathroom": (BATH_CAP_M2, None), CORE_LOBBY_DEPTH_CAP: (None, CORE_LOBBY_DEPTH_MM)} |                 self._growth_cap()
         caps = {"lobby": (lobby_cap_m2(self.wfp * self.dfp / 1e6), None), "passage": (None, PASSAGE_MAX_WIDTH_MM),
-                "bathroom": (BATH_CAP_M2, None), CORE_LOBBY_DEPTH_CAP: (None, CORE_LOBBY_DEPTH_MM)} | vertical
+                "bathroom": (BATH_CAP_M2, None), CORE_LOBBY_DEPTH_CAP: (None, CORE_LOBBY_DEPTH_MM)} |             (tight if ground_room_caps else vertical)  # (a stilt floor's retry drops the stair's width cap too)
         if level > 0 and self.floor_use.get(level) != "parking" and any(a.id == SIZED_NOTE_ID for a in self.req.assumptions):
             # upstairs a floor with few rooms leaves its spare space as an open terrace; only a house sized to its
             # rooms (whose floors are all of a size with the rooms) keeps them from growing without bound
@@ -976,8 +1023,12 @@ class LayoutGenerator:
             out.infeasibility["message"] = SHARED_STAIR_FAILED
         # the last resort on a tight plot: the rooms at compact (building-code minimum) sizes
         small = compact_rooms(compact or self.req) if self._own_context else None  # with the compact stair too
+        # ... and on a narrow plot of separate homes, every home off the staircase landing (no stair lobby upstairs)
+        tight = compact_rooms(compact or self.req, code_minimum=True) if self._own_context else None
+        narrow = landing_stair(tight) if tight is not None and self.wfp <= PORCH_MAX_WIDTH_MM else None
+        furthest, furthest_why = out, None
         for alt_req, why in ((compact, "compact staircase"), (inside, "staircase inside the home"),
-                             (small, "compact room sizes")):
+                             (small, "compact room sizes"), (narrow, "homes off the stair landing")):
             if alt_req is None:
                 continue
             self.progress("generating_candidates", {"retry": why})
@@ -986,6 +1037,22 @@ class LayoutGenerator:
                 for c in alt.candidates:
                     c.plan.requirements_fingerprint = self.req.fingerprint()
                 return alt
+            if _floors_solved(alt.infeasibility) > _floors_solved(furthest.infeasibility):
+                furthest, furthest_why = alt, why
+        if furthest is not out and out.infeasibility is not None and furthest.infeasibility is not None:
+            # the search details of the attempt that got furthest (the first attempt may have failed on a floor a
+            # retry then planned, e.g. a stilt floor that fits with a compact staircase), and where it stopped
+            rep = furthest.infeasibility
+            stuck = next((f for f in rep.get("per_floor", []) if not _solved(f)), None)
+            if stuck is not None:
+                done = [f["name"] for f in rep["per_floor"] if _solved(f)]
+                out.infeasibility["message"] += (
+                    f" Retried with a {furthest_why}: the {_join(done)} could then be planned, but not the "
+                    f"{stuck['name'].lower()}: its rooms with the staircase and its landing need at least "
+                    f"{format_area(stuck['min_room_area_m2'], self.unit)} before walls, in a "
+                    f"{format_area(stuck['footprint_m2'], self.unit)} floor.")
+            out.infeasibility["per_floor"] = rep.get("per_floor", out.infeasibility.get("per_floor"))
+            out.infeasibility["suggestions"] = rep.get("suggestions", out.infeasibility.get("suggestions"))
         return out
 
     def _run_house(self) -> GenerationOutcome:
@@ -1456,10 +1523,11 @@ class LayoutGenerator:
                                    f"little room for walls in a {format_area(fp_m2, self.unit)} footprint. Remove a room "
                                    "or move rooms to another floor.")
             if self.floor_use.get(lvl) == "parking":
-                # a stilt floor is the parking: removing it is no answer, the plot is too narrow for it
-                suggestions.append(f"{floor_name(lvl)}: the stilt floor needs the car space (about 2.7 × 5.0 m) "
-                                   "beside or in front of the entrance lobby and staircase; a wider or deeper plot, "
-                                   "or an independent house without stilt parking, can help.")
+                # a stilt floor is the parking: removing it is no answer; when it had no layout the plot is too narrow
+                if not _solved({"solver": dict(st.solver)}):
+                    suggestions.append(f"{floor_name(lvl)}: the stilt floor needs the car space (about 2.7 × 5.0 m) "
+                                       "beside or in front of the entrance lobby and staircase; a wider or deeper plot, "
+                                       "or an independent house without stilt parking, can help.")
             elif any(r.type == "parking" for r in rooms):
                 suggestions.append("Remove parking or mark it 'if feasible' (it needs about 2.7 × 5.0 m).")
             biggest = sorted((r for r in rooms if r.type in ("bedroom", "study", "pooja", "store", "utility")),

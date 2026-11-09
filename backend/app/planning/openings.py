@@ -18,7 +18,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from app.domain.catalog import CATALOG, HUB_TYPES, access_from
-from app.domain.footprint import COMMON, may_enter, unit_of
+from app.domain.footprint import COMMON, landing_entry, may_enter, unit_of
 from app.domain.geometry import Rect
 from app.domain.plan import AccessEdge, Opening, WallSegment
 from app.domain.units import TOL_MM
@@ -412,9 +412,11 @@ class OpeningPlanner:
                     break
             return False
 
+        landing = self.level > 0 and landing_entry(list(self.rooms.values()))
+
         def may(a: str, b: str) -> bool:
             ra, rb = self.rooms[a], self.rooms[b]
-            return may_enter(ra.unit, ra.type, rb.unit, rb.type, HUB_TYPES)
+            return may_enter(ra.unit, ra.type, rb.unit, rb.type, HUB_TYPES, landing)
 
         # 1) open network: hubs (+ staircase as a leaf on ground, as the start upstairs); a home's front door
         # from a common lobby is a real door, once per home

@@ -26,14 +26,24 @@ COMMON = "common"  # shared parts of a building with several homes (stairs, lift
 CIRCULATION = ("lobby", "passage")
 
 
-def may_enter(frm_unit: str | None, frm_type: str, to_unit: str | None, to_type: str, hub_types) -> bool:
+def may_enter(frm_unit: str | None, frm_type: str, to_unit: str | None, to_type: str, hub_types,
+              landing_entry: bool = False) -> bool:
     """Whether a door may lead from one room to another: within one home, or a home's front door from a
     common lobby / passage into the home's hall. Never between two homes, never from a home into the
-    common parts (the stairs are reached through the common lobby)."""
+    common parts (the stairs are reached through the common lobby). ``landing_entry``: a floor whose homes open
+    straight off the shared staircase's landing (no stair lobby: a narrow plot, see ``landing_entry``)."""
     a, b = unit_of(frm_unit), unit_of(to_unit)
     if a == b:
         return True
-    return a == COMMON and frm_type in CIRCULATION and b != COMMON and to_type in hub_types
+    circulation = CIRCULATION + ("staircase",) if landing_entry else CIRCULATION
+    return a == COMMON and frm_type in circulation and b != COMMON and to_type in hub_types
+
+
+def landing_entry(rooms) -> bool:
+    """A floor whose shared staircase has no common lobby beside it: the homes' front doors open off the stair landing
+    (the narrow-plot fallback; every other floor of separate homes has its stair lobby)."""
+    return (any(r.type == "staircase" and unit_of(r.unit) == COMMON for r in rooms)
+            and not any(r.type == "lobby" and unit_of(r.unit) == COMMON for r in rooms))
 
 
 # which of a home's halls its one front door (off a common lobby) opens into, most preferred first: the living room,

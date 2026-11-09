@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 from typing import Callable
 
 from app.domain.catalog import CATALOG, HUB_TYPES, STILT_OPEN_PREFIX, access_from
-from app.domain.footprint import COMMON, HOME, may_enter, unit_of
+from app.domain.footprint import COMMON, HOME, landing_entry, may_enter, unit_of
 from app.domain.plan import RoomSpecSnapshot, WallSpec
 from app.planning.circulation import corridor_alternatives
 from app.planning.tree import (
@@ -129,6 +129,7 @@ def access_requirements(rooms: list[RoomInstance], tree: Node, level: int, wall:
         adj[p.a].add(p.b)
         adj[p.b].add(p.a)
     kitchen_ids = {r.id for r in rooms if r.type == "kitchen"}
+    landing = level > 0 and landing_entry(rooms)
     reqs: list[AccessRequirement] = []
     for r in rooms:
         # parking is reached from the road (below ground, from the halls: see access_from)
@@ -148,7 +149,7 @@ def access_requirements(rooms: list[RoomInstance], tree: Node, level: int, wall:
             types = set(access_from(r.type, r.id)) | ({"bedroom"} if r.type == "terrace" else set())
             allowed = {x.id for x in rooms if x.type in types and x.id != r.id}
         partners = tuple(sorted(x for x in adj[r.id] & allowed
-                                if may_enter(by_id[x].unit, by_id[x].type, r.unit, r.type, HUB_TYPES)))
+                                if may_enter(by_id[x].unit, by_id[x].type, r.unit, r.type, HUB_TYPES, landing)))
         if not partners:
             return [], f"{by_id[r.id].name} cannot be reached in this arrangement"
         reqs.append(AccessRequirement(r.id, partners, door_overlap_mm(r.type, wall)))
@@ -937,8 +938,10 @@ def _rear_core_family(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_
         return []
     stair = next((r for r in rooms if r.type == "staircase"), None)
     lobby = stair_lobby(rooms)
-    if stair is None or lobby is None or any(r.type == "lift" for r in rooms):
+    if stair is None or any(r.type == "lift" for r in rooms):
         return []
+    if lobby is None:
+        return _rear_landing_family(rooms, level, fp_w_mm, fp_d_mm, wall, vastu, seeds, stair)             if landing_entry(rooms) else []
     body_rooms = [r for r in rooms if r.id not in (stair.id, lobby.id)]
     if not any(r.type in HUB_TYPES for r in body_rooms):
         return []
@@ -962,6 +965,47 @@ def _rear_core_family(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_
                 out.append(LayoutVariant(tree, REAR_CORE, list(b.extra_rooms)))
         if len(out) >= 4 * REAR_CORE_BODIES:
             break
+    return out
+
+
+REAR_FILLERS = ("kitchen", "bathroom", "utility", "store", "pooja", "study")  # rooms that may stand beside the stairs
+
+
+def _rear_landing_family(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_d_mm: float, wall: WallSpec,
+                         vastu: bool, seeds: tuple[str, str, str] | None, stair: RoomInstance) -> list[LayoutVariant]:
+    """The rear-core floor without a stair lobby (each home's door off the stair landing, the narrow-plot fallback):
+    the staircase across the rear with a small room of the home beside it (kitchen, bath, store ...), the rest of the
+    home in front, its hall at the back where the landing's door opens."""
+    others = [r for r in rooms if r.id != stair.id]
+    fillers = [g for g in _groups(others, set(), wall)
+               if all(rooms_type(rooms, i) in REAR_FILLERS for i in g.ids)]
+    band_d = stair.spec.min_long_mm + wall.interior_mm
+    out: list[LayoutVariant] = []
+    seen: set[str] = set()
+    for g in fillers:
+        body_rooms = [r for r in others if r.id not in g.ids]
+        if not any(r.type in HUB_TYPES for r in body_rooms):
+            continue
+        fams = _enumerate(body_rooms, level, fp_w_mm, max(3000.0, fp_d_mm - band_d - wall.interior_mm), wall, vastu, seeds)
+        bodies = [v for batch in itertools.zip_longest(*[vs for f, vs in fams.items() if f not in PORCH_SKIP_FAMILIES])
+                  for v in batch if v is not None]
+        if fp_w_mm <= NARROW_BODY_MM:
+            bodies = [LayoutVariant(t, "narrow", x) for t, x in _narrow_bodies(body_rooms, level, wall, vastu)] + bodies
+        filler = _group_node(g, False)
+        bands = [split("u", [filler, Leaf(stair.id)]), split("u", [Leaf(stair.id), filler])]
+        n = 0
+        for b in bodies:
+            for body in (_flip_v(b.tree), b.tree):  # the hall at the rear first: the landing's door opens into it
+                for band in bands:
+                    tree = split("v", [body, band])
+                    sig = canonical_signature(tree)
+                    if sig in seen:
+                        continue
+                    seen.add(sig)
+                    out.append(LayoutVariant(tree, REAR_CORE, list(b.extra_rooms)))
+                    n += 1
+            if n >= 4 * REAR_CORE_BODIES // max(1, len(fillers)) + 8:
+                break
     return out
 
 

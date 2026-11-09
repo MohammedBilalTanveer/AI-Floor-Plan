@@ -20,7 +20,7 @@ from app.services.requirements import floor_name, validate_requirements
 
 log = get_logger("alternatives")
 
-MAX_TRIED = 5  # alternatives run at most
+MAX_TRIED = 7  # alternatives run at most
 MAX_KEPT = 2  # stop once this many work
 MIN_TRY_S = 20.0  # no point starting a try with less time than this left
 FLATS = ("flats_per_floor", "apartment")  # every floor its own home: a kitchen on each is the point
@@ -108,6 +108,53 @@ def proposals(inp: RequirementsInput) -> list[Alternative]:
                 floor["rooms"].remove(victim)
             out.append(Alternative("one_bedroom_less", f"One bedroom fewer on the {floor_name(crowded['level'])}",
                                    "Frees a room's worth of space on the fullest floor.", d))
+    out += _small_plot_homes(base, kitchens)
+    return out
+
+
+def _small_plot_homes(base: dict, kitchens: list[int]) -> list[Alternative]:
+    """A separate home on every floor of a small plot: the shared staircase and its landing leave too little beside
+    them for a bedroom as well. Two ways that fit: a studio (one room, kitchen, bath) on each floor, or one family
+    over all the floors (living room and kitchen on the first, a bedroom with its bath on each floor above)."""
+    homes = [f for f in base.get("floors", []) if f["level"] in kitchens]
+    if len(homes) < 2 or not any(r.get("type") == "bedroom" for f in homes for r in _rooms(f)):
+        return []
+    out: list[Alternative] = []
+    beds = [sum(r.get("count", 1) for r in _rooms(f) if r.get("type") == "bedroom") for f in homes]
+    if max(beds) > 1:
+        # one bedroom fewer on every floor at once: each home a 1BHK
+        d = copy.deepcopy(base)
+        for f in d["floors"]:
+            if f["level"] in kitchens:
+                f["rooms"] = [{"type": "living"}, {"type": "kitchen"}, {"type": "bedroom"}, {"type": "bathroom"}]
+        out.append(Alternative("one_bhk_per_floor", "A 1BHK on each floor",
+                               "Every floor stays a home of its own with a living room, kitchen, one bedroom and a "
+                               "bathroom; on this plot a second bedroom does not fit beside the shared staircase.", d))
+    studio = [{"type": "living"}, {"type": "kitchen"}, {"type": "bathroom"}]
+    d = copy.deepcopy(base)
+    for f in d["floors"]:
+        if f["level"] in kitchens:
+            f["rooms"] = copy.deepcopy(studio)
+    out.append(Alternative("studio_per_floor", "A studio (1RK) on each floor",
+                           "Every floor stays a home of its own: one room to live and sleep in, a kitchen and a bathroom. "
+                           "The shared staircase and its landing leave too little room beside them for a bedroom too.", d))
+    if base.get("building", {}).get("house_type") not in FLATS:
+        first = kitchens[0]
+        upper = [f for f in base.get("floors", []) if f["level"] > first]
+        if upper:
+            d = copy.deepcopy(base)
+            beds = sum(r.get("count", 1) for f in homes for r in _rooms(f) if r.get("type") == "bedroom")
+            for f in d["floors"]:
+                if f["level"] == first:
+                    f["rooms"] = copy.deepcopy(studio)
+                elif f["level"] > first:
+                    f["rooms"] = [{"type": "bedroom", "attached_bathroom": True}]
+            n = len(upper)
+            out.append(Alternative(
+                "one_home_spread", "One family over all the floors",
+                f"One home with one staircase: the living room, kitchen and a bathroom on the {floor_name(first)}, and a "
+                f"bedroom with its own bathroom on each floor above ({n} bedroom{'s' if n > 1 else ''}"
+                f"{f' instead of {beds}' if beds != n else ''}).", d))
     return out
 
 

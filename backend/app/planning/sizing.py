@@ -40,7 +40,7 @@ COMPACT = {
 COMPACT_MASTER = (2700, 9.5, 10.5)  # the main bedroom keeps the one larger habitable room
 COMPACT_NOTE_ID = "compact_rooms"
 COMPACT_NOTE = ("The rooms did not fit this plot at their standard sizes, so they are planned at compact sizes "
-                "(building-code minimums: about 9.5 m² for the main bedroom and living room, 7.5 m² for other "
+                "(building-code minimums: about 9.5 m² for the living room or main bedroom, 7.5 m² for other "
                 "rooms, 1.8 m² for a bathroom). Fewer rooms, or a larger plot, give roomier spaces.")
 
 
@@ -110,17 +110,20 @@ def sized_footprint(req: NormalizedRequirements, own_context: bool = True,
     return req.model_copy(update={"setbacks_mm": sb, "assumptions": notes})
 
 
-def compact_rooms(req: NormalizedRequirements) -> NormalizedRequirements | None:
+def compact_rooms(req: NormalizedRequirements, code_minimum: bool = False) -> NormalizedRequirements | None:
     """The request with its rooms at compact sizes (never larger than asked), or None when nothing would shrink or
-    it is compact already."""
+    it is compact already. ``code_minimum``: a home whose living room is the one larger habitable room (9.5 m²) may
+    have its bedroom at the 7.5 m² of every other room, as the building code allows (the narrow-plot fallback)."""
     if any(a.id == COMPACT_NOTE_ID for a in req.assumptions):
         return None
     changed = False
     floors = []
     for f in req.floors:
         rooms = []
+        has_living = any(x.type == "living" for x in f.rooms)
         for r in f.rooms:
-            c = COMPACT_MASTER if (r.type == "bedroom" and r.is_master) else COMPACT.get(r.type)
+            master = r.type == "bedroom" and r.is_master and not (code_minimum and has_living)
+            c = COMPACT_MASTER if master else COMPACT.get(r.type)
             if c is None:
                 rooms.append(r)
                 continue
