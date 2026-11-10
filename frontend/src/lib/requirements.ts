@@ -73,7 +73,7 @@ export function roomsText(rooms: Partial<RoomRequirement>[]): string {
   return rooms.map((r) => {
     const n = r.count ?? 1;
     const name = ROOM_LABELS[r.type ?? ""] ?? r.type;
-    return `${n > 1 ? `${n} ${name}s` : name}${r.attached_bathroom ? " (attached bath)" : ""}${r.double_height ? " (double height)" : ""}${r.required === false ? " (optional)" : ""}`;
+    return `${n > 1 ? `${n} ${name}s` : name}${r.attached_bathroom ? " (attached bath)" : ""}${r.double_height ? " (double height)" : ""}${r.open_kitchen ? " (open kitchen)" : ""}${r.required === false ? " (optional)" : ""}`;
   }).join(", ");
 }
 

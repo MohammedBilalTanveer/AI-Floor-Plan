@@ -83,3 +83,13 @@ describe("builder floors and double height on the Quick plan", () => {
     expect(screen.getByText(/Living room \(double height\)/)).toBeInTheDocument();
   });
 });
+
+describe("open kitchen on the Quick plan", () => {
+  it("offers an open kitchen on a floor with a kitchen and a living room, and says so in the room list", () => {
+    renderQuick();
+    fireEvent.click(screen.getByLabelText(/Open kitchen \(a counter in the living room/));
+    const kitchen = loadDraft()!.floors[0].rooms.find((r) => r.type === "kitchen")!;
+    expect(kitchen.open_kitchen).toBe(true);
+    expect(screen.getByText(/Kitchen \(open kitchen\)/)).toBeInTheDocument();
+  });
+});

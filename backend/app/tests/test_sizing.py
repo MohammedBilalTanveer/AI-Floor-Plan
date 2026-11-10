@@ -86,3 +86,59 @@ def test_a_15_ft_stilt_house_puts_the_car_in_front_of_the_staircase():
         park = next(r for r in ground.rooms if r.id == "f0_park1")
         stair = next(r for r in ground.rooms if r.type == "staircase")
         assert park.rect.y > stair.rect.y  # (north road: the parking is nearer the road than the stairs)
+
+
+def test_an_open_kitchen_is_a_counter_in_the_living_room_only_when_asked():
+    """The brief asks for an open kitchen: the floor plans one 'Living Room & Kitchen' (no kitchen room, no wall or door
+    between them), the counter drawn and graded for Vastu where it stands. Without the choice nothing changes."""
+    from app.drawing.primitives import TextP, build_drawing
+
+    rooms = [{"type": "living"}, {"type": "kitchen", "open_kitchen": True},
+             {"type": "bedroom", "is_master": True, "attached_bathroom": True}, {"type": "bedroom"}, {"type": "bathroom"}]
+    inp = make_input(plot={"width": 30, "length": 40, "unit": "ft", "facing": "east", "road_sides": ["east"]},
+                     building={"floors": 1, "parking": False}, floors=[{"level": 0, "rooms": rooms}],
+                     preferences={"vastu_enabled": True, "vastu_strength": "high"},
+                     confirmed_assumptions=["provisional_footprint"])
+    n = validate_requirements(inp).normalized
+    types = {r.type for r in n.floors[0].rooms}
+    assert "kitchen" not in types
+    hall = next(r for r in n.floors[0].rooms if r.open_kitchen)
+    assert hall.type == "living" and hall.name == "Living Room & Kitchen"
+    out = LayoutGenerator(n, settings(generation_workers=2)).run()
+    assert out.candidates
+    c = out.candidates[0]
+    assert c.validation.valid
+    assert any(o.room_name == "Kitchen counter" for o in c.vastu.outcomes)
+    drawing = build_drawing(c.plan, c.plan.floor(0))
+    assert any(isinstance(p, TextP) and p.text == "KITCHEN COUNTER" for p in drawing.prims)
+
+    rooms[1] = {"type": "kitchen"}
+    plain = validate_requirements(make_input(plot={"width": 30, "length": 40, "unit": "ft", "facing": "east", "road_sides": ["east"]},
+                                             building={"floors": 1, "parking": False}, floors=[{"level": 0, "rooms": rooms}],
+                                             confirmed_assumptions=["provisional_footprint"])).normalized
+    assert any(r.type == "kitchen" for r in plain.floors[0].rooms)
+    assert not any(r.open_kitchen for r in plain.floors[0].rooms)
+
+
+def test_an_open_kitchen_that_does_not_fit_falls_back_to_a_kitchen_room():
+    """The open-kitchen hall keeps the hall and kitchen as asked: put back exactly when no open-kitchen layout fits
+    (a 15 ft stilt house, where the kitchen is the room that fits beside the staircase), with a note saying so."""
+    from app.planning.sizing import CLOSED_KITCHEN_NOTE_ID, OPEN_KITCHEN_NOTE_ID, closed_kitchen
+
+    rooms = [{"type": "living"}, {"type": "kitchen", "open_kitchen": True}, {"type": "bedroom", "attached_bathroom": True}]
+    inp = make_input(plot={"width": 30, "length": 40, "unit": "ft", "facing": "east", "road_sides": ["east"]},
+                     building={"floors": 1, "parking": False}, floors=[{"level": 0, "rooms": rooms}],
+                     confirmed_assumptions=["provisional_footprint"])
+    n = validate_requirements(inp).normalized
+    rooms[1] = {"type": "kitchen"}
+    plain = validate_requirements(make_input(plot={"width": 30, "length": 40, "unit": "ft", "facing": "east",
+                                                   "road_sides": ["east"]},
+                                             building={"floors": 1, "parking": False},
+                                             floors=[{"level": 0, "rooms": rooms}],
+                                             confirmed_assumptions=["provisional_footprint"])).normalized
+    back = closed_kitchen(n)
+    assert back is not None and closed_kitchen(plain) is None
+    key = lambda r: (r.id, r.type, r.name, r.spec)
+    assert sorted(map(key, back.floors[0].rooms)) == sorted(map(key, plain.floors[0].rooms))
+    ids = {a.id for a in back.assumptions}
+    assert CLOSED_KITCHEN_NOTE_ID in ids and OPEN_KITCHEN_NOTE_ID not in ids

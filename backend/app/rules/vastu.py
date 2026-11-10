@@ -412,6 +412,9 @@ def _outcomes(plan: BuildingPlan, prof: dict, g: dict, frame: Rect, unit: str | 
             if target == "staircase" and fl.level != lowest:
                 continue  # same stair on every floor: graded once for the building
             for r in mine(fl.rooms):
+                if target == "kitchen" and getattr(r, "open_kitchen", False):
+                    outcomes.append(_counter_outcome(r, fl, frame, rule, prefix, multi))
+                    continue
                 if not rule_targets(rule, r.type, r.is_master or r.id in home_masters):
                     continue
                 credit, share = room_credit(r.rect, frame, pref, acc, g, avoid)
@@ -431,12 +434,49 @@ def _outcomes(plan: BuildingPlan, prof: dict, g: dict, frame: Rect, unit: str | 
     return outcomes
 
 
+COUNTER_ZONE_M2 = 3.0  # an open kitchen's counter and the space in front of it: the room must have this much in a zone
+
+
+def counter_zone(room, frame: Rect, zones: list[str]) -> tuple[str | None, float]:
+    """The zone (of ``zones``, best first) where an open kitchen's counter can stand in ``room``: the first one the
+    room covers by at least a counter's area, and how much of the room is there (m²)."""
+    rects = zone_rects_in(frame)
+    for z in zones:
+        a = room.rect.intersection_area(rects[z]) / 1e6
+        if a >= COUNTER_ZONE_M2:
+            return z, a
+    return None, 0.0
+
+
+def _counter_outcome(r, fl, frame: Rect, rule: dict, prefix: str, multi: bool) -> VastuOutcome:
+    """An open kitchen: its counter goes in the part of the room Vastu prefers for cooking (the south-east) when the
+    room reaches it, else in an acceptable part (the north-west); graded by where the counter can be, not the room."""
+    pref, acc, avoid = rule["preferred"], rule["acceptable"], rule.get("avoid", [])
+    z, area = counter_zone(r, frame, pref)
+    res = "met" if z else None
+    if z is None:
+        z, area = counter_zone(r, frame, acc)
+        res = "partly_met" if z else "not_met"
+    actual = z or dominant_zone_in(r.rect, frame)
+    credit = VALUE[res] if res != "not_met" else (-0.5 if actual in avoid else 0.0)
+    hall = r.name.replace(" & Kitchen", "").lower()
+    where = (f"The kitchen is an open kitchen in the {hall}: its cooking counter goes in the room's "
+             f"{ZONE_NAMES[z]} part ({area:.0f} m² of the room is there)." if z else
+             f"The kitchen is an open kitchen in the {hall}, which does not reach the "
+             f"{zones_text(pref + acc)} of the house, where Vastu wants cooking.")
+    return VastuOutcome(rule_id=rule["id"], title=prefix + (f"Kitchen counter ({fl.name})" if multi else "Kitchen counter"),
+                        room_ids=[r.id], level=fl.level, outcome=res,  # type: ignore[arg-type]
+                        preferred_zones=pref, acceptable_zones=acc, avoid_zones=avoid, actual_zone=actual,
+                        weight=rule["weight"], credit=credit, room_name="Kitchen counter",
+                        explanation=f"{where} Vastu prefers cooking in the {zones_text(pref)}. {rule['note']}")
+
+
 def _home_floors(plan: BuildingPlan) -> list:
     """The upper floors that are homes of their own (a kitchen of their own, entered off a shared staircase or lobby):
     builder floors, a stilt building's floors. A family house's upper floors (no kitchen) are not."""
     out = []
     for fl in plan.floors:
-        if fl.level < 1 or not any(r.type == "kitchen" for r in fl.rooms):
+        if fl.level < 1 or not any(r.type == "kitchen" or r.open_kitchen for r in fl.rooms):
             continue
         if any(unit_of(r.unit) == COMMON and r.type in ("staircase", "lobby") for r in fl.rooms):
             out.append(fl)
@@ -494,6 +534,8 @@ def _why_not(plan: BuildingPlan, frame: Rect, outcomes: list[VastuOutcome], mine
     for o in outcomes:
         if o.outcome in ("met", "not_evaluated") or not o.room_ids:
             continue
+        if o.room_name == "Kitchen counter":
+            continue  # (its explanation says where the counter can stand)
         if o.room_name == "Main entrance":
             why = _entrance_why_not(plan, frame, o, mine)
             if why:

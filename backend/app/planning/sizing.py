@@ -110,6 +110,76 @@ def sized_footprint(req: NormalizedRequirements, own_context: bool = True,
     return req.model_copy(update={"setbacks_mm": sb, "assumptions": notes})
 
 
+OPEN_KITCHEN_NOTE_ID = "open_kitchen"
+OPEN_KITCHEN_NOTE = ("Open kitchen, as asked: the kitchen is a cooking counter in the living room instead of a room of "
+                     "its own (no wall or door between them), placed in the room's south-east part where it reaches it.")
+COUNTER_M2 = 3.0  # what an open kitchen's counter and the space in front of it add to the hall's area (about 2.4 x 1.2 m)
+OPEN_HALLS = ("living", "family_lounge", "dining")  # the hall an open kitchen joins, in order of preference
+
+
+def open_kitchen(req: NormalizedRequirements, chosen_only: bool = False) -> NormalizedRequirements | None:
+    """The request with each floor's kitchen as an open kitchen: a counter in the living room (or the floor's other hall),
+    the two one room. ``chosen_only``: only where the brief asked for an open kitchen. None when no floor has a kitchen
+    and a hall to join, or it is open already. A kitchen with a utility room keeps its room (the utility opens off it)."""
+    if any(a.id == OPEN_KITCHEN_NOTE_ID for a in req.assumptions):
+        return None
+    changed = False
+    floors = []
+    for f in req.floors:
+        kitchen = next((r for r in f.rooms if r.type == "kitchen"), None)
+        hall = next((r for t in OPEN_HALLS for r in f.rooms if r.type == t), None)
+        if (kitchen is None or hall is None or any(r.type == "utility" for r in f.rooms) or hall.unit != kitchen.unit
+                or (chosen_only and not kitchen.open_kitchen)):
+            floors.append(f)
+            continue
+        s = hall.spec
+        spec = s.model_copy(update={"min_area_m2": round(s.min_area_m2 + COUNTER_M2, 2),
+                                    "target_area_m2": round(s.target_area_m2 + COUNTER_M2 + 1.0, 2),
+                                    "min_short_mm": max(s.min_short_mm, 2400.0)})
+        merged = hall.model_copy(update={"spec": spec, "open_kitchen": True, "closed_as": [hall, kitchen],
+                                         "name": f"{hall.name} & Kitchen" if "Kitchen" not in hall.name else hall.name})
+        rooms = [merged if r.id == hall.id else r for r in f.rooms if r.id != kitchen.id]
+        floors.append(f.model_copy(update={"rooms": rooms}))
+        changed = True
+    if not changed:
+        return None
+    notes = [*req.assumptions, Assumption(id=OPEN_KITCHEN_NOTE_ID, message=OPEN_KITCHEN_NOTE, field="floors")]
+    return req.model_copy(update={"floors": floors, "assumptions": notes})
+
+
+CLOSED_KITCHEN_NOTE_ID = "open_kitchen_closed"
+CLOSED_KITCHEN_NOTE = ("An open kitchen was asked for, but no layout with the kitchen as a counter in the living room fits "
+                       "this plot (on a narrow plot the kitchen is often the room that fits beside the staircase), so the "
+                       "kitchen is planned as a room of its own.")
+
+
+def closed_kitchen(req: NormalizedRequirements) -> NormalizedRequirements | None:
+    """The request with every open-kitchen hall split back into the hall and the kitchen as asked (the fallback when
+    no open-kitchen layout fits), or None when there is no open kitchen."""
+    changed = False
+    floors = []
+    for f in req.floors:
+        rooms = []
+        for r in f.rooms:
+            if r.open_kitchen and r.closed_as:
+                hall, kitchen = r.closed_as
+                rooms += [hall, kitchen.model_copy(update={"open_kitchen": False})]
+                changed = True
+            else:
+                rooms.append(r)
+        floors.append(f.model_copy(update={"rooms": rooms}))
+    if not changed:
+        return None
+    notes = [a for a in req.assumptions if a.id != OPEN_KITCHEN_NOTE_ID]
+    notes.append(Assumption(id=CLOSED_KITCHEN_NOTE_ID, message=CLOSED_KITCHEN_NOTE, field="floors"))
+    return req.model_copy(update={"floors": floors, "assumptions": notes})
+
+
+def has_kitchen(rooms) -> bool:
+    """A kitchen on this floor: a room of its own, or an open kitchen in its hall."""
+    return any(r.type == "kitchen" or getattr(r, "open_kitchen", False) for r in rooms)
+
+
 def compact_rooms(req: NormalizedRequirements, code_minimum: bool = False) -> NormalizedRequirements | None:
     """The request with its rooms at compact sizes (never larger than asked), or None when nothing would shrink or
     it is compact already. ``code_minimum``: a home whose living room is the one larger habitable room (9.5 m²) may
@@ -128,6 +198,8 @@ def compact_rooms(req: NormalizedRequirements, code_minimum: bool = False) -> No
                 rooms.append(r)
                 continue
             short, area, target = c
+            if r.open_kitchen:
+                area, target = area + COUNTER_M2, target + COUNTER_M2 + 1.0
             s = r.spec
             new = dict(min_short_mm=min(s.min_short_mm, short), min_long_mm=min(s.min_long_mm, max(short, s.min_short_mm)),
                        min_area_m2=min(s.min_area_m2, area), target_area_m2=min(s.target_area_m2, target))

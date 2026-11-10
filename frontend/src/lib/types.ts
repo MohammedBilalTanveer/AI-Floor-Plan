@@ -42,6 +42,8 @@ export interface RoomRequirement {
   required: boolean;
   label: string | null;
   double_height?: boolean;
+  /** a kitchen: an open kitchen, a counter in the floor's living room (no room of its own) */
+  open_kitchen?: boolean;
 }
 
 /** level 0 = ground, -1 = basement; ``same_as`` repeats the rooms of another level */

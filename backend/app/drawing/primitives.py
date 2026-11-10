@@ -300,6 +300,11 @@ def build_drawing(plan: BuildingPlan, floor: FloorPlan, opts: DrawOptions | None
     for s in [x for x in [floor.stair, *floor.extra_stairs] if x is not None]:
         _stair_prims(P, s, base, names.get(floor.level + 1), names.get(floor.level - 1))
 
+    # ---------------------------------------------------------------- open kitchen counter
+    for r in floor.rooms:
+        if r.open_kitchen:
+            _counter_prims(P, r, plan.plot.footprint, base)
+
     # ---------------------------------------------------------------- labels
     # an apartment's flats are named in the hall their front door opens into
     flat_hall: dict[str, str] = {}
@@ -706,3 +711,38 @@ def all_floor_drawings(plan: BuildingPlan, opts: DrawOptions | None = None) -> l
 
 
 __all__ = ["build_drawing", "all_floor_drawings", "DrawOptions", "Drawing", "dim_geometry", "LAYERS", "box"]
+
+
+COUNTER_DEPTH_MM = 600.0
+COUNTER_LEN_MM = 2400.0
+
+
+def _counter_prims(P: list, r, footprint: Rect, base: float) -> None:
+    """An open kitchen's cooking counter: a worktop along the room's wall nearest the part of the house Vastu prefers
+    for cooking (the south-east, else the north-west, where the room reaches it), from that corner of the room."""
+    from app.rules.vastu import counter_zone, zone_rects_in
+
+    c = r.clear
+    z, _ = counter_zone(r, footprint, ["SE"])
+    if z is None:
+        z, _ = counter_zone(r, footprint, ["NW"])
+    zr = zone_rects_in(footprint)[z or "SE"]
+    tx, ty = zr.x + zr.w / 2, zr.y + zr.h / 2  # the corner of the room to start from: nearest that zone
+    edges = {"left": abs(tx - c.x), "right": abs(tx - c.x1), "bottom": abs(ty - c.y), "top": abs(ty - c.y1)}
+    side = min(edges, key=lambda k: edges[k])
+    d = min(COUNTER_DEPTH_MM, (c.w if side in ("left", "right") else c.h) / 3)
+    if side in ("left", "right"):
+        length = min(COUNTER_LEN_MM, c.h - 300)
+        y0 = c.y if abs(ty - c.y) < abs(ty - c.y1) else c.y1 - length
+        x0 = c.x if side == "left" else c.x1 - d
+        box = Rect(x=x0, y=y0, w=d, h=length)
+    else:
+        length = min(COUNTER_LEN_MM, c.w - 300)
+        x0 = c.x if abs(tx - c.x) < abs(tx - c.x1) else c.x1 - length
+        y0 = c.y if side == "bottom" else c.y1 - d
+        box = Rect(x=x0, y=y0, w=length, h=d)
+    if length <= 600:
+        return
+    P.append(PolylineP("ANNOTATION", _rect_ring(box), "stair_outline", closed=True))
+    P.append(TextP("ANNOTATION", (box.x + box.w / 2, box.y + box.h / 2), "KITCHEN COUNTER", base * 0.55, "label",
+                   rotation=90 if side in ("left", "right") else 0))

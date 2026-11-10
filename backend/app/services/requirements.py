@@ -576,6 +576,19 @@ def validate_requirements(inp: RequirementsInput) -> RequirementsValidation:
             stated_area_m2=stated_m2,
             apartment=apt_spec,
         )
+        # an open kitchen asked for: the kitchen becomes a counter in the floor's living room
+        from app.planning.sizing import open_kitchen
+
+        for lvl in sorted({f.level for f in normalized.floors for r in f.rooms if r.type == "kitchen" and r.open_kitchen}):
+            if not any(r.type in ("living", "family_lounge", "dining") for f in normalized.floors if f.level == lvl
+                       for r in f.rooms):
+                findings.append(Finding(
+                    code="OPEN_KITCHEN_NO_HALL", severity="warning", category="program", level=lvl,
+                    message=f"{floor_name(lvl)}: an open kitchen needs a living room, lounge or dining to open into.",
+                    suggestion="Add a living room on that floor; the kitchen is planned as a room of its own."))
+        opened = open_kitchen(normalized, chosen_only=True)
+        if opened is not None:
+            normalized = opened
     return RequirementsValidation(status=status, normalized=normalized, findings=findings, questions=questions,
                                   assumptions=assumptions)
 
@@ -861,7 +874,8 @@ def _expand_floor(level, rooms, unit, floors, inp, findings, assumptions, assume
                     label = f"{label} {i + 1}"
                 out.append(RoomInstance(id=rid, type=req.type, name=label, level=level,
                                         spec=_spec_for(req, req.type, unit, findings, level),
-                                        double_height=req.double_height))
+                                        double_height=req.double_height,
+                                        open_kitchen=req.open_kitchen and req.type == "kitchen"))
 
     # common bathrooms; infer an attached bath for the master when 2+ baths and none attached
     n_common = sum(r.count for r in common_bath_reqs)

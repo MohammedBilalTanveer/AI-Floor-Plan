@@ -195,7 +195,7 @@ def build_floor(level: int, name: str, rooms: list[RoomInstance], cells: dict[st
             clear_area_m2=round(clears[r.id].area / 1e6, 3), attached_to=r.attached_to, is_master=r.is_master,
             exterior_sides=[] if r.type in OPEN_TYPES else exterior_sides(c, fp, spec.sides),  # type: ignore[arg-type]
             zone=dominant_zone_in(c, plot.footprint), is_open=r.type in OPEN_TYPES,
-            provenance=r.provenance, spec=r.spec, unit=r.unit, above=r.above,
+            provenance=r.provenance, spec=r.spec, unit=r.unit, above=r.above, open_kitchen=r.open_kitchen,
         ))
     geometries = []
     for s in stairs:

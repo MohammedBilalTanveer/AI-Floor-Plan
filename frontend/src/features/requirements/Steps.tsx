@@ -266,6 +266,10 @@ export function RoomsStep({ req, patch, level, setLevel }: { req: RequirementsIn
                   <label className="flex items-center gap-1.5"><input type="checkbox" className="accent-accent" checked={!!r.double_height}
                     onChange={(e) => setRooms((rs) => { rs[i].double_height = e.target.checked; return rs; })} /> Double height</label>
                 )}
+                {r.type === "kitchen" && fl.rooms.some((x) => DOUBLE_HEIGHT_TYPES.includes(x.type)) && (
+                  <label className="flex items-center gap-1.5"><input type="checkbox" className="accent-accent" checked={!!r.open_kitchen}
+                    onChange={(e) => setRooms((rs) => { rs[i].open_kitchen = e.target.checked; return rs; })} /> Open kitchen</label>
+                )}
                 <label className="flex items-center gap-1.5"><input type="checkbox" className="accent-accent" checked={!r.required}
                   onChange={(e) => setRooms((rs) => { rs[i].required = !e.target.checked; return rs; })} /> Optional</label>
                 <div className="flex items-center gap-1.5">

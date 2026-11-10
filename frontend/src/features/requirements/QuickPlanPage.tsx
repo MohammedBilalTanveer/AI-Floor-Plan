@@ -428,6 +428,7 @@ export function QuickPlanPage() {
                 const current = matchPreset(f.rooms);
                 const missing = showErrors && f.rooms.length === 0;
                 const hall = f.rooms.findIndex((r) => DOUBLE_HEIGHT_TYPES.includes(r.type));
+                const kitchen = f.rooms.findIndex((r) => r.type === "kitchen");
                 const canDouble = hall >= 0 && f.level >= 0 && f.level < floorsCount - 1 && kind !== "flats_per_floor" && kind !== "apartment";
                 const label = kind === "apartment" ? EACH_FLAT : floorName(f.level);
                 const below = floors.find((x) => x.level === f.level - 1);
@@ -466,6 +467,16 @@ export function QuickPlanPage() {
                             d.floors.find((x) => x.level === f.level)!.rooms[hall].double_height = e.target.checked;
                           }, [`floors.${f.level}.rooms`])} />
                         Double-height {(ROOM_LABELS[f.rooms[hall].type] ?? "hall").toLowerCase()} (open to the floor above)
+                      </label>
+                    )}
+                    {kitchen >= 0 && hall >= 0 && !f.rooms.some((r) => r.type === "utility") && (
+                      <label className="mt-2 flex items-center gap-1.5 text-xs text-muted">
+                        <input type="checkbox" className="accent-accent" checked={!!f.rooms[kitchen].open_kitchen}
+                          onChange={(e) => patch((d) => {
+                            d.floors = roomFloors(d);
+                            d.floors.find((x) => x.level === f.level)!.rooms[kitchen].open_kitchen = e.target.checked;
+                          }, [`floors.${f.level}.rooms`])} />
+                        Open kitchen (a counter in the {(ROOM_LABELS[f.rooms[hall].type] ?? "hall").toLowerCase()}, no separate kitchen room)
                       </label>
                     )}
                   </div>

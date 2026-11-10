@@ -30,7 +30,7 @@ from app.domain.orientation import LocalFrame
 from app.domain.plan import BuildingPlan, FloorPlan, GeneratorInfo, PlotGeometry
 from app.domain.units import floor_units, format_area, format_length, snap_step_units, solver_grid_mm
 from app.planning.assemble import build_floor
-from app.planning.halls import name_wide_halls
+from app.planning.halls import merge_strip_passages, name_wide_halls
 from app.planning.trace import Explored, explain, passage_m2
 from app.planning.prerank import WASTED_PASSAGE_RANK, AnchorEstimator, VastuEstimator, approx_cells, wasted_passages
 from app.planning.scoring import score_candidate
@@ -56,7 +56,8 @@ from app.planning.topology import (
     stair_lobby,
     structural_check,
 )
-from app.planning.sizing import SIZED_HOUSE_FACTORS, SIZED_NOTE_ID, compact_rooms, sized_footprint
+from app.planning.sizing import (SIZED_HOUSE_FACTORS, SIZED_NOTE_ID, closed_kitchen, compact_rooms, has_kitchen,
+                                 sized_footprint)
 from app.planning.shape import compose, cut_cells, outside_rooms, wing_plan, with_cuts
 from app.planning.tree import Leaf, group_node, is_outside, leaves, mirror, relabel, signature, swap_nodes, touching
 from app.rules.vastu import STRICT_STRENGTHS, evaluate_vastu, grading, load_profile, room_credit, violations
@@ -93,6 +94,9 @@ SOLVE_BATCH = 8
 # floor the parking takes the rest; elsewhere the halls and rooms do)
 STAIR_CAP_M2 = 12.0
 STAIR_MAX_SHORT_MM = 2300.0  # a dog-leg's well: two flights of about 1.1 m and the gap between them, no wider
+# a staircase cell this much wider than that (a stair stretched under the lift and its lobby, 3.6 m across) is a wide
+# empty well: such layouts are dropped whenever the search found others (soft in the solver, so no brief is lost)
+STAIR_OVERSIZED_MM = STAIR_MAX_SHORT_MM + 600.0
 # no room grows past this many times its standard (target) area: (living / dining / lounge, every other room)
 ROOM_GROWTH = (2.0, 1.6)
 SIZED_TIME_SHARE = 0.35  # of the time limit, for each try of a house sized to its rooms ...
@@ -184,6 +188,29 @@ class FloorStats:
     swaps: int = 0  # Vastu: layouts tried again with two rooms swapped
 
 
+VASTU_GRADE = {"met": 2, "partially_met": 1, "partly_met": 1}
+
+
+def _vastu_no_worse(new, old) -> bool:
+    """Every Vastu placement graded at least as well as before (met / partly met / not met, per rule, floor and the
+    room the rule is about), and none more broken: a room's share of its zone may shift a little, its grade may not."""
+    def grades(rep):
+        out: dict[tuple, list[int]] = {}
+        for o in rep.outcomes:
+            key = (o.rule_id, o.level, o.title)
+            out.setdefault(key, []).append(VASTU_GRADE.get(str(getattr(o.outcome, "value", o.outcome)), 0))
+        return {k: sorted(v) for k, v in out.items()}
+    g_new, g_old = grades(new), grades(old)
+    if set(g_new) != set(g_old):
+        return False
+    return all(len(g_new[k]) == len(g_old[k]) and all(a >= b for a, b in zip(g_new[k], g_old[k])) for k in g_old)
+
+
+def _stair_oversized(floor: FloorPlan) -> bool:
+    """A staircase cell far wider than its flights need (its short side past STAIR_OVERSIZED_MM)."""
+    return any(r.type == "staircase" and min(r.rect.w, r.rect.h) > STAIR_OVERSIZED_MM for r in floor.rooms)
+
+
 @dataclass
 class GenerationOutcome:
     candidates: list[Candidate]
@@ -262,7 +289,7 @@ def separate_homes(req: NormalizedRequirements) -> bool:
     """Whether the floors are separate homes (family or rental floors): two or more floors each have a kitchen. Their
     staircase is shared, so it can never move inside one of the homes."""
     return sum(1 for f in req.floors if f.level >= 0 and f.use != "parking"
-               and any(r.type == "kitchen" for r in f.rooms)) >= 2
+               and has_kitchen(f.rooms)) >= 2
 
 
 def stair_inside(req: NormalizedRequirements) -> NormalizedRequirements | None:
@@ -788,6 +815,10 @@ class LayoutGenerator:
             # planned as before, without those caps
             nxt: bool | str = "loose" if ground_room_caps is True and self._growth_cap() else False
             return self.solve_floor(level, rooms, n_floors, fixed, enough, ground_room_caps=nxt, contain=contain)
+        trim = [c for c in out if not _stair_oversized(c.floor)]
+        if trim and len(trim) < len(out):
+            st.invalid["STAIR_OVERSIZED"] += len(out) - len(trim)
+            out = trim
         out.sort(key=lambda c: (-c.score, c.objective, signature(c.variant.tree), c.mirrored))
         return out
 
@@ -1067,19 +1098,29 @@ class LayoutGenerator:
         tight = compact_rooms(compact or self.req, code_minimum=True) if self._own_context else None
         narrow = landing_stair(tight) if tight is not None and self.wfp <= PORCH_MAX_WIDTH_MM else None
         furthest, furthest_why = out, None
-        for alt_req, why in ((compact, "compact staircase"), (inside, "staircase inside the home"),
-                             (small, "compact room sizes"), (small_inside, "compact room sizes"),
-                             (narrow, "homes off the stair landing")):
+        for alt_req, why, share in ((compact, "compact staircase", 1.0), (inside, "staircase inside the home", 1.0),
+                                    (small, "compact room sizes", 1.0), (small_inside, "compact room sizes", 1.0),
+                                    (narrow, "homes off the stair landing", 1.0)):
             if alt_req is None:
                 continue
             self.progress("generating_candidates", {"retry": why})
-            alt = self._retry(alt_req)
+            alt = self._retry(alt_req, share)
             if alt.candidates:
                 for c in alt.candidates:
                     c.plan.requirements_fingerprint = self.req.fingerprint()
                 return alt
             if _floors_solved(alt.infeasibility) > _floors_solved(furthest.infeasibility):
                 furthest, furthest_why = alt, why
+        # an open kitchen that fits nowhere on this plot: the kitchen as a room of its own (the whole chain again), so
+        # choosing an open kitchen never loses a brief that plans with an ordinary kitchen
+        closed = closed_kitchen(self.req) if self._fallbacks else None
+        if closed is not None and not self.cancel():
+            self.progress("generating_candidates", {"retry": "kitchen as a room of its own"})
+            alt = LayoutGenerator(closed, self.s, self.cancel, self.progress).run()
+            if alt.candidates:
+                for c in alt.candidates:
+                    c.plan.requirements_fingerprint = self.req.fingerprint()
+                return alt
         if furthest is not out and out.infeasibility is not None and furthest.infeasibility is not None:
             # the search details of the attempt that got furthest (the first attempt may have failed on a floor a
             # retry then planned, e.g. a stilt floor that fits with a compact staircase), and where it stopped
@@ -1267,26 +1308,64 @@ class LayoutGenerator:
             floors_req = {-1: below, **floors_req}
         self.progress("validating_candidates", {"combinations": len(combos)})
         out: list[Candidate] = []
+        required = {lvl: [r.id for r in rs if r.spec.required] for lvl, rs in floors_req.items()}
         for chain in combos:
             self._check()
-            info = GeneratorInfo(
-                version=GENERATOR_VERSION, family=chain[0].variant.family, mirrored=chain[0].mirrored,
-                tree_signatures={c.level: signature(c.variant.tree) for c in chain},
-                solver={c.level: {"status": c.status, "objective": c.objective,
-                                  "deterministic_time": self.s.solver_deterministic_time_per_tree}
-                        for c in chain},
-            )
-            plan = self._plan([c.floor for c in chain], info, assumptions)
-            required = {lvl: [r.id for r in rs if r.spec.required] for lvl, rs in floors_req.items()}
-            plan.preferences = prefs.model_dump()
-            plan.required_rooms = required
-            report = validate_plan(plan, required)
-            if not report.valid:
+            built = self._built(chain, assumptions, required)
+            if built is None:
                 continue
-            vastu = evaluate_vastu(plan, prefs.vastu_enabled, prefs.vastu_profile, prefs.vastu_strength)
-            out.append(assemble_candidate(plan, report, vastu, prefs, dropped))
+            # a passage laid as a strip along the living room, merged into it (planning/halls.py): taken only when the
+            # whole building still passes every check and scores no lower for Vastu, so no plan is lost or made worse
+            merged = self._strip_merged(chain, n_floors)
+            if merged is not None:
+                alt = self._built(merged, assumptions, required)
+                if alt is not None and (not prefs.vastu_enabled or _vastu_no_worse(alt[2], built[2])):
+                    built = alt
+            out.append(assemble_candidate(*built, prefs, dropped))
         self.progress("scoring", {"valid": len(out)})
         return select_final(out, self.s.max_candidates)
+
+    def _built(self, chain: list[FloorCandidate], assumptions, required):
+        """(plan, validation report, Vastu report) for one stack of floor layouts, or None when the building fails."""
+        prefs = self.req.preferences
+        info = GeneratorInfo(
+            version=GENERATOR_VERSION, family=chain[0].variant.family, mirrored=chain[0].mirrored,
+            tree_signatures={c.level: signature(c.variant.tree) for c in chain},
+            solver={c.level: {"status": c.status, "objective": c.objective,
+                              "deterministic_time": self.s.solver_deterministic_time_per_tree}
+                    for c in chain},
+        )
+        plan = self._plan([c.floor for c in chain], info, assumptions)
+        plan.preferences = prefs.model_dump()
+        plan.required_rooms = required
+        report = validate_plan(plan, required)
+        if not report.valid:
+            return None
+        return plan, report, evaluate_vastu(plan, prefs.vastu_enabled, prefs.vastu_profile, prefs.vastu_strength)
+
+    def _strip_merged(self, chain: list[FloorCandidate], n_floors: int) -> list[FloorCandidate] | None:
+        """The stack with each floor's strip passages merged into the hall beside them (floors without one, or whose
+        merged layout fails its own checks, as they are), or None when no floor changes."""
+        out, changed = [], False
+        for fc in chain:
+            strip = merge_strip_passages(fc.variant.tree, fc.rooms, fc.cells_g) if fc.level >= 0 else None
+            if strip is None:
+                out.append(fc)
+                continue
+            tree, rooms, cells_g = strip
+            floor = build_floor(fc.level, floor_name(fc.level), rooms, self._cells_world(cells_g, fc.mirrored), self.plot,
+                                self.wall, floors=n_floors, vastu=self.req.preferences.vastu_enabled,
+                                ventilation=self.req.preferences.ventilation_priority, lowest=self.lowest)
+            tmp = self._plan([floor], GeneratorInfo(), [])
+            if any(x.severity == "fail" for x in validate_floor(tmp, floor, n_floors + (self.lowest < 0))):
+                out.append(fc)
+                continue
+            kept = {r.id for r in rooms}
+            variant = dataclasses.replace(fc.variant, tree=tree,
+                                          extra_rooms=[r for r in fc.variant.extra_rooms if r.id in kept])
+            out.append(dataclasses.replace(fc, variant=variant, rooms=rooms, cells_g=cells_g, floor=floor))
+            changed = True
+        return out if changed else None
 
     def _run_twin(self) -> GenerationOutcome:
         """Twin / semi-detached houses. One home is planned on its half of the footprint, against a party wall;

@@ -73,6 +73,7 @@ class RoomRequirement(BaseModel):
     required: bool = True
     label: str | None = Field(None, max_length=40)
     double_height: bool = False  # open to the floor above (living rooms, lounges)
+    open_kitchen: bool = False  # a kitchen: an open kitchen, a counter in the floor's living room (no room of its own)
 
 
 class FloorRequirements(BaseModel):
@@ -140,6 +141,9 @@ class RoomInstance(BaseModel):
     unit: str | None = None  # dwelling the room belongs to; None = the one home
     double_height: bool = False  # open to the floor above (a void is planned there)
     above: str | None = None  # a void: the room on the floor below it opens onto
+    open_kitchen: bool = False  # a kitchen asked for as an open kitchen; a hall with that kitchen as a counter in it
+    # an open-kitchen hall: the hall and the kitchen as asked, put back when the open kitchen does not fit the plot
+    closed_as: list["RoomInstance"] | None = None
 
 
 class NormalizedFloor(BaseModel):

@@ -74,6 +74,7 @@ class RoomGeometry(BaseModel):
     spec: RoomSpecSnapshot
     unit: str | None = None  # dwelling the room belongs to; None = the one home
     above: str | None = None  # a void: the room on the floor below that it is open to
+    open_kitchen: bool = False  # the kitchen is a counter in this room (an open kitchen)
 
 
 class WallSegment(BaseModel):
