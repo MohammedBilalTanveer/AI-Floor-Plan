@@ -322,17 +322,31 @@ def landing_stair(req: NormalizedRequirements) -> NormalizedRequirements | None:
     return req.model_copy(update={"floors": floors, "assumptions": notes})
 
 
-def _swapped(tree, rmap: dict[str, RoomInstance], a: str, b: str):
-    """The arrangement with rooms ``a`` and ``b`` exchanged: a bedroom moves with its attached bath (the two as one
-    block, where the tree holds them as one), so a master bedroom can trade places with another bedroom."""
+def _swapped(tree, rmap: dict[str, RoomInstance], a: str, b: str) -> list:
+    """Arrangements with rooms ``a`` and ``b`` exchanged. A bedroom moves with its attached bath (the two as one
+    block, where the tree holds them as one); and two bedrooms may trade roles where they stand: each takes the other's
+    place and the baths beside them change roles with them (the master's own bath, or a common bath next to the
+    bedroom that becomes the master), so a master bedroom can take the south-west even when its bath is elsewhere."""
+    out = []
     ga = {a} | {r.id for r in rmap.values() if r.attached_to == a}
     gb = {b} | {r.id for r in rmap.values() if r.attached_to == b}
     if len(ga) == 1 and len(gb) == 1:
-        return relabel(tree, {a: b, b: a})
-    na, nb = group_node(tree, ga), group_node(tree, gb)
-    if na is None or nb is None or set(leaves(na)) & set(leaves(nb)):
-        return None
-    return swap_nodes(tree, na, nb)
+        out.append(relabel(tree, {a: b, b: a}))
+    else:
+        na, nb = group_node(tree, ga), group_node(tree, gb)
+        if na is not None and nb is not None and not set(leaves(na)) & set(leaves(nb)):
+            out.append(swap_nodes(tree, na, nb))
+    if rmap[a].type == "bedroom" and rmap[b].type == "bedroom":
+        bath_a = next(iter(ga - {a}), None)
+        bath_b = next(iter(gb - {b}), None)
+        commons = [r.id for r in rmap.values() if r.type == "bathroom" and not r.attached_to]
+        if bath_a and bath_b:
+            out.append(relabel(tree, {a: b, b: a, bath_a: bath_b, bath_b: bath_a}))
+        elif bath_a or bath_b:
+            own = bath_a or bath_b
+            for c in commons:
+                out.append(relabel(tree, {a: b, b: a, own: c, c: own}))
+    return out
 
 
 def ground_roots(rooms: list[RoomInstance], entrance: RoomInstance | None) -> set[str]:
@@ -508,15 +522,13 @@ class LayoutGenerator:
                 for b in movable[i + 1:]:
                     if rmap[a].type == rmap[b].type and rmap[a].is_master == rmap[b].is_master:
                         continue  # two of a kind: the same plan
-                    t = _swapped(tree, rmap, a, b)
-                    if t is None:
-                        continue
-                    sig = signature(t)
-                    if sig in tried:
-                        continue
-                    gain = est.estimate(t, rmap, fc.mirrored) - base
-                    if gain > SWAP_MIN_GAIN:
-                        ranked.append((gain, sig, t))
+                    for t in _swapped(tree, rmap, a, b):
+                        sig = signature(t)
+                        if sig in tried:
+                            continue
+                        gain = est.estimate(t, rmap, fc.mirrored) - base
+                        if gain > SWAP_MIN_GAIN:
+                            ranked.append((gain, sig, t))
             for _gain, sig, t in sorted(ranked, key=lambda x: (-x[0], x[1]))[:per_base]:
                 tried.add(sig)
                 job = make_job(LayoutVariant(t, fc.variant.family, fc.variant.extra_rooms, alternative=True), count=False)

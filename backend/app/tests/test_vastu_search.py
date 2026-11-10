@@ -282,3 +282,17 @@ def test_a_car_lift_and_a_lift_fit_at_compact_sizes_and_ground_parking_is_offere
 def test_a_lift_core_may_have_a_larger_staircase():
     assert G.STAIR_CAP_LIFT_M2 > G.STAIR_CAP_M2
     assert LayoutGenerator(_lift_brief("ground"), settings())._caps(1)["staircase"][0] == G.STAIR_CAP_LIFT_M2
+
+
+def test_two_bedrooms_trade_roles_so_the_master_takes_the_south_west():
+    """A west road: the bedroom in the south-west corner was the second bedroom, the master beside it, its bath across
+    the house. The two bedrooms trade roles where they stand (the baths beside them with them): the master takes the
+    south-west."""
+    from scripts import vastu_bench as VB
+
+    out = LayoutGenerator(validate_requirements(RequirementsInput.model_validate(
+        VB.request("30x45 G 2BHK+dining+park", "west"))).normalized, settings(generation_workers=2)).run()
+    c = out.candidates[0]
+    master = next(r for r in c.plan.floor(0).rooms if r.type == "bedroom" and r.is_master)
+    assert master.zone == "SW", master.zone
+    assert c.vastu.score >= 75, c.vastu.score
