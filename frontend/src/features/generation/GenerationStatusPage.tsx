@@ -37,7 +37,7 @@ export function GenerationStatusPage() {
               return (
                 <li key={name} className="flex items-start gap-3">
                   <span className={cx("mt-0.5 flex h-5 w-5 items-center justify-center rounded-full border",
-                    done ? "border-line bg-sunken text-ink" : running ? "border-accent text-accent" : "border-line text-transparent")}>
+                    done ? "border-accent bg-accent text-white" : running ? "border-accent text-accent" : "border-line text-transparent")}>
                     {done ? <Check className="h-3 w-3" /> : running ? <Loader2 className="h-3 w-3 animate-spin" /> : null}
                   </span>
                   <div className="text-label">
