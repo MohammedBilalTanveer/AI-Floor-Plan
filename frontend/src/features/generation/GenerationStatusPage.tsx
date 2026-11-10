@@ -12,6 +12,29 @@ import { useJob } from "../../lib/useJob";
 
 const PIPELINE = ["validating_requirements", "generating_candidates", "validating_candidates", "scoring", "rendering"];
 
+type StageRow = { name: string; state: "done" | "running" | "todo"; seconds?: number; info?: Record<string, unknown> };
+
+/**
+ * One row per pipeline stage. The job log can visit a stage more than once (a retry goes back to generating after
+ * scoring), so the stage being worked on is the latest entry: it spins, and the stages after it are open again.
+ */
+export function stageRows(stages: Job["stages"], terminal: boolean): StageRow[] {
+  const last = stages[stages.length - 1];
+  let current = !terminal && last?.status === "running" ? PIPELINE.indexOf(last.name) : -1;
+  if (!terminal && current < 0) {
+    // between two stages: the next one not yet done is the one in progress
+    current = PIPELINE.findIndex((name) => !stages.some((s) => s.name === name && s.status === "done"));
+  }
+  return PIPELINE.map((name, i) => {
+    const entries = stages.filter((s) => s.name === name);
+    const seconds = entries.reduce<number | undefined>((t, s) => (s.seconds == null ? t : (t ?? 0) + s.seconds), undefined);
+    const info = entries[entries.length - 1]?.info;
+    const state = i === current ? "running"
+      : (current < 0 || i < current) && entries.some((s) => s.status === "done") ? "done" : "todo";
+    return { name, state, seconds: state === "done" ? seconds : undefined, info };
+  });
+}
+
 export function GenerationStatusPage() {
   const { jobId } = useParams();
   const { job, error, terminal } = useJob(jobId);
@@ -29,11 +52,9 @@ export function GenerationStatusPage() {
           <p className="eyebrow">Generation</p>
           <h1 className="mt-1 font-display text-2xl">{headline(job)}</h1>
           <ol className="mt-5 space-y-3">
-            {PIPELINE.map((name) => {
-              const st = job.stages.find((s) => s.name === name);
-              const running = st?.status === "running" && !terminal;
-              const done = st?.status === "done";
-              const info = st?.info as Record<string, unknown> | undefined;
+            {stageRows(job.stages, terminal).map(({ name, state, seconds, info }) => {
+              const running = state === "running";
+              const done = state === "done";
               return (
                 <li key={name} className="flex items-start gap-3">
                   <span className={cx("mt-0.5 flex h-5 w-5 items-center justify-center rounded-full border",
@@ -43,11 +64,14 @@ export function GenerationStatusPage() {
                   <div className="text-label">
                     <p className={cx(done || running ? "text-ink" : "text-muted")}>{STAGE_LABELS[name]}</p>
                     <p className="text-xs text-muted">
-                      {st?.seconds != null && `${st.seconds.toFixed(1)} s`}
-                      {running && info?.floor != null && ` · floor ${String(info.floor)}`}
-                      {running && info?.retry_without != null && ` · retrying without ${String(info.retry_without)}`}
-                      {running && info?.checking_fix != null && ` · trying: ${String(info.checking_fix)}`}
-                      {name === "rendering" && info?.candidates != null && ` · ${String(info.candidates)} options`}
+                      {[
+                        seconds != null && `${seconds.toFixed(1)} s`,
+                        running && info?.retry != null && `trying again: ${String(info.retry)}`,
+                        running && info?.floor != null && `floor ${String(info.floor)}`,
+                        running && info?.retry_without != null && `retrying without ${String(info.retry_without)}`,
+                        running && info?.checking_fix != null && `trying: ${String(info.checking_fix)}`,
+                        name === "rendering" && info?.candidates != null && `${String(info.candidates)} options`,
+                      ].filter(Boolean).join(" · ")}
                     </p>
                   </div>
                 </li>
