@@ -432,7 +432,7 @@ function SizeLabels({ model, roadSide, unit }: { model: BuiltModel; roadSide: st
   const corner: [number, number, number] = [cx + (v.front[0] || v.right[0]) * (hx + 0.4), (model.bounds.max[1] + y) / 2,
     cz + (v.front[1] || v.right[1]) * (hz + 0.4)];
   const height = (model.bounds.max[1] + model.heights.plinth) * 1000;
-  const chip = "pointer-events-none whitespace-nowrap rounded bg-ink/75 px-1.5 py-0.5 text-[10px] font-medium text-white shadow";
+  const chip = "pointer-events-none whitespace-nowrap rounded bg-ink/75 px-1.5 py-0.5 text-2xs font-medium text-white shadow";
   return (
     <>
       <Html position={edge(v.front)} center zIndexRange={[10, 0]}><span className={chip}>Frontage {formatLength(length(v.front), unit)}</span></Html>
@@ -456,7 +456,7 @@ function UnitLabels({ rooms }: { rooms: RoomInfo[] }) {
         const z = rs.reduce((s, r) => s + r.center[2] * r.areaM2, 0) / rs.reduce((s, r) => s + r.areaM2, 0);
         return (
           <Html key={unit} position={[x, rs[0].floorY + 1.4, z]} center zIndexRange={[15, 0]}>
-            <span className="pointer-events-none whitespace-nowrap rounded bg-ink/80 px-2 py-0.5 text-[11px] font-semibold text-white shadow">{unit}</span>
+            <span className="pointer-events-none whitespace-nowrap rounded bg-ink/80 px-2 py-0.5 text-2xs font-medium text-white shadow">{unit}</span>
           </Html>
         );
       })}
@@ -471,9 +471,9 @@ function Labels({ rooms, unit, selected, onPick }: { rooms: RoomInfo[]; unit: Un
       {rooms.filter((r) => r.type !== "void" && r.type !== "shaft" && (!dense || r.id === selected)).map((r) => (
         <Html key={r.id} position={[r.center[0], r.floorY + 0.3, r.center[2]]} center zIndexRange={[20, 0]}>
           <button type="button" onClick={() => onPick(r.id)}
-            className={`pointer-events-auto select-none whitespace-nowrap rounded border px-1.5 py-0.5 text-center text-[10px] leading-tight shadow-sm ${
+            className={`pointer-events-auto select-none whitespace-nowrap rounded border px-1.5 py-0.5 text-center text-2xs leading-tight shadow-sm ${
               selected === r.id ? "border-accent bg-accent text-white" : "border-line bg-surface/90 text-ink"}`}>
-            <span className="block font-semibold">{r.name}</span>
+            <span className="block font-medium">{r.name}</span>
             <span className="block opacity-75">{formatLength(r.clearMm.w, unit)} × {formatLength(r.clearMm.h, unit)} · {formatArea(r.areaM2, unit)}</span>
           </button>
         </Html>

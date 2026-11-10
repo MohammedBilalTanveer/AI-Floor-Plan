@@ -131,7 +131,7 @@ function Notice({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className="flex h-full items-center justify-center bg-sunken/50 p-6 text-center">
       <div className="max-w-sm text-sm">
-        <p className="font-semibold text-ink">{title}</p>
+        <p className="font-medium text-ink">{title}</p>
         <div className="mt-1 text-muted">{children}</div>
       </div>
     </div>
@@ -383,7 +383,7 @@ function Viewer({ plan, revision, level, onLevel, selectedRoom, onSelectRoom, un
           {menu === "go" && (
             <div className="absolute left-0 top-full z-20 mt-1 max-h-[60vh] w-64 overflow-y-auto rounded-lg border border-line bg-surface p-2 text-xs shadow-lg"
               role="menu" aria-label="Go to">
-              <p className="px-1.5 pb-1 pt-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted">Outside</p>
+              <p className="px-1.5 pb-1 pt-0.5 section-label">Outside</p>
               {SIDES.map((s) => (
                 <button key={s} type="button" role="menuitem" onClick={() => goSide(s)}
                   className="flex w-full items-center justify-between rounded px-1.5 py-1 text-left hover:bg-sunken">
@@ -395,21 +395,21 @@ function Viewer({ plan, revision, level, onLevel, selectedRoom, onSelectRoom, un
                 <button type="button" role="menuitem" onClick={() => goSide("above")}
                   className="flex w-full items-center rounded px-1.5 py-1 text-left hover:bg-sunken">From above</button>
               )}
-              <p className="mt-1.5 border-t border-line px-1.5 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-wide text-muted">
+              <p className="mt-1.5 border-t border-line px-1.5 pb-1 pt-2 section-label">
                 Rooms · {storeyName(focusStorey)}
               </p>
               {[...byUnit.entries()].map(([u, rooms]) => (
                 <div key={u || "home"}>
-                  {byUnit.size > 1 && u && <p className="px-1.5 pt-1 text-[10px] text-muted">{u === "common" ? "Common areas" : u}</p>}
+                  {byUnit.size > 1 && u && <p className="px-1.5 pt-1 text-2xs text-muted">{u === "common" ? "Common areas" : u}</p>}
                   {rooms.map((r) => (
                     <button key={r.id} type="button" role="menuitem" onClick={() => goRoom(r)}
-                      className={cx("flex w-full items-center rounded px-1.5 py-1 text-left hover:bg-sunken", r.id === selectedRoom && "font-semibold text-accent")}>
+                      className={cx("flex w-full items-center rounded px-1.5 py-1 text-left hover:bg-sunken", r.id === selectedRoom && "font-medium text-accent")}>
                       {r.name}
                     </button>
                   ))}
                 </div>
               ))}
-              {storeys.length > 1 && <p className="px-1.5 pt-1.5 text-[10px] text-muted">Rooms on other floors: choose the floor first.</p>}
+              {storeys.length > 1 && <p className="px-1.5 pt-1.5 text-2xs text-muted">Rooms on other floors: choose the floor first.</p>}
             </div>
           )}
         </div>
@@ -430,12 +430,12 @@ function Viewer({ plan, revision, level, onLevel, selectedRoom, onSelectRoom, un
           {menu === "time" && (
             <div className="absolute left-0 top-full z-20 mt-1 w-72 rounded-lg border border-line bg-surface p-3 text-xs shadow-lg" role="group" aria-label="Time of day">
               <div className="flex items-center justify-between">
-                <span className="font-semibold">Time of day</span>
+                <span className="font-medium">Time of day</span>
                 <span className="tabular-nums text-muted">{clockLabel(prefs.hour)}</span>
               </div>
               <input type="range" aria-label="Time of day" min={HOURS[0]} max={HOURS[1]} step={0.25} value={prefs.hour}
                 onChange={(e) => setPrefs((p) => ({ ...p, hour: Number(e.target.value) }))}
-                className="mt-2 w-full accent-[rgb(15_118_110)]" />
+                className="mt-2 w-full accent-accent" />
               <div className="mt-2 flex flex-wrap gap-1">
                 {TIMES.map((t) => (
                   <button key={t.label} type="button" onClick={() => setPrefs((p) => ({ ...p, hour: t.hour }))}
@@ -444,7 +444,7 @@ function Viewer({ plan, revision, level, onLevel, selectedRoom, onSelectRoom, un
                   </button>
                 ))}
               </div>
-              <p className="mt-2 text-[11px] leading-snug text-muted">
+              <p className="mt-2 text-2xs leading-snug text-muted">
                 The sun moves over the plot as it really would: morning sun from the east, noon from the south, evening from
                 the west. From sunset the lamps, the cove lights and the lit windows come on.
               </p>
@@ -468,7 +468,7 @@ function Viewer({ plan, revision, level, onLevel, selectedRoom, onSelectRoom, un
                 <label className="block">
                   <span className="flex justify-between text-muted"><span>Time of day</span><span className="tabular-nums">{clockLabel(prefs.hour)}</span></span>
                   <input type="range" aria-label="Time of day (menu)" min={HOURS[0]} max={HOURS[1]} step={0.25} value={prefs.hour}
-                    onChange={(e) => setPrefs((p) => ({ ...p, hour: Number(e.target.value) }))} className="mt-1 w-full accent-[rgb(15_118_110)]" />
+                    onChange={(e) => setPrefs((p) => ({ ...p, hour: Number(e.target.value) }))} className="mt-1 w-full accent-accent" />
                 </label>
                 <div className="flex flex-wrap gap-1">
                   {TIMES.map((t) => (
@@ -481,11 +481,11 @@ function Viewer({ plan, revision, level, onLevel, selectedRoom, onSelectRoom, un
               </div>
               {TOGGLE_LABELS.map(([k, label]) => (
                 <label key={k} className="flex items-center gap-2 rounded px-1.5 py-1 hover:bg-sunken">
-                  <input type="checkbox" checked={prefs.toggles[k]} onChange={() => toggle(k)} className="accent-[rgb(15_118_110)]" /> {label}
+                  <input type="checkbox" checked={prefs.toggles[k]} onChange={() => toggle(k)} className="accent-accent" /> {label}
                 </label>
               ))}
               <label className="flex items-center gap-2 rounded px-1.5 py-1 hover:bg-sunken">
-                <input type="checkbox" checked={prefs.minimap} onChange={() => setPrefs((p) => ({ ...p, minimap: !p.minimap }))} className="accent-[rgb(15_118_110)]" /> Minimap
+                <input type="checkbox" checked={prefs.minimap} onChange={() => setPrefs((p) => ({ ...p, minimap: !p.minimap }))} className="accent-accent" /> Minimap
               </label>
               <hr className="my-1.5 border-line" />
               <div className="px-1.5 py-1">
@@ -493,7 +493,7 @@ function Viewer({ plan, revision, level, onLevel, selectedRoom, onSelectRoom, un
                 <div className="mt-1">
                   <Segmented ariaLabel="Quality" size="sm" value={prefs.quality} onChange={(v) => setPrefs((p) => ({ ...p, quality: v }))} options={QUALITIES} />
                 </div>
-                <p className="mt-1 text-[10px] leading-snug text-muted">Low suits phones; High sharpens shadows and edges on a fast computer.</p>
+                <p className="mt-1 text-2xs leading-snug text-muted">Low suits phones; High sharpens shadows and edges on a fast computer.</p>
               </div>
             </div>
           )}
@@ -502,7 +502,7 @@ function Viewer({ plan, revision, level, onLevel, selectedRoom, onSelectRoom, un
         <div className="ml-auto flex items-center gap-1">
           <button type="button" onClick={takePhoto} disabled={busy || lost}
             title="Render a near-photo still of this view (path traced: light bounces round the rooms)"
-            className="flex items-center gap-1 rounded-md bg-accent px-2.5 py-1 text-xs font-semibold text-white shadow-sm hover:bg-accent/90 disabled:opacity-50">
+            className="flex items-center gap-1 rounded-md bg-accent px-2.5 py-1 text-xs font-medium text-white shadow-sm hover:bg-accent/90 disabled:opacity-50">
             <Camera className="h-3.5 w-3.5" /> Photo
           </button>
           <button type="button" onClick={toggleFull} aria-label={full ? "Leave full screen" : "Full screen"} title={full ? "Leave full screen" : "Full screen"}
@@ -589,7 +589,7 @@ function Viewer({ plan, revision, level, onLevel, selectedRoom, onSelectRoom, un
               </div>
             )}
             {walkRoom && (
-              <div className="pointer-events-none absolute left-3 top-3 rounded-md bg-ink/75 px-2 py-1 text-[11px] font-medium text-white">
+              <div className="pointer-events-none absolute left-3 top-3 rounded-md bg-ink/75 px-2 py-1 text-2xs font-medium text-white">
                 {walkRoom.name} · {storeyName(walkRoom.storey)}
               </div>
             )}
@@ -639,7 +639,7 @@ function Viewer({ plan, revision, level, onLevel, selectedRoom, onSelectRoom, un
               </>
             )}
             {!touchUI && action && (
-              <div className="pointer-events-none absolute bottom-3 right-3 rounded-md bg-ink/75 px-2 py-1 text-[11px] font-medium text-white">
+              <div className="pointer-events-none absolute bottom-3 right-3 rounded-md bg-ink/75 px-2 py-1 text-2xs font-medium text-white">
                 Press <kbd className="rounded bg-white/20 px-1">E</kbd>: {action.label}
               </div>
             )}
@@ -655,7 +655,7 @@ function Viewer({ plan, revision, level, onLevel, selectedRoom, onSelectRoom, un
           <div className="absolute inset-0 z-10 flex items-end justify-center bg-transparent p-4" role="status" aria-live="polite">
             <div className="w-full max-w-sm rounded-lg border border-line bg-surface/95 p-3 text-xs shadow-lg">
               <div className="flex items-center justify-between gap-2">
-                <span className="flex items-center gap-1.5 font-semibold"><Spinner className="h-3.5 w-3.5" /> Rendering the photo…</span>
+                <span className="flex items-center gap-1.5 font-medium"><Spinner className="h-3.5 w-3.5" /> Rendering the photo…</span>
                 {tracing && <span className="tabular-nums text-muted">{photo.progress.samples} / {photo.progress.target}</span>}
               </div>
               {tracing && (
@@ -663,7 +663,7 @@ function Viewer({ plan, revision, level, onLevel, selectedRoom, onSelectRoom, un
                   <div className="mt-2 h-1.5 overflow-hidden rounded bg-sunken">
                     <div className="h-full bg-accent transition-[width]" style={{ width: `${Math.min(100, (100 * photo.progress.samples) / photo.progress.target)}%` }} />
                   </div>
-                  <p className="mt-1.5 text-[11px] text-muted">
+                  <p className="mt-1.5 text-2xs text-muted">
                     {photo.progress.samples === 0
                       ? "Preparing the renderer: the first photo takes up to a minute while the graphics card gets ready."
                       : "The picture sharpens as light is traced. Save now keeps it as it is."}
@@ -671,7 +671,7 @@ function Viewer({ plan, revision, level, onLevel, selectedRoom, onSelectRoom, un
                   <div className="mt-2 flex justify-end gap-1.5">
                     <button type="button" onClick={() => setPhoto(null)} className="rounded-md border border-line px-2.5 py-1 font-medium hover:bg-sunken">Cancel</button>
                     <button type="button" onClick={() => setPhoto((p) => (p?.phase === "tracing" ? { ...p, finishNow: true } : p))}
-                      className="rounded-md bg-accent px-2.5 py-1 font-semibold text-white hover:bg-accent/90">Save now</button>
+                      className="rounded-md bg-accent px-2.5 py-1 font-medium text-white hover:bg-accent/90">Save now</button>
                   </div>
                 </>
               )}
@@ -682,7 +682,7 @@ function Viewer({ plan, revision, level, onLevel, selectedRoom, onSelectRoom, un
           <div className="absolute inset-0 z-20 flex items-center justify-center bg-ink/60 p-4" role="dialog" aria-modal="true" aria-label="Photo">
             <div className="flex max-h-full w-full max-w-4xl flex-col overflow-hidden rounded-xl border border-line bg-surface shadow-pop">
               <div className="flex items-center justify-between border-b border-line px-3 py-2 text-sm">
-                <span className="font-semibold">Photo · {clockLabel(prefs.hour)} · {PRESETS.find((x) => x.value === prefs.preset)?.label}</span>
+                <span className="font-medium">Photo · {clockLabel(prefs.hour)} · {PRESETS.find((x) => x.value === prefs.preset)?.label}</span>
                 <button type="button" onClick={() => setPhoto(null)} aria-label="Close the photo" className="rounded p-1 hover:bg-sunken"><X className="h-4 w-4" /></button>
               </div>
               <img src={photo.jpeg} alt={`Rendered photo of ${title}`} className="min-h-0 flex-1 object-contain" />
@@ -691,7 +691,7 @@ function Viewer({ plan, revision, level, onLevel, selectedRoom, onSelectRoom, un
                 <span className="flex gap-1.5">
                   <button type="button" onClick={() => setPhoto(null)} className="rounded-md border border-line px-2.5 py-1 font-medium hover:bg-sunken">Close</button>
                   <button type="button" onClick={() => savePhoto(photo.jpeg)}
-                    className="flex items-center gap-1 rounded-md bg-accent px-2.5 py-1 font-semibold text-white hover:bg-accent/90">
+                    className="flex items-center gap-1 rounded-md bg-accent px-2.5 py-1 font-medium text-white hover:bg-accent/90">
                     <Download className="h-3.5 w-3.5" /> Download JPG
                   </button>
                 </span>
@@ -702,7 +702,7 @@ function Viewer({ plan, revision, level, onLevel, selectedRoom, onSelectRoom, un
       </div>
 
       {/* status */}
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-line px-3 py-1.5 text-[11px] text-muted">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-line px-3 py-1.5 text-2xs text-muted">
         <span className="flex items-center gap-1.5">
           <span className={cx("h-1.5 w-1.5 rounded-full", updating ? "bg-warn" : "bg-accent")} />
           3D · version {shown.revision} · {updating ? "updating…" : "matches the plan"}

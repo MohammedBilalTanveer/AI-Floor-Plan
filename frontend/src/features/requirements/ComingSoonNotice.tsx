@@ -12,7 +12,7 @@ export function ComingSoonNotice({ req, patch, className }: { req: RequirementsI
   const blocking = items.some((i) => i.blocking);
   return (
     <div role="status" className={cx("rounded-xl border p-4", blocking ? "border-warn/40 bg-warn/5" : "border-line bg-sunken/50", className)}>
-      <p className={cx("flex items-center gap-2 text-sm font-semibold", blocking ? "text-warn" : "text-ink")}>
+      <p className={cx("flex items-center gap-2 text-sm font-medium", blocking ? "text-warn" : "text-ink")}>
         <Construction className="h-4 w-4" aria-hidden />
         {blocking ? "Not available yet — choose what to plan instead" : "Good to know"}
         <InfoButton topic="building-type" />
@@ -20,7 +20,7 @@ export function ComingSoonNotice({ req, patch, className }: { req: RequirementsI
       <ul className="mt-2.5 space-y-3">
         {items.map((it) => (
           <li key={it.id} className="flex flex-wrap items-start justify-between gap-2">
-            <span className="min-w-0 text-[13px]">
+            <span className="min-w-0 text-label">
               <span className="block font-medium text-ink">{it.title}</span>
               <span className="text-xs text-muted">{it.detail}</span>
             </span>

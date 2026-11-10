@@ -1,4 +1,4 @@
-import { Sparkles, Undo2, Wand2 } from "lucide-react";
+import { Undo2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, ApiError } from "../../lib/api";
 import { HOUSE_TYPES } from "../../lib/houseTypes";
@@ -123,8 +123,7 @@ export function PromptPanel({ req, onApply }: {
   return (
     <div className="card p-4">
       <div className="flex items-center gap-2">
-        <Sparkles className="h-4 w-4 text-accent" aria-hidden />
-        <h3 className="flex items-center gap-1.5 text-sm font-semibold">Describe it in your own words <InfoButton topic="describe" /></h3>
+        <h3 className="flex items-center gap-1.5 text-sm font-medium">Describe it in your own words <InfoButton topic="describe" /></h3>
       </div>
       <p className="mt-1 text-xs text-muted">
         Press Extract and the form fills itself in. Anything you had typed that changes is listed, so you can keep yours.
@@ -144,7 +143,7 @@ export function PromptPanel({ req, onApply }: {
       />
       <div className="mt-2 flex items-center justify-between gap-2">
         <button className="text-xs font-medium text-accent hover:underline" onClick={() => setText(EXAMPLE)} type="button">Use example</button>
-        <Button size="sm" icon={<Wand2 className="h-3.5 w-3.5" />} loading={busy} disabled={text.trim().length < 3} onClick={run}>
+        <Button size="sm" loading={busy} disabled={text.trim().length < 3} onClick={run}>
           Extract requirements
         </Button>
       </div>
@@ -172,7 +171,7 @@ export function PromptPanel({ req, onApply }: {
           )}
           {overridden.length > 0 && (
             <div className="rounded-lg border border-warn/30 bg-warn/5 p-3">
-              <p className="text-[13px] font-semibold text-warn">Changed from what you typed</p>
+              <p className="text-label font-medium text-warn">Changed from what you typed</p>
               <ul className="mt-2 space-y-2.5">
                 {overridden.map((c) => {
                   const mine = kept.has(c.field);

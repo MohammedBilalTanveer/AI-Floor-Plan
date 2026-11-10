@@ -1,6 +1,5 @@
 import {
-  ArrowRight, Box, Building2, FileDown, Footprints, Layers, ListChecks, MessageSquareText, Ruler, ShieldCheck,
-  Sofa, SquareStack, TriangleAlert,
+  ArrowRight, Building2, FileDown, Footprints, Layers, ListChecks, Ruler, ShieldCheck, Sofa, TriangleAlert,
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
@@ -13,13 +12,13 @@ import { Badge, buttonCls } from "../../components/ui";
 const SHOT = (name: string) => `/showcase/${name}.webp`;
 
 const STEPS = [
-  { n: "01", title: "Describe", Icon: MessageSquareText, text: "Type your brief in plain words, or fill a one-page form: plot, facing, floors, rooms, parking, basement and Vastu." },
-  { n: "02", title: "Compare", Icon: SquareStack, text: "Get several valid layouts, each checked for sizes, doors, stairs and reachability, with a score you can read." },
-  { n: "03", title: "Explore in 3D", Icon: Box, text: "Orbit the house, cut it open floor by floor, or walk through it room by room and up the stairs." },
-  { n: "04", title: "Export", Icon: FileDown, text: "Download the exact version on screen: a scaled PDF sheet with its report, SVG, layered DXF for CAD, or a 3D model." },
+  { n: "01", title: "Describe", text: "Type your brief in plain words, or fill a one-page form: plot, facing, floors, rooms, parking, basement and Vastu." },
+  { n: "02", title: "Compare", text: "Get several valid layouts, each checked for sizes, doors, stairs and reachability, with a score you can read." },
+  { n: "03", title: "Explore in 3D", text: "Orbit the house, cut it open floor by floor, or walk through it room by room and up the stairs." },
+  { n: "04", title: "Export", text: "Download the exact version on screen: a scaled PDF sheet with its report, SVG, layered DXF for CAD, or a 3D model." },
 ];
 
-const SHOWCASE: { eyebrow: string; title: string; text: string; points: string[]; img: string; alt: string; extra?: string; video?: string }[] = [
+const SHOWCASE: { eyebrow: string; title: string; text: string; points: string[]; img: string; alt: string; video?: string }[] = [
   {
     eyebrow: "Plain-language brief",
     title: "Write it the way you would say it",
@@ -69,22 +68,21 @@ const FEATURES = [
   { Icon: FileDown, title: "One model, every format", text: "Viewer, 3D, SVG, PDF and DXF all come from the same plan version, so exports match what you reviewed." },
 ];
 
-function Shot({ name, alt, className }: { name: string; alt: string; className?: string }) {
+function Shot({ name, alt }: { name: string; alt: string }) {
   return (
     <img src={SHOT(name)} alt={alt} loading="lazy" decoding="async" width={1600} height={1000}
-      className={`h-auto w-full rounded-lg border border-line bg-surface shadow-sm ${className ?? ""}`} />
+      className="h-auto w-full rounded-xl border border-line bg-surface shadow-card" />
   );
+}
+
+function Bullet() {
+  return <span className="mt-2 h-1 w-1 shrink-0 rounded-full bg-muted/60" aria-hidden />;
 }
 
 function BrowserFrame({ children, caption }: { children: ReactNode; caption: string }) {
   return (
     <figure className="card overflow-hidden p-0">
-      <div className="flex items-center gap-1.5 border-b border-line bg-sunken/70 px-3 py-2" aria-hidden>
-        <span className="h-2.5 w-2.5 rounded-full bg-[#E5484D]/70" />
-        <span className="h-2.5 w-2.5 rounded-full bg-[#F5A524]/70" />
-        <span className="h-2.5 w-2.5 rounded-full bg-[#30A46C]/70" />
-        <span className="ml-3 truncate text-[11px] text-muted">planwright · {caption}</span>
-      </div>
+      <figcaption className="truncate border-b border-line bg-sunken/60 px-4 py-2 text-xs text-muted">{caption}</figcaption>
       {children}
     </figure>
   );
@@ -94,41 +92,36 @@ export function LandingPage() {
   return (
     <div>
       {/* hero */}
-      <section className="relative overflow-hidden">
-        <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(to_right,rgb(228_226_220/.55)_1px,transparent_1px),linear-gradient(to_bottom,rgb(228_226_220/.55)_1px,transparent_1px)] bg-[size:28px_28px] [mask-image:radial-gradient(ellipse_at_top,black_30%,transparent_75%)]" />
+      <section>
         {/* one screen on a desktop: the hero fills the window below the header, never more */}
-        <div className="relative mx-auto grid max-w-7xl items-center gap-10 px-4 pb-12 pt-10 sm:px-6 lg:min-h-[calc(100svh-4.5rem)] lg:grid-cols-[1.05fr_1fr] lg:py-8">
+        <div className="mx-auto grid max-w-7xl items-center gap-10 px-4 pb-12 pt-10 sm:px-6 lg:min-h-[calc(100svh-4rem)] lg:grid-cols-[1.05fr_1fr] lg:gap-16 lg:py-8">
           <div>
             <p className="eyebrow">Concept floor plans for Indian homes</p>
             <h1 className="mt-4 font-display text-4xl leading-[1.08] tracking-tight text-ink sm:text-5xl lg:text-[clamp(2.4rem,4.6vh,3.2rem)]">
               Describe your home. Get plans you can walk through.
             </h1>
-            <p className="mt-5 max-w-xl text-[17px] leading-relaxed text-muted">
+            <p className="mt-5 max-w-xl text-lead text-muted">
               Planwright turns your plot and room list into dimensioned floor plans for every floor, checks them, explains
-              them, shows Vastu openly, and builds them in 3D — ready to discuss with your architect.
+              them, shows Vastu openly and builds them in 3D, ready to discuss with your architect.
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
               <Link to="/new" className={buttonCls("primary", "lg")}>Create a plan <ArrowRight className="h-4 w-4" /></Link>
               <a href="#how" className={buttonCls("secondary", "lg")}>See how it works</a>
             </div>
-            <ul className="mt-7 flex flex-wrap gap-x-5 gap-y-2 text-[13px] text-muted">
-              {["2D plans for every floor", "3D walkthrough", "Vastu met / partly / not met", "PDF · DXF · SVG · GLB"].map((t) => (
-                <li key={t} className="flex items-center gap-1.5"><span className="h-1.5 w-1.5 rounded-full bg-accent" aria-hidden />{t}</li>
-              ))}
-            </ul>
+
           </div>
           <figure className="card relative overflow-hidden p-3 sm:p-4">
             <div className="flex items-center justify-between px-1 pb-2">
               <div>
-                <p className="text-[13px] font-semibold">Ground floor · 30 × 40 ft · east-facing</p>
+                <p className="text-label font-medium text-ink">Ground floor · 30 × 40 ft · east-facing</p>
                 <p className="text-xs text-muted">Generated by the deterministic engine</p>
               </div>
-              <Badge tone="accent">Demo plan</Badge>
+              <Badge>Demo plan</Badge>
             </div>
-            <div className="mx-auto aspect-[1.18] max-h-[58svh] max-w-full rounded-lg border border-line bg-[#FCFBF8] p-2">
+            <div className="mx-auto aspect-[1.18] max-h-[58svh] max-w-full rounded-lg border border-line bg-paper p-2">
               <PlanThumb svg={demo.hero_svg} className="h-full w-full" />
             </div>
-            <figcaption className="px-1 pt-2 text-[11px] text-muted">{demo.note}</figcaption>
+            <figcaption className="px-1 pt-3 text-2xs text-muted">{demo.note}</figcaption>
           </figure>
         </div>
       </section>
@@ -138,14 +131,11 @@ export function LandingPage() {
         <div className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:py-20">
           <p className="eyebrow">How it works</p>
           <h2 className="mt-3 max-w-2xl font-display text-3xl tracking-tight">Describe → Compare → Explore in 3D → Export</h2>
-          <ol className="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
-            {STEPS.map(({ n, title, Icon, text }) => (
-              <li key={n} className="relative rounded-xl border border-line bg-canvas p-5">
-                <div className="flex items-center justify-between">
-                  <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-accent-soft text-accent"><Icon className="h-[18px] w-[18px]" /></span>
-                  <span className="font-display text-sm text-muted">{n}</span>
-                </div>
-                <h3 className="mt-4 font-semibold">{title}</h3>
+          <ol className="mt-10 grid gap-8 sm:grid-cols-2 lg:grid-cols-4">
+            {STEPS.map(({ n, title, text }) => (
+              <li key={n} className="border-t border-line pt-5">
+                <span className="text-xs tabular-nums text-muted">{n}</span>
+                <h3 className="mt-2 font-medium">{title}</h3>
                 <p className="mt-1.5 text-sm leading-relaxed text-muted">{text}</p>
               </li>
             ))}
@@ -161,27 +151,22 @@ export function LandingPage() {
               <div className={i % 2 ? "lg:order-2" : ""}>
                 <p className="eyebrow">{s.eyebrow}</p>
                 <h2 className="mt-3 font-display text-3xl tracking-tight">{s.title}</h2>
-                <p className="mt-3 text-[15px] leading-relaxed text-muted">{s.text}</p>
+                <p className="mt-3 max-w-xl text-md text-muted">{s.text}</p>
                 <ul className="mt-5 space-y-2 text-sm">
                   {s.points.map((p) => (
-                    <li key={p} className="flex gap-2.5">
-                      <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-accent" aria-hidden />
+                    <li key={p} className="flex gap-3">
+                      <Bullet />
                       <span>{p}</span>
                     </li>
                   ))}
                 </ul>
               </div>
               {s.video ? (
-                <BrowserFrame caption="3D view · full screen">
-                  <video className="block h-auto w-full bg-[#DDE3E6]" src={`/showcase/${s.video}.webm`} poster={SHOT(s.img)}
+                <BrowserFrame caption="3D view, full screen">
+                  <video className="block h-auto w-full bg-sunken" src={`/showcase/${s.video}.webm`} poster={SHOT(s.img)}
                     autoPlay muted loop playsInline preload="metadata" aria-label={s.alt} />
                 </BrowserFrame>
-              ) : <div className="relative">
-                <Shot name={s.img} alt={s.alt} />
-                {s.extra && (
-                  <Shot name={s.extra} alt="" className="absolute -bottom-6 right-4 hidden w-[46%] shadow-lg ring-4 ring-canvas sm:block" />
-                )}
-              </div>}
+              ) : <Shot name={s.img} alt={s.alt} />}
             </div>
           </div>
         ))}
@@ -194,9 +179,9 @@ export function LandingPage() {
         <div className="mt-10 grid gap-x-10 gap-y-9 sm:grid-cols-2 lg:grid-cols-4">
           {FEATURES.map(({ Icon, title, text }) => (
             <div key={title} className="flex gap-4">
-              <Icon className="mt-0.5 h-5 w-5 shrink-0 text-accent" aria-hidden />
+              <Icon className="mt-0.5 h-[18px] w-[18px] shrink-0 text-muted" strokeWidth={1.5} aria-hidden />
               <div>
-                <h3 className="font-semibold">{title}</h3>
+                <h3 className="font-medium">{title}</h3>
                 <p className="mt-1 text-sm leading-relaxed text-muted">{text}</p>
               </div>
             </div>
@@ -206,7 +191,7 @@ export function LandingPage() {
 
       {/* limits */}
       <section id="limits" className="mx-auto max-w-7xl px-4 pb-20 sm:px-6">
-        <div className="grid gap-8 rounded-2xl border border-line bg-surface p-6 sm:p-10 lg:grid-cols-[1fr_1.2fr]">
+        <div className="grid gap-8 rounded-2xl border border-line bg-surface p-6 sm:p-10 lg:grid-cols-[1fr_1.2fr] lg:gap-12">
           <div>
             <p className="eyebrow">Honest limits</p>
             <h2 className="mt-3 font-display text-3xl tracking-tight">A concept plan, not a permit set</h2>
@@ -215,7 +200,7 @@ export function LandingPage() {
               replace them.
             </p>
           </div>
-          <ul className="grid gap-3 text-sm sm:grid-cols-2">
+          <ul className="grid gap-x-8 text-sm sm:grid-cols-2">
             {[
               "Plot sides aligned to north, south, east and west",
               "Rectangular rooms; basement cars come down a car lift (no ramp drawn)",
@@ -224,22 +209,22 @@ export function LandingPage() {
               "Vastu is a user-selected preference; interpretations vary",
               "Room sizes and furniture checks are design defaults, not regulations",
             ].map((t) => (
-              <li key={t} className="flex gap-2.5 rounded-lg bg-sunken/70 px-3.5 py-3">
-                <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-accent" aria-hidden />
+              <li key={t} className="flex gap-3 border-t border-line py-3">
+                <Bullet />
                 <span>{t}</span>
               </li>
             ))}
           </ul>
         </div>
         <div className="mt-12 flex flex-col items-center gap-4 text-center">
-          <h2 className="font-display text-2xl">Ready to see your home?</h2>
+          <h2 className="font-display text-2xl">Try it on your own plot</h2>
           <div className="flex flex-wrap justify-center gap-3">
             <Link to="/new" className={buttonCls("primary", "lg")}>Start with your plot <ArrowRight className="h-4 w-4" /></Link>
             <Link to="/demo" className={buttonCls("secondary", "lg")}>Open the demo plan</Link>
           </div>
           <p className="flex items-center gap-2 text-xs text-muted">
             <TriangleAlert className="h-3.5 w-3.5 text-warn" aria-hidden />
-            Concept designs only — always reviewed by a qualified architect or engineer before construction.
+            Concept designs only. Have a qualified architect or engineer review any plan before construction.
           </p>
         </div>
       </section>

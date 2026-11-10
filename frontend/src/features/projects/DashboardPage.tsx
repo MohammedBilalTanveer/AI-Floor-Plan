@@ -95,7 +95,7 @@ export function DashboardPage() {
                     )}
                   </div>
                 </div>
-                <dl className="mt-3 grid grid-cols-2 gap-2 text-[13px]">
+                <dl className="mt-3 grid grid-cols-2 gap-2 text-label">
                   <div><dt className="text-xs text-muted">Plot</dt><dd>{p.summary?.plot ?? (p.requirements?.plot.width ? `${p.requirements.plot.width} × ${p.requirements.plot.length} ${p.requirements.plot.unit ?? ""}` : "—")}</dd></div>
                   <div><dt className="text-xs text-muted">Facing</dt><dd className="capitalize">{p.summary?.facing ?? p.requirements?.plot.facing ?? "—"}</dd></div>
                   <div><dt className="text-xs text-muted">Floors</dt><dd>{p.summary?.floors ?? p.requirements?.building.floors ?? "—"}</dd></div>

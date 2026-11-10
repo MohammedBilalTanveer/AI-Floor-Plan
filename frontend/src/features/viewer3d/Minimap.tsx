@@ -68,10 +68,10 @@ export function Minimap({ model, storey, pose, current, roadSide, onRoom }: {
         </g>
         <g transform="translate(12 14)" className="pointer-events-none">
           <path d="M0 -8 L4 3 L0 1 L-4 3 Z" className="fill-ink" />
-          <text y={12} textAnchor="middle" className="fill-ink text-[8px] font-semibold">N</text>
+          <text y={12} textAnchor="middle" className="fill-ink text-[8px] font-medium">N</text>
         </g>
       </svg>
-      <figcaption className="mt-0.5 text-center text-[10px] text-muted">
+      <figcaption className="mt-0.5 text-center text-2xs text-muted">
         {storey < 0 ? "Basement" : storey === 0 ? "Ground floor" : `Floor ${storey}`} · click a room to go there
       </figcaption>
     </figure>

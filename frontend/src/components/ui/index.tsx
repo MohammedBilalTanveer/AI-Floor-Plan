@@ -10,16 +10,15 @@ export function cx(...parts: (string | false | null | undefined)[]): string {
   return parts.filter(Boolean).join(" ");
 }
 
-// ------------------------------------------------------------------ Button
 type Variant = "primary" | "secondary" | "ghost" | "danger";
 const VARIANTS: Record<Variant, string> = {
-  primary: "bg-accent text-white hover:bg-accent-ink shadow-sm",
+  primary: "bg-accent text-white hover:bg-accent-ink",
   secondary: "bg-surface text-ink border border-line hover:bg-sunken",
   ghost: "text-ink hover:bg-sunken",
   danger: "bg-bad text-white hover:bg-bad/90",
 };
 
-const SIZES = { sm: "h-8 px-3 text-[13px] gap-1.5", md: "h-10 px-4 text-sm gap-2", lg: "h-12 px-6 text-[15px] gap-2" };
+const SIZES = { sm: "h-8 px-3 text-label gap-1.5", md: "h-10 px-4 text-sm gap-2", lg: "h-12 px-6 text-md gap-2" };
 
 /** Button styling for links (avoids nesting a <button> inside an <a>). */
 export function buttonCls(variant: Variant = "primary", size: keyof typeof SIZES = "md", className?: string): string {
@@ -43,7 +42,6 @@ export const Button = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLBut
   );
 });
 
-// ------------------------------------------------------------------ Card / Badge
 export function Card({ className, children }: { className?: string; children: ReactNode }) {
   return <div className={cx("card", className)}>{children}</div>;
 }
@@ -69,7 +67,6 @@ export const SEVERITY_META: Record<Severity, { tone: keyof typeof BADGE; label: 
   info: { tone: "neutral", label: "Note", Icon: Info },
 };
 
-// ------------------------------------------------------------------ Form fields
 export function Field({ label, hint, error, children, htmlFor, optional, info }: {
   label: string; hint?: ReactNode; error?: string; children: ReactNode; htmlFor?: string; optional?: boolean;
   /** help topic id: shows an "i" button that explains this field */
@@ -143,7 +140,7 @@ export function Toggle({ checked, onChange, label, description, id, info }: {
       </div>
       <button id={tid} type="button" role="switch" aria-checked={checked} onClick={() => onChange(!checked)}
         className={cx("relative mt-0.5 inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors",
-          checked ? "bg-accent" : "bg-[#d5d2ca]")}>
+          checked ? "bg-accent" : "bg-line-strong")}>
         <span className={cx("inline-block h-5 w-5 rounded-full bg-white shadow transition-transform", checked ? "translate-x-5" : "translate-x-0.5")} />
       </button>
     </div>
@@ -166,7 +163,6 @@ export function Segmented<T extends string>({ value, options, onChange, ariaLabe
   );
 }
 
-// ------------------------------------------------------------------ Feedback
 export function Spinner({ className }: { className?: string }) {
   return <Loader2 className={cx("h-4 w-4 animate-spin text-accent", className)} aria-label="Loading" />;
 }
@@ -208,7 +204,6 @@ export function EmptyState({ icon, title, children, action }: { icon?: ReactNode
   );
 }
 
-// ------------------------------------------------------------------ Dialog
 export function Dialog({ open, onClose, title, children, footer, width = "max-w-lg" }: {
   open: boolean; onClose: () => void; title: string; children: ReactNode; footer?: ReactNode; width?: string;
 }) {
@@ -227,7 +222,7 @@ export function Dialog({ open, onClose, title, children, footer, width = "max-w-
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-ink/30 backdrop-blur-[2px]" onClick={onClose} aria-hidden />
+      <div className="absolute inset-0 bg-ink/30" onClick={onClose} aria-hidden />
       <div ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title}
         className={cx("relative w-full rounded-xl border border-line bg-surface shadow-pop outline-none", width)}>
         <div className="flex items-center justify-between border-b border-line px-5 py-4">
@@ -243,7 +238,6 @@ export function Dialog({ open, onClose, title, children, footer, width = "max-w-
   );
 }
 
-// ------------------------------------------------------------------ Toasts
 type Toast = { id: number; tone: "ok" | "bad" | "info"; text: string };
 const ToastCtx = createContext<(t: Omit<Toast, "id">) => void>(() => undefined);
 
@@ -261,7 +255,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         {toasts.map((t) => (
           <div key={t.id} className={cx("pointer-events-auto rounded-lg border bg-surface px-4 py-3 text-sm shadow-pop",
             t.tone === "bad" ? "border-bad/30" : t.tone === "ok" ? "border-ok/30" : "border-line")}>
-            <span className={cx("mr-2 font-semibold", t.tone === "bad" ? "text-bad" : t.tone === "ok" ? "text-ok" : "text-ink")}>
+            <span className={cx("mr-2 font-medium", t.tone === "bad" ? "text-bad" : t.tone === "ok" ? "text-ok" : "text-ink")}>
               {t.tone === "bad" ? "Error" : t.tone === "ok" ? "Done" : "Note"}
             </span>
             {t.text}

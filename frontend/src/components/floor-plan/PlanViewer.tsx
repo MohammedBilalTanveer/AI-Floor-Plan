@@ -119,7 +119,7 @@ export function PlanViewer({
   };
 
   return (
-    <div className={cx("relative h-full w-full overflow-hidden rounded-xl border border-line bg-[#FCFBF8]", className)}>
+    <div className={cx("relative h-full w-full overflow-hidden rounded-xl border border-line bg-paper", className)}>
       <div
         ref={host}
         tabIndex={0}
@@ -165,13 +165,13 @@ export function PlanViewer({
       {hover && roomById.get(hover.id) && (
         <div role="tooltip" className="pointer-events-none absolute z-10 rounded-md border border-line bg-surface px-2.5 py-1.5 shadow-pop"
           style={{ left: hover.x + 14, top: hover.y + 14 }}>
-          <p className="text-[12px] font-semibold text-ink">{roomById.get(hover.id)!.name}</p>
-          <p className="text-[11px] text-muted">{roomById.get(hover.id)!.detail}</p>
+          <p className="text-xs font-medium text-ink">{roomById.get(hover.id)!.name}</p>
+          <p className="text-2xs text-muted">{roomById.get(hover.id)!.detail}</p>
         </div>
       )}
       {legend && <PlanLegend className="absolute bottom-3 left-3" />}
       <div className="pointer-events-none absolute left-3 top-3 flex items-center gap-2">
-        <span className="rounded-md border border-line bg-surface/90 px-2 py-1 text-[11px] font-medium text-muted">
+        <span className="rounded-md border border-line bg-surface/90 px-2 py-1 text-2xs font-medium text-muted">
           North up {unitLabel ? `· ${unitLabel}` : ""}
         </span>
       </div>

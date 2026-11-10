@@ -1,4 +1,4 @@
-import { ArrowRight, Check, CircleSlash, Columns3, Loader2, PencilLine, TriangleAlert, Wand2 } from "lucide-react";
+import { ArrowRight, Check, CircleSlash, Columns3, Loader2, PencilLine, TriangleAlert } from "lucide-react";
 import { VastuGaps } from "../../components/validation/VastuGaps";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
@@ -37,10 +37,10 @@ export function GenerationStatusPage() {
               return (
                 <li key={name} className="flex items-start gap-3">
                   <span className={cx("mt-0.5 flex h-5 w-5 items-center justify-center rounded-full border",
-                    done ? "border-accent bg-accent text-white" : running ? "border-accent text-accent" : "border-line text-transparent")}>
+                    done ? "border-line bg-sunken text-ink" : running ? "border-accent text-accent" : "border-line text-transparent")}>
                     {done ? <Check className="h-3 w-3" /> : running ? <Loader2 className="h-3 w-3 animate-spin" /> : null}
                   </span>
-                  <div className="text-[13px]">
+                  <div className="text-label">
                     <p className={cx(done || running ? "text-ink" : "text-muted")}>{STAGE_LABELS[name]}</p>
                     <p className="text-xs text-muted">
                       {st?.seconds != null && `${st.seconds.toFixed(1)} s`}
@@ -60,7 +60,7 @@ export function GenerationStatusPage() {
               Cancel
             </Button>
           )}
-          {error && <p className="mt-3 text-xs text-warn">Connection issue — retrying… ({error.message})</p>}
+          {error && <p className="mt-3 text-xs text-warn">Connection issue, retrying… ({error.message})</p>}
         </Card>
         <div>{body(job)}</div>
       </div>
@@ -102,7 +102,7 @@ function body(job: Job) {
           <Alert tone="warn" title="Some optional rooms didn't fit">{job.result.dropped_rooms.join("; ")}</Alert>
         )}
         <div className="grid gap-4 md:grid-cols-2">
-          {cands.map((c) => <CandidateCard key={c.plan_id} c={c} jobId={job.id} />)}
+          {cands.map((c, i) => <CandidateCard key={c.plan_id} c={c} jobId={job.id} primary={i === 0} />)}
         </div>
         {job.result.vastu_alternatives_pending && (
           <p className="flex items-center gap-2 text-sm text-muted">
@@ -160,7 +160,7 @@ function body(job: Job) {
   );
 }
 
-function CandidateCard({ c, jobId }: { c: CandidateSummary; jobId: string }) {
+function CandidateCard({ c, jobId, primary = false }: { c: CandidateSummary; jobId: string; primary?: boolean }) {
   const [level, setLevel] = useState("0");
   const levels = Object.keys(c.previews ?? {});
   return (
@@ -174,16 +174,16 @@ function CandidateCard({ c, jobId }: { c: CandidateSummary; jobId: string }) {
           <p className="text-xs text-muted">{c.validation_counts.warning ?? 0} {(c.validation_counts.warning ?? 0) === 1 ? "warning" : "warnings"} · {c.vastu.enabled ? `Vastu: ${c.vastu.met} met · ${c.vastu.partly_met} partly met · ${c.vastu.not_met} not met` : "Vastu off"}</p>
         </div>
         <div className="text-right">
-          <p className="font-display text-2xl leading-none">{Math.round(c.score.total)}</p>
-          <p className="text-[11px] text-muted">preference score</p>
+          <p className="font-display text-2xl leading-none tabular-nums">{Math.round(c.score.total)}</p>
+          <p className="text-2xs text-muted">preference score</p>
         </div>
       </div>
-      <div className="relative mx-4 aspect-[1.2] rounded-lg border border-line bg-[#FCFBF8] p-1.5">
+      <div className="relative mx-4 aspect-[1.2] rounded-lg border border-line bg-paper p-1.5">
         {c.previews?.[level] && <PlanThumb svg={c.previews[level]} className="h-full w-full" />}
         {levels.length > 1 && (
           <div className="absolute right-2 top-2 flex gap-1">
             {levels.map((l) => (
-              <button key={l} onClick={() => setLevel(l)} className={cx("rounded px-2 py-0.5 text-[11px] font-medium",
+              <button key={l} onClick={() => setLevel(l)} className={cx("rounded px-2 py-0.5 text-2xs font-medium",
                 l === level ? "bg-ink text-white" : "bg-surface text-muted shadow-sm")}>{l === "0" ? "G" : `F${l}`}</button>
             ))}
           </div>
@@ -195,7 +195,7 @@ function CandidateCard({ c, jobId }: { c: CandidateSummary; jobId: string }) {
         {c.compromises.length > 0 && (
           <p className="mt-1 line-clamp-2 text-xs text-warn">Trade-offs: {c.compromises.slice(0, 2).join("; ")}</p>
         )}
-        <Link to={`/plans/${c.plan_id}?job=${jobId}`} className={buttonCls("primary", "sm", "mt-3 w-full")}>
+        <Link to={`/plans/${c.plan_id}?job=${jobId}`} className={buttonCls(primary ? "primary" : "secondary", "sm", "mt-4 w-full")}>
           Open in workspace <ArrowRight className="h-4 w-4" />
         </Link>
       </div>
@@ -225,11 +225,11 @@ function Alternatives({ items, projectId, title = "Changes that would work",
   };
   return (
     <section className="mt-6" aria-label={title}>
-      <h3 className="text-sm font-semibold">{title}</h3>
+      <h3 className="text-sm font-medium">{title}</h3>
       <p className="mt-0.5 text-xs text-muted">{intro}</p>
       <ul className="mt-3 grid gap-3 sm:grid-cols-2">
         {items.map((a) => (
-          <li key={a.key} className="flex flex-col rounded-lg border border-accent/30 bg-accent/5 p-3">
+          <li key={a.key} className="flex flex-col rounded-lg border border-line bg-surface p-3">
             <p className="text-sm font-medium">{a.title}</p>
             <p className="mt-0.5 text-xs text-muted">{a.detail}</p>
             <p className="mt-1 text-xs text-ok">
@@ -238,7 +238,7 @@ function Alternatives({ items, projectId, title = "Changes that would work",
             </p>
             {a.dropped_rooms.length > 0 && <p className="mt-0.5 text-xs text-warn">{a.dropped_rooms.join("; ")}</p>}
             <Button className="mt-3 w-full" size="sm" loading={busy === a.key} disabled={busy !== null} onClick={() => apply(a)}>
-              <Wand2 className="h-4 w-4" /> Generate with this change
+              Generate with this change
             </Button>
           </li>
         ))}
@@ -255,13 +255,13 @@ function InfeasibilityReport({ r, alternatives = [], projectId = null }: { r: In
         No partial or invalid drawing is shown. The footprint is {(r.footprint.width_mm / 1000).toFixed(2)} × {(r.footprint.depth_mm / 1000).toFixed(2)} m ({r.footprint.area_m2} m²).
       </Alert>
       {alternatives.length > 0 && <Alternatives items={alternatives} projectId={projectId} />}
-      <h3 className="mt-6 text-sm font-semibold">What would help</h3>
+      <h3 className="mt-6 text-sm font-medium">What would help</h3>
       <ul className="mt-2 space-y-2 text-sm">
         {r.suggestions.map((s) => <li key={s} className="flex gap-2"><ArrowRight className="mt-0.5 h-4 w-4 shrink-0 text-accent" />{s}</li>)}
       </ul>
-      <h3 className="mt-6 text-sm font-semibold">Search details</h3>
+      <h3 className="mt-6 text-sm font-medium">Search details</h3>
       <div className="mt-2 overflow-x-auto">
-        <table className="w-full text-left text-[13px]">
+        <table className="w-full text-left text-label">
           <thead className="text-xs text-muted"><tr><th className="py-1.5 pr-4 font-medium">Floor</th><th className="pr-4 font-medium">Rooms</th><th className="pr-4 font-medium">Min. room area</th><th className="pr-4 font-medium">Layouts tried</th><th className="font-medium">Main blockers</th></tr></thead>
           <tbody className="divide-y divide-line">
             {r.per_floor.map((f) => (

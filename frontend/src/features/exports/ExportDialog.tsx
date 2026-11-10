@@ -55,9 +55,9 @@ export function ExportDialog({ open, onClose, planId, version, floors }: {
           <div className="grid gap-2 sm:grid-cols-2">
             {formats.map((f) => (
               <button key={f.format} type="button" onClick={() => setFmt(f.format)} aria-pressed={fmt === f.format}
-                className={cx("rounded-lg border p-3 text-left text-sm", fmt === f.format ? "border-accent bg-accent-soft" : "border-line hover:border-[#cfccc4]")}>
+                className={cx("rounded-lg border p-3 text-left text-sm", fmt === f.format ? "border-accent bg-accent-soft" : "border-line hover:border-line-strong")}>
                 <span className="flex items-center justify-between font-medium">{f.label} {f.status === "beta" && <Badge tone="warn">beta</Badge>}</span>
-                <span className="text-xs uppercase text-muted">.{f.format}</span>
+                <span className="text-xs text-muted">.{f.format}</span>
               </button>
             ))}
           </div>

@@ -177,7 +177,7 @@ export function WorkspacePage({ demoMode = false }: { demoMode?: boolean }) {
                 const off = hidden.includes(l.key);
                 return (
                   <li key={l.key}>
-                    <button className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-[13px] hover:bg-sunken" aria-pressed={!off}
+                    <button className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-label hover:bg-sunken" aria-pressed={!off}
                       onClick={() => setHidden((h) => (off ? h.filter((x) => x !== l.key) : [...h, l.key]))}>
                       <span className={cx(off && "text-muted line-through")}>{l.label}</span>
                       {off ? <EyeOff className="h-3.5 w-3.5 text-muted" /> : <Eye className="h-3.5 w-3.5 text-accent" />}
@@ -187,7 +187,7 @@ export function WorkspacePage({ demoMode = false }: { demoMode?: boolean }) {
               })}
               {!demoMode && (
                 <li>
-                  <button className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-[13px] hover:bg-sunken" aria-pressed={zones}
+                  <button className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-label hover:bg-sunken" aria-pressed={zones}
                     onClick={() => setZones((z) => !z)}>
                     <span className={cx(!zones && "text-muted")}>Vastu 3×3 grid</span>
                     {zones ? <Eye className="h-3.5 w-3.5 text-accent" /> : <EyeOff className="h-3.5 w-3.5 text-muted" />}
@@ -201,7 +201,7 @@ export function WorkspacePage({ demoMode = false }: { demoMode?: boolean }) {
               {floor.rooms.map((r) => (
                 <li key={r.id}>
                   <button onClick={() => { setSelected(r.id); setTab("properties"); }}
-                    className={cx("flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-[13px]",
+                    className={cx("flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-label",
                       selected === r.id ? "bg-accent-soft text-accent-ink" : "hover:bg-sunken")}>
                     <span className="truncate">{r.name}</span>
                     <span className="shrink-0 text-xs text-muted">{formatArea(r.clear_area_m2, unit)}</span>
@@ -216,7 +216,7 @@ export function WorkspacePage({ demoMode = false }: { demoMode?: boolean }) {
                 {job.result.candidates.map((c) => (
                   <li key={c.plan_id}>
                     <Link to={`/plans/${c.plan_id}?job=${jobId}`} onClick={() => { setVersion(null); setSelected(null); }}
-                      className={cx("flex items-center justify-between rounded-md px-2 py-1.5 text-[13px]", c.plan_id === planId ? "bg-accent-soft text-accent-ink" : "hover:bg-sunken")}>
+                      className={cx("flex items-center justify-between rounded-md px-2 py-1.5 text-label", c.plan_id === planId ? "bg-accent-soft text-accent-ink" : "hover:bg-sunken")}>
                       <span>{c.label}</span><span className="text-xs text-muted">{Math.round(c.score.total)}</span>
                     </Link>
                   </li>
@@ -230,7 +230,7 @@ export function WorkspacePage({ demoMode = false }: { demoMode?: boolean }) {
         {/* canvas: the 2D sheet */}
         <section className={cx("flex flex-col gap-2",
           maximized ? "fixed inset-0 z-40 bg-canvas p-3"
-            : "order-1 h-[70vh] min-h-[460px] lg:sticky lg:top-20 lg:order-2 lg:h-[calc(100vh-9rem)] lg:self-start")}>
+            : "order-1 h-[60vh] min-h-[380px] sm:h-[70vh] sm:min-h-[460px] lg:sticky lg:top-20 lg:order-2 lg:h-[calc(100vh-9rem)] lg:self-start")}>
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs text-muted">{floor.name} · version {version}</span>
             <button type="button" onClick={() => setMaximized((m) => !m)} aria-label={maximized ? "Restore the view" : "Maximise the view"}
@@ -291,7 +291,7 @@ export function WorkspacePage({ demoMode = false }: { demoMode?: boolean }) {
 function Panel({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <div className="card p-3">
-      <h2 className="mb-2 px-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-muted">{title}</h2>
+      <h2 className="mb-2 px-2 section-label">{title}</h2>
       {children}
     </div>
   );
@@ -311,13 +311,13 @@ function RoomProperties({ room, unit, floorRooms, disabled, step, onRename, onMo
   return (
     <div className="space-y-5">
       <div>
-        <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted">{ROOM_LABELS[room.type] ?? room.type}</p>
+        <p className="section-label">{ROOM_LABELS[room.type] ?? room.type}</p>
         <form className="mt-1 flex gap-2" onSubmit={(e) => { e.preventDefault(); if (name.trim() && name !== room.name) onRename(name.trim()); }}>
           <Input value={name} maxLength={40} onChange={(e) => setName(e.target.value)} disabled={disabled} aria-label="Room name" />
           <Button type="submit" size="md" variant="secondary" disabled={disabled || !name.trim() || name === room.name}>Rename</Button>
         </form>
       </div>
-      <dl className="grid grid-cols-2 gap-3 text-[13px]">
+      <dl className="grid grid-cols-2 gap-3 text-label">
         <Stat k="Clear size" v={`${formatLength(room.clear.w, unit)} × ${formatLength(room.clear.h, unit)}`} />
         <Stat k="Clear area" v={formatArea(room.clear_area_m2, unit)} />
         <Stat k="Zone" v={ZONE_NAMES[room.zone] ?? room.zone} />
@@ -330,11 +330,11 @@ function RoomProperties({ room, unit, floorRooms, disabled, step, onRename, onMo
         <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-sunken"><div className={cx("h-full rounded-full", pct > 135 || pct < 85 ? "bg-warn" : "bg-accent")} style={{ width: `${pct / 1.6}%` }} /></div>
       </div>
       <div>
-        <h3 className="text-[13px] font-semibold">Adjust walls</h3>
+        <h3 className="text-label font-medium">Adjust walls</h3>
         <p className="text-xs text-muted">Moves a shared interior wall by {unit === "ft" ? '3"' : "10 cm"}. The server re-checks everything and rejects unsafe edits.</p>
         <ul className="mt-2 space-y-1.5">
           {sides.map((s) => (
-            <li key={s.side} className="flex items-center justify-between text-[13px]">
+            <li key={s.side} className="flex items-center justify-between text-label">
               <span>{s.label}</span>
               <span className="flex gap-1">
                 <Button size="sm" variant="secondary" disabled={disabled} aria-label={`Shrink from ${s.side}`} onClick={() => onMove(s.side, -s.grow)} icon={<Minus className="h-3.5 w-3.5" />} />
@@ -345,7 +345,7 @@ function RoomProperties({ room, unit, floorRooms, disabled, step, onRename, onMo
         </ul>
       </div>
       <div>
-        <h3 className="text-[13px] font-semibold">Swap position</h3>
+        <h3 className="text-label font-medium">Swap position</h3>
         <div className="mt-2 flex gap-2">
           <Select value={swapWith} onChange={(e) => setSwapWith(e.target.value)} disabled={disabled} aria-label="Swap with">
             <option value="">Choose a room…</option>
@@ -369,7 +369,7 @@ function floorTab(f: { level: number; repeats?: number }): string {
 function AreaStatement({ a, unit }: { a: ApartmentSummary; unit: Unit }) {
   return (
     <div className="rounded-xl border border-line p-3">
-      <p className="text-xs font-semibold uppercase tracking-wide text-muted">Area statement · concept</p>
+      <p className="section-label">Area statement · concept</p>
       <dl className="mt-2 grid grid-cols-2 gap-3">
         <Stat k="Flats" v={`${a.flats_per_floor} per floor × ${a.typical_floors} = ${a.total_flats}`} />
         <Stat k="Lifts · staircases" v={`${a.lifts} · ${a.stairs}`} />
@@ -406,7 +406,7 @@ function FloorSummary({ candidate, level }: { candidate: Candidate; level: numbe
   const fp = plan.plot.footprint;
   const [fw, fd] = plan.plot.road_side === "east" || plan.plot.road_side === "west" ? [fp.h, fp.w] : [fp.w, fp.h];
   return (
-    <div className="space-y-4 text-[13px]">
+    <div className="space-y-4 text-label">
       <Alert tone="info" title="Select a room">Click a room on the drawing or in the list to see its dimensions and edit it.</Alert>
       <dl className="grid grid-cols-2 gap-3">
         <Stat k="Plot" v={`${formatLength(plan.plot.frontage_mm, unit)} × ${formatLength(plan.plot.depth_mm, unit)}`} />

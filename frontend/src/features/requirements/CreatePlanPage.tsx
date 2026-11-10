@@ -165,9 +165,9 @@ export function CreatePlanPage() {
           <li key={s}>
             <button onClick={() => (i <= step || stepValid.slice(0, i).every(Boolean)) && setStep(i)}
               aria-current={i === step ? "step" : undefined}
-              className={cx("flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-[13px] font-medium transition-colors",
+              className={cx("flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-label font-medium transition-colors",
                 i === step ? "border-accent bg-accent text-white" : i < step ? "border-accent/30 bg-accent-soft text-accent-ink" : "border-line bg-surface text-muted")}>
-              <span className={cx("flex h-5 w-5 items-center justify-center rounded-full text-[11px]", i === step ? "bg-white/20" : "bg-surface")}>
+              <span className={cx("flex h-5 w-5 items-center justify-center rounded-full text-2xs", i === step ? "bg-white/20" : "bg-surface")}>
                 {i < step && stepValid[i] ? <Check className="h-3 w-3" /> : i + 1}
               </span>
               {s}

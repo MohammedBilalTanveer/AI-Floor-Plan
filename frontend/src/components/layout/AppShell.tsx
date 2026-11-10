@@ -19,8 +19,8 @@ export function Logo({ className }: { className?: string }) {
     <Link to="/" className={cx("flex items-center gap-2.5", className)} aria-label="Planwright home">
       <LogoMark />
       <span className="leading-tight">
-        <span className="block font-display text-[17px] font-semibold tracking-tight">Planwright</span>
-        <span className="block text-[11px] text-muted">AI floor plan generator</span>
+        <span className="block font-display text-lead font-medium">Planwright</span>
+        <span className="hidden text-2xs text-muted sm:block">AI floor plan generator</span>
       </span>
     </Link>
   );
@@ -53,7 +53,7 @@ function UserMenu() {
   return (
     <div ref={ref} className="relative ml-2">
       <button onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open} aria-label={`Account: ${user.name}`}
-        className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full bg-accent-soft text-[13px] font-semibold text-accent-ink ring-1 ring-line hover:ring-accent">
+        className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full bg-sunken text-label font-medium text-ink ring-1 ring-line transition-shadow hover:ring-line-strong">
         {user.avatar_url ? <img src={user.avatar_url} alt="" className="h-full w-full object-cover" referrerPolicy="no-referrer" /> : initials}
       </button>
       {open && (
@@ -61,7 +61,7 @@ function UserMenu() {
           <div className="border-b border-line px-4 py-3">
             <p className="truncate text-sm font-medium">{user.name}</p>
             <p className="truncate text-xs text-muted">{user.email}</p>
-            <p className="mt-1 text-[11px] text-muted">
+            <p className="mt-1 text-2xs text-muted">
               Signed in with {user.providers.map((p) => (p === "google" ? "Google" : "email & password")).join(" + ")}
             </p>
           </div>
@@ -86,7 +86,7 @@ export function AppShell() {
   const isLanding = loc.pathname === "/";
   return (
     <div className="flex min-h-full flex-col">
-      <header className={cx("sticky top-0 z-40 border-b", isLanding ? "border-transparent bg-canvas/85" : "border-line bg-surface/90", "backdrop-blur")}>
+      <header className={cx("sticky top-0 z-40 border-b", isLanding ? "border-line/70 bg-canvas" : "border-line bg-surface")}>
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6">
           <Logo />
           <nav className="flex items-center gap-1 text-sm" aria-label="Main">

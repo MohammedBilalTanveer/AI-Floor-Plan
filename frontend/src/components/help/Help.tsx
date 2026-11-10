@@ -36,7 +36,7 @@ export const useHelp = () => useContext(HelpCtx);
 /** **bold** markup inside help strings */
 function rich(text: string): ReactNode {
   return text.split(/(\*\*[^*]+\*\*)/g).map((part, i) =>
-    part.startsWith("**") ? <strong key={i} className="font-semibold text-ink">{part.slice(2, -2)}</strong> : part);
+    part.startsWith("**") ? <strong key={i} className="font-medium text-ink">{part.slice(2, -2)}</strong> : part);
 }
 
 export function HelpProvider({ topics, groups, children }: {
@@ -121,7 +121,7 @@ function HelpPanel({ topic, topics, groups, canGoBack, onBack, onOpen, onClose }
 
   return (
     <div className="fixed inset-0 z-50">
-      <div className="absolute inset-0 bg-ink/25 backdrop-blur-[1px] motion-safe:animate-fade-in" onClick={onClose} aria-hidden />
+      <div className="absolute inset-0 bg-ink/25 motion-safe:animate-fade-in" onClick={onClose} aria-hidden />
       <aside ref={panel} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="help-title"
         className="absolute inset-y-0 right-0 flex w-full max-w-[440px] flex-col border-l border-line bg-surface shadow-pop outline-none motion-safe:animate-slide-in-right">
         <header className="flex items-center gap-2 border-b border-line px-4 py-3">
@@ -132,7 +132,7 @@ function HelpPanel({ topic, topics, groups, canGoBack, onBack, onOpen, onClose }
           ) : (
             <span className="grid h-7 w-7 place-items-center rounded-full bg-accent-soft text-accent" aria-hidden><Info className="h-4 w-4" /></span>
           )}
-          <p className="min-w-0 flex-1 truncate text-xs font-medium uppercase tracking-wide text-muted">{topic ? topic.group : "Help"}</p>
+          <p className="min-w-0 flex-1 truncate section-label">{topic ? topic.group : "Help"}</p>
           <button type="button" onClick={onClose} className="rounded-md p-1.5 text-muted hover:bg-sunken hover:text-ink" aria-label="Close help">
             <X className="h-4 w-4" />
           </button>
@@ -161,10 +161,10 @@ function TopicView({ topic, topics, onOpen }: { topic: HelpTopic; topics: Record
   return (
     <article>
       <h2 id="help-title" className="font-display text-2xl leading-tight tracking-tight text-ink">{topic.title}</h2>
-      <p className="mt-2 text-[15px] leading-relaxed text-ink">{rich(topic.summary)}</p>
+      <p className="mt-2 text-md leading-relaxed text-ink">{rich(topic.summary)}</p>
 
       <section className="mt-5 rounded-lg border border-accent/20 bg-accent-soft/60 p-3.5">
-        <h3 className="text-xs font-semibold uppercase tracking-wide text-accent-ink">Why this exists</h3>
+        <h3 className="text-xs font-medium text-accent-ink">Why this exists</h3>
         <p className="mt-1 text-sm leading-relaxed text-ink">{rich(topic.why)}</p>
       </section>
 
@@ -174,7 +174,7 @@ function TopicView({ topic, topics, onOpen }: { topic: HelpTopic; topics: Record
 
       {topic.related && topic.related.length > 0 && (
         <section className="mt-7">
-          <h3 className="text-xs font-semibold uppercase tracking-wide text-muted">Related</h3>
+          <h3 className="section-label">Related</h3>
           <div className="mt-2 flex flex-wrap gap-2">
             {topic.related.filter((id) => topics[id]).map((id) => (
               <button key={id} type="button" onClick={() => onOpen(id)}
@@ -204,9 +204,9 @@ function Block({ block }: { block: HelpBlock }) {
     case "table":
       return (
         <div className="overflow-x-auto rounded-lg border border-line">
-          <table className="w-full text-left text-[13px]">
+          <table className="w-full text-left text-label">
             <thead className="bg-sunken text-xs text-muted">
-              <tr>{block.head.map((h, i) => <th key={i} scope="col" className="px-3 py-2 font-semibold">{h}</th>)}</tr>
+              <tr>{block.head.map((h, i) => <th key={i} scope="col" className="px-3 py-2 font-medium">{h}</th>)}</tr>
             </thead>
             <tbody className="divide-y divide-line">
               {block.rows.map((row, i) => (
@@ -222,7 +222,7 @@ function Block({ block }: { block: HelpBlock }) {
     case "example":
       return (
         <div className="rounded-lg border border-line bg-sunken/60 p-3">
-          <p className="text-xs font-semibold uppercase tracking-wide text-muted">Example</p>
+          <p className="section-label">Example</p>
           <p className="mt-1 text-ink">{rich(block.text)}</p>
         </div>
       );
@@ -244,7 +244,7 @@ function IndexView({ topics, groups, onOpen }: { topics: Record<string, HelpTopi
       <div className="mt-5 space-y-5">
         {groups.map((g) => (
           <section key={g.title}>
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-muted">{g.title}</h3>
+            <h3 className="section-label">{g.title}</h3>
             <ul className="mt-1.5 divide-y divide-line rounded-lg border border-line">
               {g.topics.filter((id) => topics[id]).map((id) => (
                 <li key={id}>

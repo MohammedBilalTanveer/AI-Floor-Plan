@@ -27,7 +27,7 @@ function Prov({ req, path }: { req: RequirementsInput; path: string }) {
   return null;
 }
 
-// ------------------------------------------------------------------ Plot
+// Plot
 export function PlotStep({ req, patch, errors }: { req: RequirementsInput; patch: Patch; errors: PlotErrors }) {
   const u = req.plot.unit ?? "unit";
   const area = plotArea(req.plot.width, req.plot.length, req.plot.unit);
@@ -127,7 +127,7 @@ export function PlotStep({ req, patch, errors }: { req: RequirementsInput; patch
   );
 }
 
-// ------------------------------------------------------------------ Building
+// Building
 export function BuildingStep({ req, patch, maxFloors }: { req: RequirementsInput; patch: Patch; maxFloors: number }) {
   const floors = req.building.floors ?? 1;
   const apartment = req.building.house_type === "apartment";
@@ -181,7 +181,7 @@ export function BuildingStep({ req, patch, maxFloors }: { req: RequirementsInput
         </Select>
       </Field>
       {!apartment && <div className="space-y-4 rounded-xl border border-line p-4">
-        <div className="flex items-center gap-2 text-sm font-semibold"><Car className="h-4 w-4 text-accent" /> Parking</div>
+        <div className="flex items-center gap-2 text-sm font-medium"><Car className="h-4 w-4 text-accent" /> Parking</div>
         <Toggle label="Car parking on the ground floor" info="parking" checked={!!req.building.parking}
           description="Needs about 2.7 × 5.0 m on the road side." onChange={(v) => patch((d) => { d.building.parking = v; }, ["building.parking"])} />
         {req.building.parking && (
@@ -194,7 +194,7 @@ export function BuildingStep({ req, patch, maxFloors }: { req: RequirementsInput
   );
 }
 
-// ------------------------------------------------------------------ Rooms
+// Rooms
 const ADDABLE: RoomType[] = ROOM_TYPES.filter((t) => t !== "parking" && t !== "staircase") as RoomType[];
 
 export function RoomsStep({ req, patch, level, setLevel }: { req: RequirementsInput; patch: Patch; level: number; setLevel: (l: number) => void }) {
@@ -252,28 +252,28 @@ export function RoomsStep({ req, patch, level, setLevel }: { req: RequirementsIn
                 <button className="rounded-md border border-line p-1.5 text-muted hover:text-ink disabled:opacity-40" aria-label="More"
                   disabled={r.count >= 8} onClick={() => setRooms((rs) => { rs[i].count = Math.min(8, rs[i].count + 1); return rs; })}><Plus className="h-3.5 w-3.5" /></button>
               </div>
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[13px]">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-label">
                 {r.type === "bedroom" && (
                   <>
-                    <label className="flex items-center gap-1.5"><input type="checkbox" className="accent-[rgb(15_118_110)]" checked={r.attached_bathroom}
+                    <label className="flex items-center gap-1.5"><input type="checkbox" className="accent-accent" checked={r.attached_bathroom}
                       onChange={(e) => setRooms((rs) => { rs[i].attached_bathroom = e.target.checked; return rs; })} /> Attached bath</label>
-                    <label className="flex items-center gap-1.5"><input type="checkbox" className="accent-[rgb(15_118_110)]" checked={r.is_master}
+                    <label className="flex items-center gap-1.5"><input type="checkbox" className="accent-accent" checked={r.is_master}
                       onChange={(e) => setRooms((rs) => { rs.forEach((x, j) => { if (x.type === "bedroom") x.is_master = j === i && e.target.checked; }); return rs; })} /> Master</label>
                   </>
                 )}
                 {DOUBLE_HEIGHT_TYPES.includes(r.type) && fl.level >= 0 && fl.level < (req.building.floors ?? 1) - 1
                   && req.building.house_type !== "flats_per_floor" && !apartment && (
-                  <label className="flex items-center gap-1.5"><input type="checkbox" className="accent-[rgb(15_118_110)]" checked={!!r.double_height}
+                  <label className="flex items-center gap-1.5"><input type="checkbox" className="accent-accent" checked={!!r.double_height}
                     onChange={(e) => setRooms((rs) => { rs[i].double_height = e.target.checked; return rs; })} /> Double height</label>
                 )}
-                <label className="flex items-center gap-1.5"><input type="checkbox" className="accent-[rgb(15_118_110)]" checked={!r.required}
+                <label className="flex items-center gap-1.5"><input type="checkbox" className="accent-accent" checked={!r.required}
                   onChange={(e) => setRooms((rs) => { rs[i].required = !e.target.checked; return rs; })} /> Optional</label>
                 <div className="flex items-center gap-1.5">
                   <span className="text-muted">Target</span>
-                  <NumberInput aria-label="Target area" className="h-8 w-24 text-[13px]" value={r.target_area} suffix={`${unit}²`}
+                  <NumberInput aria-label="Target area" className="h-8 w-24 text-label" value={r.target_area} suffix={`${unit}²`}
                     onChange={(v) => setRooms((rs) => { rs[i].target_area = v; return rs; })} placeholder="auto" />
                 </div>
-                <Select aria-label="Priority" className="h-8 w-28 text-[13px]" value={r.priority}
+                <Select aria-label="Priority" className="h-8 w-28 text-label" value={r.priority}
                   onChange={(e) => setRooms((rs) => { rs[i].priority = e.target.value as RoomRequirement["priority"]; return rs; })}>
                   <option value="high">High priority</option><option value="medium">Medium</option><option value="low">Low</option>
                 </Select>
@@ -314,7 +314,7 @@ function RoomOptionsGuide() {
   );
 }
 
-// ------------------------------------------------------------------ Preferences
+// Preferences
 export function PreferencesStep({ req, patch }: { req: RequirementsInput; patch: Patch }) {
   const p = req.preferences;
   const lvl = (k: "ventilation_priority" | "circulation_priority" | "privacy_priority", label: string, desc: string, info: string) => (

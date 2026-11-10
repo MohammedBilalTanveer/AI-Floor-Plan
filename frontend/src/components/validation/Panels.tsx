@@ -20,7 +20,7 @@ export function ValidationPanel({ findings, valid, onFocus, assumptions = [] }: 
   return (
     <div className="space-y-4">
       <div className={cx("rounded-lg border p-3 text-sm", valid ? "border-ok/30 bg-ok/5" : "border-bad/30 bg-bad/5")}>
-        <p className={cx("font-semibold", valid ? "text-ok" : "text-bad")}>
+        <p className={cx("font-medium", valid ? "text-ok" : "text-bad")}>
           {valid ? "All hard constraints pass" : "Hard constraints failed"}
         </p>
         <p className="mt-0.5 text-xs text-muted">
@@ -37,7 +37,7 @@ export function ValidationPanel({ findings, valid, onFocus, assumptions = [] }: 
               return (
                 <li key={`${f.code}-${i}`} className="flex gap-2.5 py-2">
                   <Icon className={cx("mt-0.5 h-4 w-4 shrink-0", toneText(f.severity))} aria-hidden />
-                  <div className="min-w-0 text-[13px]">
+                  <div className="min-w-0 text-label">
                     <p className="text-ink">{f.message}</p>
                     {f.suggestion && <p className="mt-0.5 text-xs text-muted">Next step: {f.suggestion}</p>}
                     <div className="mt-1 flex flex-wrap gap-1.5">
@@ -53,7 +53,7 @@ export function ValidationPanel({ findings, valid, onFocus, assumptions = [] }: 
               );
             })}
             {sev === "info" && assumptions.map((a) => (
-              <li key={a} className="py-2 text-[13px] text-ink"><Badge tone="accent" className="mr-2">Assumption</Badge>{a}</li>
+              <li key={a} className="py-2 text-label text-ink"><Badge tone="accent" className="mr-2">Assumption</Badge>{a}</li>
             ))}
           </Group>
         );
@@ -71,7 +71,7 @@ function Group({ title, count, sev, children, defaultOpen }: { title: string; co
   return (
     <section>
       <button className="flex w-full items-center justify-between py-1 text-left" onClick={() => setOpen(!open)} aria-expanded={open}>
-        <span className="text-[13px] font-semibold text-ink">{title}</span>
+        <span className="text-label font-medium text-ink">{title}</span>
         <span className="flex items-center gap-2">
           <Badge tone={SEVERITY_META[sev].tone}>{count}</Badge>
           <ChevronDown className={cx("h-4 w-4 text-muted transition-transform", open && "rotate-180")} />
@@ -112,13 +112,13 @@ export function VastuPanel({ report, onFocus }: { report: VastuReport; onFocus?:
     <div className="space-y-3">
       <div className="flex items-center justify-between rounded-lg border border-line bg-sunken/60 p-3">
         <div>
-          <p className="text-[13px] font-semibold">Profile {report.profile_id} v{report.profile_version}</p>
+          <p className="text-label font-medium">Profile {report.profile_id} v{report.profile_version}</p>
           <p className="text-xs text-muted">
             Mode: {VASTU_MODES[(report.strength ?? "balanced") as keyof typeof VASTU_MODES]?.label ?? report.strength}.{" "}
             {VASTU_MODES[(report.strength ?? "balanced") as keyof typeof VASTU_MODES]?.hint} Never overrides hard checks.
           </p>
         </div>
-        {report.score != null && <span className="font-display text-2xl">{Math.round(report.score)}<span className="text-sm text-muted">/100</span></span>}
+        {report.score != null && <span className="font-display text-2xl tabular-nums">{Math.round(report.score)}<span className="text-sm text-muted">/100</span></span>}
       </div>
       <p className="text-xs leading-relaxed text-muted">
         The house is split into nine zones (north-east, south-west, …). A room counts as <b className="font-medium text-ink">met</b> when
@@ -127,7 +127,7 @@ export function VastuPanel({ report, onFocus }: { report: VastuReport; onFocus?:
       {report.gaps && <VastuGaps gaps={report.gaps} />}
       {report.conflicts && report.conflicts.length > 0 && (
         <div className="rounded-lg border border-line bg-sunken/60 p-3">
-          <p className="text-[13px] font-semibold">Competing corners</p>
+          <p className="text-label font-medium">Competing corners</p>
           <ul className="mt-1 list-disc space-y-0.5 pl-4 text-xs text-muted">
             {report.conflicts.map((c) => <li key={c}>{c}</li>)}
           </ul>
@@ -135,12 +135,12 @@ export function VastuPanel({ report, onFocus }: { report: VastuReport; onFocus?:
       )}
       {vastuGroups(report.outcomes).map(([title, items]) => (
         <section key={title}>
-          <h4 className="mt-1 text-[11px] font-semibold uppercase tracking-wide text-muted">{title}</h4>
+          <h4 className="mt-1 section-label">{title}</h4>
           <ul className="divide-y divide-line">
             {items.map((o, i) => (
               <li key={`${o.rule_id}-${i}`} className="py-2.5">
                 <div className="flex items-start justify-between gap-2">
-                  <p className="text-[13px] font-medium text-ink">{o.title}</p>
+                  <p className="text-label font-medium text-ink">{o.title}</p>
                   <Badge tone={OUTCOME[o.outcome].tone}>{OUTCOME[o.outcome].label}</Badge>
                 </div>
                 <p className="mt-0.5 text-xs text-muted">
@@ -184,13 +184,13 @@ function LayoutAnalysis({ metrics, ranking }: { metrics?: LayoutMetrics | null; 
     <div className="space-y-4 rounded-lg border border-line bg-sunken/40 p-3">
       {!!ranking?.length && (
         <div>
-          <p className="text-[13px] font-semibold">Why this layout</p>
+          <p className="text-label font-medium">Why this layout</p>
           <ul className="mt-1 list-disc space-y-0.5 pl-4 text-xs text-muted">{ranking.map((r) => <li key={r}>{r}</li>)}</ul>
         </div>
       )}
       {t && (
         <div>
-          <p className="text-[13px] font-semibold">Where the usable area goes</p>
+          <p className="text-label font-medium">Where the usable area goes</p>
           <div className="mt-2 flex h-2.5 overflow-hidden rounded-full bg-sunken" role="img"
             aria-label={parts.map((p) => `${p.key} ${p.v.toFixed(0)} square metres`).join(", ")}>
             {parts.map((p) => <div key={p.key} className={p.cls} style={{ width: `${(100 * p.v) / (t.net_m2 || 1)}%` }} />)}
@@ -206,7 +206,7 @@ function LayoutAnalysis({ metrics, ranking }: { metrics?: LayoutMetrics | null; 
       )}
       {flagged.length > 0 && (
         <div>
-          <p className="text-[13px] font-semibold">Passages that take more than they need</p>
+          <p className="text-label font-medium">Passages that take more than they need</p>
           <ul className="mt-1 space-y-0.5 text-xs text-muted">
             {flagged.map((s) => (
               <li key={s.room_id}>{s.name} · {s.length_m.toFixed(1)} × {s.width_m.toFixed(1)} m · serves {s.rooms_served} room{s.rooms_served === 1 ? "" : "s"} ({s.purpose}) — {s.unjustified_m2.toFixed(1)} m² more than it needs</li>
@@ -216,7 +216,7 @@ function LayoutAnalysis({ metrics, ranking }: { metrics?: LayoutMetrics | null; 
       )}
       {!!metrics?.deficiencies.length && (
         <div>
-          <p className="text-[13px] font-semibold">Things to know</p>
+          <p className="text-label font-medium">Things to know</p>
           <ul className="mt-1 space-y-0.5 text-xs">
             {metrics.deficiencies.map((d) => <li key={d.code + d.message} className={d.severity === "major" ? "text-warn" : "text-muted"}>{d.severity === "major" ? "Major: " : ""}{d.message}</li>)}
           </ul>
@@ -232,8 +232,8 @@ export function ScorePanel({ score, metrics, ranking, trace }: {
   return (
     <div className="space-y-3">
       <div className="flex items-baseline justify-between">
-        <p className="text-[13px] font-semibold">Preference score</p>
-        <p className="font-display text-2xl">{Math.round(score.total)}<span className="text-sm text-muted">/100</span></p>
+        <p className="text-label font-medium">Preference score</p>
+        <p className="font-display text-2xl tabular-nums">{Math.round(score.total)}<span className="text-sm text-muted">/100</span></p>
       </div>
       {score.functional != null && (
         <p className="text-xs text-muted">
@@ -245,7 +245,7 @@ export function ScorePanel({ score, metrics, ranking, trace }: {
       <LayoutAnalysis metrics={metrics} ranking={ranking} />
       {trace && trace.length > 0 && (
         <section>
-          <h4 className="text-[11px] font-semibold uppercase tracking-wide text-muted">Why this layout</h4>
+          <h4 className="section-label">Why this layout</h4>
           <ul className="mt-1 list-disc space-y-1 pl-4 text-xs text-muted">
             {trace.map((t) => <li key={t}>{t}</li>)}
           </ul>
@@ -255,7 +255,7 @@ export function ScorePanel({ score, metrics, ranking, trace }: {
       <ul className="space-y-3">
         {score.components.map((c) => (
           <li key={c.key}>
-            <div className="flex justify-between text-[13px]">
+            <div className="flex justify-between text-label">
               <span className="font-medium">{c.label}</span>
               <span className="tabular-nums text-muted">{Math.round(c.score)} · w {c.weight.toFixed(2)}</span>
             </div>

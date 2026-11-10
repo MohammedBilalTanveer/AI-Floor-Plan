@@ -20,7 +20,7 @@ export const HELP_GROUPS: { title: string; topics: string[] }[] = [
 ];
 
 export const HELP_TOPICS: Record<string, HelpTopic> = {
-  // ------------------------------------------------------------------ getting started
+  // getting started
   "quick-plan": t({
     id: "quick-plan", group: "Getting started", title: "The quick plan page",
     summary: "Six short answers on one page are enough for a first set of plans.",
@@ -74,7 +74,7 @@ export const HELP_TOPICS: Record<string, HelpTopic> = {
     related: ["labels", "overview"],
   }),
 
-  // ------------------------------------------------------------------ plot
+  // plot
   "step-plot": t({
     id: "step-plot", group: "1 · Plot", title: "Step 1 — Your plot",
     summary: "Tell us the size of the land and which side the road is on.",
@@ -194,7 +194,7 @@ export const HELP_TOPICS: Record<string, HelpTopic> = {
     blocks: [p("Optional. If left empty it's named from the plot, e.g. “30×40 ft east-facing house”.")],
   }),
 
-  // ------------------------------------------------------------------ building
+  // building
   "step-building": t({
     id: "step-building", group: "2 · Building", title: "Step 2 — The building",
     summary: "Choose how many floors and whether you want a car parking space.",
@@ -278,7 +278,7 @@ export const HELP_TOPICS: Record<string, HelpTopic> = {
     ],
   }),
 
-  // ------------------------------------------------------------------ rooms
+  // rooms
   "step-rooms": t({
     id: "step-rooms", group: "3 · Rooms", title: "Step 3 — Rooms per floor",
     summary: "List the rooms you want on each floor. Use a quick-start preset or add rooms one by one.",
@@ -397,7 +397,7 @@ export const HELP_TOPICS: Record<string, HelpTopic> = {
     related: ["target-area", "optional-room"],
   }),
 
-  // ------------------------------------------------------------------ preferences
+  // preferences
   "step-preferences": t({
     id: "step-preferences", group: "4 · Preferences", title: "Step 4 — Design preferences",
     summary: "Optional wishes that decide which valid plans are shown first.",
@@ -452,7 +452,7 @@ export const HELP_TOPICS: Record<string, HelpTopic> = {
     blocks: [p("**High** keeps bedrooms away from the living room where possible.")],
   }),
 
-  // ------------------------------------------------------------------ review
+  // review
   "step-review": t({
     id: "step-review", group: "5 · Review", title: "Step 5 — Review & generate",
     summary: "The server checks your answers before anything is drawn.",

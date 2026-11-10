@@ -17,7 +17,7 @@ export function VastuGaps({ gaps, limit }: { gaps: VastuGap[]; limit?: number })
         const shown = limit ? items.slice(0, limit) : items;
         return (
           <div key={key}>
-            <p className={`text-xs font-semibold ${tone}`}>{title} ({items.length})</p>
+            <p className={`text-xs font-medium ${tone}`}>{title} ({items.length})</p>
             <ul className={`list-disc space-y-0.5 pl-4 text-xs ${tone}`}>
               {shown.map((g) => <li key={g.title + g.text}>{g.text}</li>)}
               {items.length > shown.length && <li className="list-none text-muted">and {items.length - shown.length} more (Vastu tab)</li>}

@@ -1,4 +1,4 @@
-import { CircleAlert, CircleHelp, RotateCcw, SlidersHorizontal, Wand2 } from "lucide-react";
+import { CircleAlert, CircleHelp, RotateCcw, SlidersHorizontal } from "lucide-react";
 import { BasementOptions } from "./BasementOptions";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
@@ -93,13 +93,13 @@ function Section({ n, title, info, children, part, active, onActivate, preview }
       onFocusCapture={() => onActivate(part)} onPointerDownCapture={() => onActivate(part)}
       onMouseEnter={() => { dwell.current = window.setTimeout(() => onActivate(part), DWELL_MS); }}
       onMouseLeave={() => window.clearTimeout(dwell.current)}
-      className="border-b border-line py-5 first:pt-0 last:border-0">
-      <h2 className="mb-3 flex items-center gap-2 text-[15px] font-semibold">
-        <span className={cx("flex h-6 w-6 items-center justify-center rounded-full text-[12px] transition-colors",
-          active ? "bg-accent text-white" : "bg-accent-soft text-accent-ink")}>{n}</span>
-        <span className={cx(active && "text-accent-ink")}>{title}</span>
+      className="border-b border-line py-6 first:pt-0 last:border-0">
+      <h2 className="mb-4 flex items-center gap-2.5 text-md font-medium text-ink">
+        <span className={cx("flex h-6 w-6 items-center justify-center rounded-full text-xs tabular-nums transition-colors",
+          active ? "bg-accent text-white" : "bg-sunken text-muted")}>{n}</span>
+        <span>{title}</span>
         {info && <InfoButton topic={info} />}
-        {active && SHOW_FORM_PICTURES && <span className="ml-auto hidden text-[11px] font-normal text-muted lg:inline">shown in the preview →</span>}
+        {active && SHOW_FORM_PICTURES && <span className="ml-auto hidden text-2xs font-normal text-muted lg:inline">shown in the preview →</span>}
       </h2>
       {children}
       {active && preview && SHOW_FORM_PICTURES && <div className="mt-4 max-w-sm lg:hidden">{preview}</div>}
@@ -112,13 +112,13 @@ function PreviewCard({ active, onPick, children }: { active: Part; onPick: (p: P
   return (
     <section aria-label="Preview" className="card p-4">
       <div className="flex items-baseline justify-between gap-2">
-        <h2 className="text-[13px] font-semibold">How it will look</h2>
-        <span className="text-[11px] text-muted">follows your answers</span>
+        <h2 className="text-label font-medium">How it will look</h2>
+        <span className="text-2xs text-muted">follows your answers</span>
       </div>
       <div className="mt-2 flex flex-wrap gap-1" role="tablist" aria-label="Preview of">
         {PARTS.map((p) => (
           <button key={p.key} type="button" role="tab" aria-selected={active === p.key} onClick={() => onPick(p.key)}
-            className={cx("rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors",
+            className={cx("rounded-full border px-2.5 py-0.5 text-2xs font-medium transition-colors",
               active === p.key ? "border-accent bg-accent text-white" : "border-line text-muted hover:text-ink")}>
             {p.label}
           </button>
@@ -265,8 +265,8 @@ export function QuickPlanPage() {
       <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="eyebrow">New concept plan · Quick</p>
-          <h1 className="mt-1 font-display text-3xl tracking-tight">Plan your home on one page</h1>
-          <p className="mt-1.5 max-w-xl text-sm text-muted">Answer six questions — or describe your home in a sentence and press Extract.</p>
+          <h1 className="mt-1 font-display text-2xl tracking-tight sm:text-3xl">Plan your home on one page</h1>
+          <p className="mt-2 max-w-xl text-sm text-muted">Answer six questions, or describe your home in a sentence and press Extract</p>
         </div>
         <div className="flex flex-wrap items-center gap-1">
           <Link to="/new/advanced" className={buttonCls("ghost", "sm")}><SlidersHorizontal className="h-3.5 w-3.5" /> Advanced (5 steps)</Link>
@@ -405,7 +405,7 @@ export function QuickPlanPage() {
                 if (isParkingBasement(req, f.level) && f.rooms.length === 0) {
                   return (
                     <div key={f.level} className="rounded-xl border border-line bg-sunken/40 p-3.5">
-                      <p className="text-sm font-semibold">Basement · parking only</p>
+                      <p className="text-sm font-medium">Basement · parking only</p>
                       <p className="mt-1 text-xs text-muted">
                         Kept for cars, with the staircase{req.building.lift ? " and lift" : ""}. Nothing to choose here; pick
                         "Parking + store" above to add a store beside the cars.
@@ -416,7 +416,7 @@ export function QuickPlanPage() {
                 if (isStiltGround(req, f.level)) {
                   return (
                     <div key={f.level} className="rounded-xl border border-line bg-sunken/40 p-3.5">
-                      <p className="text-sm font-semibold">Ground floor · parking</p>
+                      <p className="text-sm font-medium">Ground floor · parking</p>
                       <p className="mt-1 text-xs text-muted">
                         {kind === "apartment"
                           ? "Stilt parking for the building, with the entrance lobby, staircases and lifts. Nothing to choose here."
@@ -435,24 +435,24 @@ export function QuickPlanPage() {
                   JSON.stringify(below.rooms) === JSON.stringify(f.rooms);
                 return (
                   <div key={f.level} className={cx("rounded-xl border p-3.5", missing ? "border-bad/50" : "border-line")}>
-                    <p className="text-sm font-semibold">{label}</p>
+                    <p className="text-sm font-medium">{label}</p>
                     <div className="mt-2 flex flex-wrap gap-1.5" role="radiogroup" aria-label={`${label} rooms`}>
                       {(kind === "apartment" ? ["1bhk", "2bhk", "3bhk"] : presetsFor(f.level)).map((k) => (
                         <button key={k} type="button" role="radio" aria-checked={current === k} onClick={() => setPreset(f.level, k)}
-                          className={cx("rounded-full border px-3 py-1 text-[13px] font-medium transition-colors",
+                          className={cx("rounded-full border px-3 py-1 text-label font-medium transition-colors",
                             current === k ? "border-accent bg-accent text-white" : "border-line bg-surface text-muted hover:text-ink")}>
                           {PRESETS[k].label}
                         </button>
                       ))}
                       {f.level >= 2 && below && below.rooms.length > 0 && (
                         <button type="button" role="radio" aria-checked={same} onClick={() => sameAsBelow(f.level)}
-                          className={cx("rounded-full border px-3 py-1 text-[13px] font-medium transition-colors",
+                          className={cx("rounded-full border px-3 py-1 text-label font-medium transition-colors",
                             same ? "border-accent bg-accent text-white" : "border-line bg-surface text-muted hover:text-ink")}>
                           Same as {floorName(f.level - 1).toLowerCase()}
                         </button>
                       )}
                       {f.rooms.length > 0 && !current && !same && (
-                        <span className="rounded-full border border-accent bg-accent-soft px-3 py-1 text-[13px] font-medium text-accent-ink">Your own mix</span>
+                        <span className="rounded-full border border-accent bg-accent-soft px-3 py-1 text-label font-medium text-accent-ink">Your own mix</span>
                       )}
                     </div>
                     <p className={cx("mt-2 text-xs", missing ? "font-medium text-bad" : "text-muted")}>
@@ -460,7 +460,7 @@ export function QuickPlanPage() {
                     </p>
                     {canDouble && (
                       <label className="mt-2 flex items-center gap-1.5 text-xs text-muted">
-                        <input type="checkbox" className="accent-[rgb(15_118_110)]" checked={!!f.rooms[hall].double_height}
+                        <input type="checkbox" className="accent-accent" checked={!!f.rooms[hall].double_height}
                           onChange={(e) => patch((d) => {
                             d.floors = roomFloors(d);
                             d.floors.find((x) => x.level === f.level)!.rooms[hall].double_height = e.target.checked;
@@ -535,13 +535,13 @@ export function QuickPlanPage() {
                 title={problems.status === "invalid" ? "This can't work as entered" : "Before we can draw"} />
               <ul className="divide-y divide-line rounded-xl border border-line bg-surface">
                 {problems.questions.map((q) => (
-                  <li key={q.id} className="flex gap-2.5 p-3 text-[13px]">
+                  <li key={q.id} className="flex gap-2.5 p-3 text-label">
                     <CircleAlert className="mt-0.5 h-4 w-4 shrink-0 text-warn" aria-hidden />
                     <span>{q.question}</span>
                   </li>
                 ))}
                 {problems.findings.filter((f) => f.severity === "fail").map((f, i) => (
-                  <li key={i} className="flex gap-2 p-3 text-[13px]">
+                  <li key={i} className="flex gap-2 p-3 text-label">
                     <Badge tone={SEVERITY_META[f.severity].tone}>{SEVERITY_META[f.severity].label}</Badge>
                     <span>{f.message}{f.suggestion && <span className="text-muted"> — {f.suggestion}</span>}</span>
                   </li>
@@ -555,7 +555,7 @@ export function QuickPlanPage() {
 
           <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-5">
             <p className="max-w-sm text-xs text-muted">You get the <b className="font-medium text-ink">3–4 best plans</b>, each checked for room sizes, doors, access and stairs.</p>
-            <Button size="lg" icon={<Wand2 className="h-4 w-4" />} loading={submitting} onClick={generate}>Generate plans</Button>
+            <Button size="lg" loading={submitting} onClick={generate} className="w-full sm:w-auto">Generate plans</Button>
           </div>
         </div>
 

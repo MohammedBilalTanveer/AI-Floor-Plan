@@ -62,7 +62,7 @@ export function ServerWakeGate({ children }: { children: ReactNode }) {
       {visible && (
         <div
           className={cx(
-            "fixed inset-0 z-[60] overflow-y-auto bg-canvas/85 backdrop-blur-sm transition-opacity duration-500",
+            "fixed inset-0 z-[60] overflow-y-auto bg-canvas transition-opacity duration-300",
             phase === "leaving" ? "opacity-0" : "opacity-100",
           )}
           role="alertdialog"
@@ -110,7 +110,7 @@ export function WakeCard({ phase, down, onSkip }: { phase: Phase; down: boolean;
   const brand = (
     <div className="mx-auto mb-5 flex w-fit items-center gap-2.5">
       <LogoMark />
-      <span className="font-display text-[17px] font-semibold tracking-tight text-ink">Planwright</span>
+      <span className="font-display text-lead font-medium text-ink">Planwright</span>
     </div>
   );
 
@@ -135,7 +135,6 @@ export function WakeCard({ phase, down, onSkip }: { phase: Phase; down: boolean;
     <>
       {brand}
       <div className="relative mx-auto grid h-16 w-16 place-items-center">
-        {!ok && <span className="absolute inset-0 rounded-full bg-accent/15 motion-safe:animate-ping" aria-hidden />}
         <span className={cx("relative grid h-16 w-16 place-items-center rounded-full", ok ? "bg-ok/15 text-ok" : "bg-accent-soft text-accent")}>
           {ok ? <Check className="h-8 w-8" strokeWidth={3} aria-hidden /> : <Moon className="h-7 w-7" aria-hidden />}
         </span>

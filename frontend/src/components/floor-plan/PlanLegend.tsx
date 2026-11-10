@@ -59,9 +59,9 @@ export function PlanLegend({ className }: { className?: string }) {
     });
   };
   return (
-    <div className={cx("pointer-events-auto max-w-[19rem] rounded-lg border border-line bg-surface/95 shadow-card backdrop-blur", className)}>
+    <div className={cx("pointer-events-auto max-w-[19rem] rounded-lg border border-line bg-surface shadow-card", className)}>
       <button type="button" onClick={toggle} aria-expanded={open}
-        className="flex w-full items-center gap-2 px-3 py-2 text-left text-[12px] font-semibold text-ink">
+        className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-medium text-ink">
         <BookOpen className="h-3.5 w-3.5 text-accent" aria-hidden />
         How to read this plan
         <ChevronDown className={cx("ml-auto h-3.5 w-3.5 text-muted transition-transform", open && "rotate-180")} aria-hidden />
@@ -72,8 +72,8 @@ export function PlanLegend({ className }: { className?: string }) {
             <li key={it.label} className="flex items-start gap-2.5">
               <svg viewBox="0 0 24 24" className="mt-0.5 h-5 w-6 shrink-0" aria-hidden>{ICONS[it.icon]}</svg>
               <span className="min-w-0">
-                <span className="block text-[12px] font-medium leading-tight text-ink">{it.label}</span>
-                <span className="block text-[11px] leading-snug text-muted">{it.hint}</span>
+                <span className="block text-xs font-medium leading-tight text-ink">{it.label}</span>
+                <span className="block text-2xs leading-snug text-muted">{it.hint}</span>
               </span>
             </li>
           ))}

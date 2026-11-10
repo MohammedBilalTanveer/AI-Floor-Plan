@@ -64,12 +64,12 @@ export function ActionButtons({ action, onAction, running, onRun }: {
   return (
     <div className="flex items-end gap-2">
       <button type="button" onClick={onRun} aria-pressed={running} title="Run (Shift)"
-        className={cx("h-12 w-12 select-none rounded-full border-2 text-[11px] font-semibold shadow-lg backdrop-blur-sm",
+        className={cx("h-12 w-12 select-none rounded-full border-2 text-2xs font-medium shadow-lg backdrop-blur-sm",
           running ? "border-accent bg-accent text-white" : "border-white/60 bg-ink/35 text-white")}>
         Run
       </button>
       <div className="flex flex-col items-center gap-1">
-        {action && <span className="max-w-[9rem] rounded bg-ink/75 px-1.5 py-0.5 text-center text-[10px] leading-tight text-white">{action}</span>}
+        {action && <span className="max-w-[9rem] rounded bg-ink/75 px-1.5 py-0.5 text-center text-2xs leading-tight text-white">{action}</span>}
         <button type="button" onClick={onAction} disabled={!action} aria-label={action ? `E: ${action}` : "E: nothing to do here"}
           title={action ? `E: ${action}` : "E: walk up to the lift or the stairs"}
           className={cx("h-16 w-16 select-none rounded-full border-2 text-xl font-bold shadow-lg backdrop-blur-sm",

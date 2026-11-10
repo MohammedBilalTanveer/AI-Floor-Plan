@@ -11,9 +11,9 @@ const ROT: Record<Direction, number> = { south: 0, west: 90, north: 180, east: -
 function Figure({ title, caption, children }: { title: string; caption?: string; children: React.ReactNode }) {
   return (
     <figure className="rounded-xl border border-line bg-sunken/40 p-2">
-      <figcaption className="mb-1.5 px-0.5 text-[11px] font-semibold uppercase tracking-[0.1em] text-muted">{title}</figcaption>
+      <figcaption className="mb-1.5 px-0.5 section-label">{title}</figcaption>
       {children}
-      {caption && <p className="mt-1.5 px-0.5 text-[11px] leading-snug text-muted">{caption}</p>}
+      {caption && <p className="mt-1.5 px-0.5 text-2xs leading-snug text-muted">{caption}</p>}
     </figure>
   );
 }
@@ -27,15 +27,15 @@ export function PreviewFrame({ subtitle, children }: { subtitle?: string; childr
   return (
     <section aria-label="Preview" className="card p-4">
       <div className="flex items-baseline justify-between gap-2">
-        <h2 className="text-[13px] font-semibold">How it will look</h2>
-        {subtitle && <span className="text-[11px] text-muted">{subtitle}</span>}
+        <h2 className="text-label font-medium">How it will look</h2>
+        {subtitle && <span className="text-2xs text-muted">{subtitle}</span>}
       </div>
       <div aria-live="polite" className="mt-3 space-y-3">{children}</div>
     </section>
   );
 }
 
-// ---------------------------------------------------------------- the plot, alone or in its street
+// the plot, alone or in its street
 /** The plot as entered (its proportions, setbacks and corner points), north up, with the road on its side. */
 export function PlotSketch({ plot, street = false }: { plot: PlotInput; street?: boolean }) {
   const unit = plot.unit ?? "ft";
@@ -148,7 +148,7 @@ export function StreetReference({ plot }: { plot: PlotInput }) {
   );
 }
 
-// ---------------------------------------------------------------- floors, as an elevation
+// floors, as an elevation
 export function FloorsReference({ storeys, kind, basement, lift }: { storeys: number; kind: HouseType; basement: boolean; lift: boolean }) {
   const stilt = kind === "stilt" || kind === "apartment";
   const many = storeys > 7;
@@ -208,7 +208,7 @@ export function FloorsReference({ storeys, kind, basement, lift }: { storeys: nu
   );
 }
 
-// ---------------------------------------------------------------- examples rendered by Planwright
+// examples rendered by Planwright
 const TYPE_PICTURES: Record<HouseType, string> = {
   independent: "independent", duplex: "duplex", triplex: "triplex", stilt: "stilt",
   flats_per_floor: "flats_per_floor", twin: "twin", apartment: "apartment",
@@ -220,7 +220,7 @@ export function TypeReference({ kind, label }: { kind: HouseType; label: string 
   const name = TYPE_PICTURES[kind];
   return (
     <Figure title={label} caption="An example Planwright drew for this type; yours follows your plot and rooms.">
-      <div className="mb-1.5 inline-flex rounded-md border border-line bg-surface p-0.5 text-[11px]" role="radiogroup" aria-label="Example view">
+      <div className="mb-1.5 inline-flex rounded-md border border-line bg-surface p-0.5 text-2xs" role="radiogroup" aria-label="Example view">
         {(["outside", "inside"] as const).map((v) => (
           <button key={v} type="button" role="radio" aria-checked={view === v} onClick={() => setView(v)}
             className={cx("rounded px-2 py-0.5 font-medium", view === v ? "bg-accent text-white" : "text-muted hover:text-ink")}>
@@ -252,7 +252,7 @@ export function RoomsReference({ preset }: { preset: string | null }) {
   );
 }
 
-// ---------------------------------------------------------------- Vastu directions
+// Vastu directions
 const VASTU: [string, string][] = [
   ["NW", "Guests · store"], ["N", "Entrance · living"], ["NE", "Pooja · water"],
   ["W", "Dining · study"], ["C", "Open centre"], ["E", "Entrance · living"],

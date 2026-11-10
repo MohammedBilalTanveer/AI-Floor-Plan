@@ -15,7 +15,7 @@ function Preview({ pts, unit }: { pts: [number, number][]; unit: string }) {
   // y grows away from the road, so flip it: the road is at the bottom of the drawing
   const P = (p: [number, number]) => `${p[0] - minx},${maxy - p[1]}`;
   return (
-    <svg viewBox={`${-pad} ${-pad} ${w + 2 * pad} ${h + 2 * pad}`} className="h-48 w-full rounded-lg border border-line bg-[#FCFBF8]"
+    <svg viewBox={`${-pad} ${-pad} ${w + 2 * pad} ${h + 2 * pad}`} className="h-48 w-full rounded-lg border border-line bg-paper"
       role="img" aria-label={`Plot outline with ${pts.length} corners`}>
       <polygon points={pts.map(P).join(" ")} fill="#EEF6F2" stroke="#0F766E" strokeWidth={Math.max(w, h) / 150} />
       <line x1={-pad * 0.6} x2={w + pad * 0.6} y1={h + pad * 0.55} y2={h + pad * 0.55} stroke="#9AA4AD" strokeWidth={Math.max(w, h) / 90} />
@@ -46,7 +46,7 @@ export function OutlineEditor({ req, patch, error }: { req: RequirementsInput; p
         <ol className="space-y-2" aria-label="Plot corners">
           {pts.map((p, i) => (
             <li key={i} className="grid grid-cols-[1.5rem_1fr_1fr_auto] items-center gap-2">
-              <span className="text-xs font-semibold text-muted">{i + 1}</span>
+              <span className="text-xs font-medium text-muted">{i + 1}</span>
               <NumberInput aria-label={`Corner ${i + 1} across`} value={p[0]} suffix={u}
                 onChange={(v) => set((o) => { o[i] = [v ?? 0, o[i][1]]; return o; })} />
               <NumberInput aria-label={`Corner ${i + 1} back`} value={p[1]} suffix={u}

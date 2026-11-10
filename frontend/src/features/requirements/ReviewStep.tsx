@@ -55,7 +55,7 @@ export function ReviewStep({ req, validation, loading, error, goto, toggleAssump
       </Summary>
 
       <section aria-live="polite">
-        <h3 className="mb-2 text-sm font-semibold">Server check</h3>
+        <h3 className="mb-2 text-sm font-medium">Server check</h3>
         {error ? (
           <Alert tone="bad" title="Can't validate right now">{error}</Alert>
         ) : loading && !validation ? (
@@ -71,14 +71,14 @@ export function ReviewStep({ req, validation, loading, error, goto, toggleAssump
             {validation.questions.length > 0 && (
               <ul className="divide-y divide-line rounded-xl border border-line bg-surface">
                 {validation.questions.map((q) => (
-                  <li key={q.id} className="flex items-start justify-between gap-3 p-3 text-[13px]">
+                  <li key={q.id} className="flex items-start justify-between gap-3 p-3 text-label">
                     <div className="flex gap-2.5">
                       <CircleAlert className="mt-0.5 h-4 w-4 shrink-0 text-warn" aria-hidden />
                       <span>{q.question}</span>
                     </div>
                     {q.kind === "confirm" ? (
                       <label className="flex shrink-0 items-center gap-1.5 text-xs font-medium">
-                        <input type="checkbox" className="accent-[rgb(15_118_110)]"
+                        <input type="checkbox" className="accent-accent"
                           checked={req.confirmed_assumptions.includes(q.id.replace("confirm:", ""))}
                           onChange={(e) => toggleAssumption(q.id.replace("confirm:", ""), e.target.checked)} />
                         I understand
@@ -92,8 +92,8 @@ export function ReviewStep({ req, validation, loading, error, goto, toggleAssump
             )}
             {validation.assumptions.filter((a) => !a.requires_confirmation || a.confirmed).length > 0 && (
               <div>
-                <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted">Assumptions (shown on the plan report)</p>
-                <ul className="space-y-1.5 text-[13px]">
+                <p className="mb-1.5 section-label">Assumptions (shown on the plan report)</p>
+                <ul className="space-y-1.5 text-label">
                   {validation.assumptions.filter((a) => !a.requires_confirmation || a.confirmed).map((a) => (
                     <li key={a.id} className="flex gap-2"><Badge tone="accent">{a.confirmed ? "confirmed" : "assumed"}</Badge><span>{a.message}</span></li>
                   ))}
@@ -101,7 +101,7 @@ export function ReviewStep({ req, validation, loading, error, goto, toggleAssump
               </div>
             )}
             {validation.findings.length > 0 && (
-              <ul className="space-y-1.5 text-[13px]">
+              <ul className="space-y-1.5 text-label">
                 {validation.findings.map((f, i) => {
                   const m = SEVERITY_META[f.severity];
                   return <li key={i} className="flex gap-2"><Badge tone={m.tone}>{m.label}</Badge><span>{f.message}{f.suggestion && <span className="text-muted"> — {f.suggestion}</span>}</span></li>;
@@ -119,10 +119,10 @@ function Summary({ title, onEdit, children }: { title: string; onEdit: () => voi
   return (
     <div className="rounded-xl border border-line bg-surface p-4">
       <div className="mb-2 flex items-center justify-between">
-        <h3 className="text-sm font-semibold">{title}</h3>
+        <h3 className="text-sm font-medium">{title}</h3>
         <button className="text-xs font-medium text-accent hover:underline" onClick={onEdit}>Edit</button>
       </div>
-      <dl className="space-y-1.5 text-[13px]">{children}</dl>
+      <dl className="space-y-1.5 text-label">{children}</dl>
     </div>
   );
 }
