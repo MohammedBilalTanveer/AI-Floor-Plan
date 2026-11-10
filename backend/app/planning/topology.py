@@ -36,6 +36,7 @@ from app.planning.tree import (
     Node,
     Split,
     canonical_signature,
+    leaves,
     mirror,
     potential_adjacencies,
     signature,
@@ -1009,6 +1010,158 @@ def _rear_landing_family(rooms: list[RoomInstance], level: int, fp_w_mm: float, 
     return out
 
 
+GRID = "vastu-grid"
+GRID_MAX = 24  # Vastu-grid arrangements solved on top of the usual ones
+GRID_KEEP = 8  # best zone assignments turned into arrangements (each with a couple of hall layouts)
+GRID_SIDES = ("left", "mid", "right")
+SMALL_TYPES = ("bathroom", "store", "pooja", "utility")  # may share a zone with another room
+
+
+def _vastu_grid_family(rooms: list[RoomInstance], level: int, wall: WallSpec,
+                       seeds: tuple[str, str, str] | None, entry_hub: str | None) -> list[LayoutVariant]:
+    """The floor laid out on the Vastu map itself: a 3 x 3 grid of zones (front / middle / rear rows, left / middle /
+    right columns, read in the plot's real directions), every room with a Vastu rule in the best zone left for it
+    (heaviest rule first), what must face the road (the car parking, the entrance lobby or hall) in the front row in
+    every way it can, the halls in the zones left over so each room opens off one. Each row is a band of the house
+    across its width; the solver sizes them. Only a few best assignments are kept: they are tried on top of the usual
+    arrangements, never instead of them."""
+    if seeds is None or level < 0:
+        return []
+    from app.rules.vastu import load_profile, rule_targets
+
+    rmap = {r.id: r for r in rooms}
+    zs = ZoneSeeds(*seeds, rmap)
+    rules = [r for r in load_profile(seeds[2])["rules"] if r["applies_to"] not in ("main_entrance", "centre")]
+
+    def rule_of(r: RoomInstance) -> dict | None:
+        return next((x for x in rules if rule_targets(x, r.type, r.is_master)), None)
+
+    core = stair_lobby(rooms)
+    # (key, group or room id, rule, front only, small)
+    items: list[tuple[str, object, dict | None, bool, bool]] = []
+    for g in _groups(rooms, set(), wall):
+        first = rmap[g.ids[0]]
+        front = level == 0 and g.kind == "lobbycore" and core is not None and entry_hub == core.id
+        items.append((g.ids[0], g, rule_of(first), front, first.type in SMALL_TYPES and g.kind == "single"))
+    for r in rooms:
+        if r.type == "parking":
+            items.append((r.id, r.id, rule_of(r), level == 0, False))
+    hubs = [r for r in rooms if r.type in HUB_TYPES and (core is None or r.id != core.id)]
+    for h in hubs:
+        if h.type == "living":
+            items.append((h.id, h.id, rule_of(h), level == 0 and entry_hub == h.id, False))
+    halls = [h for h in hubs if h.type != "living"]
+    cells = [(pos, side) for pos in CELL_POS for side in GRID_SIDES]
+
+    def fit(rule: dict | None, cell: tuple[str, str]) -> int:
+        return ZoneSeeds.fit(rule, zs.zone(cell[1], cell[0])) if rule else 0
+
+    weight = {it[0]: (it[2]["weight"] if it[2] else 0.5) for it in items}
+    fronts = [it for it in items if it[3]]
+    others = sorted((it for it in items if not it[3]), key=lambda it: (-weight[it[0]], it[0]))
+    front_cells = [c for c in cells if c[0] == "front"]
+    assignments: list[tuple[float, dict]] = []
+    for perm in (itertools.permutations(front_cells, len(fronts)) if len(fronts) <= 3 else []):
+        grid: dict[tuple[str, str], list] = {c: [] for c in cells}
+        score = 0.0
+        for it, c in zip(fronts, perm):
+            grid[c].append(it)
+            score += weight[it[0]] * fit(it[2], c)
+        for it in others:
+            free = [c for c in cells if not grid[c]]
+            if it[4]:  # a small room may also share a zone with one room that is not a fixed front item
+                free += [c for c in cells if len(grid[c]) == 1 and not grid[c][0][3] and not grid[c][0][4]]
+            if not free:
+                free = cells
+            best = max(free, key=lambda c: (fit(it[2], c), -len(grid[c]), -cells.index(c)))
+            grid[best].append(it)
+            score += weight[it[0]] * fit(it[2], best)
+        assignments.append((score, grid))
+    assignments.sort(key=lambda a: -a[0])
+
+    def node(it, pos: str, side: str, mode: str, core_mode: str = "v") -> Node:
+        """A room or group in its zone. A bedroom with its bath: the bedroom toward the middle of the house (so it
+        opens off a hall there), the bath behind it (``v``) or beside it toward the middle column (``u``)."""
+        g = it[1]
+        if not isinstance(g, Group):
+            return Leaf(g)
+        if g.kind == "lobbycore" and len(g.ids) == 2 and core_mode != "v":
+            # the lobby beside the stairs (not in front of them): it meets the road and the hall behind as well
+            stair_, lobby_ = Leaf(g.ids[0]), Leaf(g.ids[1])
+            return split("u", [lobby_, stair_] if core_mode == "lobby_left" else [stair_, lobby_])
+        if g.kind != "bed":
+            return _group_node(g, False)
+        bed, bath = Leaf(g.ids[0]), Leaf(g.ids[1])
+        if mode == "u":
+            return split("u", [bath, bed] if side == "right" else [bed, bath])
+        return split("v", [bath, bed] if pos == "front" else [bed, bath])
+
+    out: list[LayoutVariant] = []
+    seen: set[str] = set()
+    passage = auto_room(level, "passage", "Passage", floor_unit(rooms))
+    hall_ids = {h.id for h in halls}
+    for _score, grid in assignments[:GRID_KEEP]:
+        empty = [c for c in cells if not grid[c]]
+        # the halls in the zones left over, the middle of the house first (every room opens off one)
+        empty.sort(key=lambda c: (c != ("mid", "mid"), c[0] != "mid", cells.index(c)))
+        for mode, core_mode, with_passage in itertools.product(("v", "u"), ("v", "lobby_left", "lobby_right"),
+                                                                (False, True)):
+            if True:
+                g2 = {c: list(v) for c, v in grid.items()}
+                spots = list(empty)
+                for h in halls:
+                    g2[spots.pop(0) if spots else ("mid", "mid")].append((h.id, h.id, None, False, False))
+                extra: list[RoomInstance] = []
+                if with_passage:
+                    g2[("mid", "mid")].append((passage.id, passage.id, None, False, False))
+                    extra = [passage]
+                # the same zones as three columns, each running front to rear (a small program: a column per side)
+                cols = []
+                for side in GRID_SIDES:
+                    col = [node(it, pos, side, mode, core_mode) for pos in CELL_POS for it in g2[(pos, side)]]
+                    if col:
+                        cols.append(split("v", col) if len(col) > 1 else col[0])
+                if len(cols) > 1:
+                    ctree = split("u", cols)
+                    csig = canonical_signature(ctree)
+                    if csig not in seen:
+                        seen.add(csig)
+                        out.append(LayoutVariant(ctree, GRID, extra if passage.id in leaves(ctree) else []))
+                # a row holding one room only would stretch it across the whole house: it joins the next row's
+                # room on its side instead (stacked in that zone)
+                for pos, nxt in (("rear", "mid"), ("front", "mid"), ("mid", "rear")):
+                    row = [c for c in cells if c[0] == pos and g2[c]]
+                    if len(row) == 1 and not any(it[3] for it in g2[row[0]]):
+                        c = row[0]
+                        target = (nxt, c[1]) if g2[(nxt, c[1])] else next(
+                            (x for x in cells if x[0] == nxt and g2[x]), None)
+                        if target is not None:
+                            moved = g2[c]
+                            g2[c] = []
+                            g2[target] = (moved + g2[target]) if pos == "front" else (g2[target] + moved)
+                rows: list[Node] = []
+                for pos in CELL_POS:
+                    row = []
+                    for side in GRID_SIDES:
+                        its = g2[(pos, side)]
+                        if not its:
+                            continue
+                        nodes = [node(it, pos, side, mode, core_mode) for it in its]
+                        row.append(split("v", nodes) if len(nodes) > 1 else nodes[0])
+                    if row:
+                        rows.append(split("u", row) if len(row) > 1 else row[0])
+                if len(rows) < 2 and not any(isinstance(r, Split) for r in rows):
+                    continue
+                tree = split("v", rows) if len(rows) > 1 else rows[0]
+                sig = canonical_signature(tree)
+                if sig in seen:
+                    continue
+                seen.add(sig)
+                out.append(LayoutVariant(tree, GRID, extra if passage.id in leaves(tree) else []))
+    _ = hall_ids
+    return out
+
+
 NARROW_BODY_MM = 7000.0  # a footprint this narrow (about 23 ft) or narrower also gets the narrow-house arrangements
 NARROW_ORDERS = 4  # column orders tried per rear room
 NARROW_MAX = 60  # narrow-house arrangements tried, after the usual ones
@@ -1178,6 +1331,9 @@ def enumerate_layouts(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_
     narrow = _narrow_family(rooms, level, fp_w_mm, wall, vastu) if use == "home" else []
     # ... and a narrow upper floor's home in front of a staircase across the rear, likewise
     rear_core = _rear_core_family(rooms, level, fp_w_mm, fp_d_mm, wall, vastu, seeds) if use == "home" else []
+    # with Vastu, arrangements laid out on the Vastu grid itself, tried first on top of the rest
+    entry = entrance_room(rooms) if level == 0 else None
+    grid = _vastu_grid_family(rooms, level, wall, seeds, entry.id if entry else None) if vastu and use == "home" else []
 
     def extras(items: list[LayoutVariant], chosen: list[LayoutVariant], most: int) -> list[LayoutVariant]:
         items = with_mirrors(items, {signature(v.tree) for v in chosen}) if include_mirrors else list(items)
@@ -1186,7 +1342,7 @@ def enumerate_layouts(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_
         return [LayoutVariant(v.tree, v.family, v.extra_rooms, alternative=True) for v in items[:most]]
 
     def with_foyers(chosen: list[LayoutVariant]) -> list[LayoutVariant]:
-        return (extras(foyers, chosen, FOYER_MAX) + chosen + extras(late, chosen, LATE_MAX)
+        return (extras(foyers, chosen, FOYER_MAX) + extras(grid, chosen, GRID_MAX) + chosen + extras(late, chosen, LATE_MAX)
                 + extras(narrow, chosen, NARROW_MAX) + extras(porch, chosen, PORCH_MAX)
                 + extras(rear_core, chosen, 4 * REAR_CORE_BODIES))
 

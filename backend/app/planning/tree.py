@@ -76,6 +76,29 @@ def mirror(n: Node) -> Node:
     return Split(n.axis, kids)
 
 
+def group_node(n: Node, ids: set[str]) -> Node | None:
+    """The smallest subtree whose leaves are exactly ``ids`` (a bedroom with its attached bath), or None."""
+    if set(leaves(n)) == ids:
+        return n
+    if isinstance(n, Leaf):
+        return None
+    for c in n.children:
+        if ids <= set(leaves(c)):
+            return group_node(c, ids)
+    return None
+
+
+def swap_nodes(n: Node, a: Node, b: Node) -> Node:
+    """The tree with subtrees ``a`` and ``b`` (disjoint, by identity) exchanged."""
+    if n is a:
+        return b
+    if n is b:
+        return a
+    if isinstance(n, Leaf):
+        return n
+    return Split(n.axis, tuple(swap_nodes(c, a, b) for c in n.children))
+
+
 def relabel(n: Node, ids: dict[str, str]) -> Node:
     """The same tree with its rooms renamed (a repeated floor's rooms have their own ids)."""
     if isinstance(n, Leaf):

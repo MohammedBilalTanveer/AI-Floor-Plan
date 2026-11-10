@@ -58,7 +58,7 @@ from app.planning.topology import (
 )
 from app.planning.sizing import SIZED_HOUSE_FACTORS, SIZED_NOTE_ID, compact_rooms, sized_footprint
 from app.planning.shape import compose, cut_cells, outside_rooms, wing_plan, with_cuts
-from app.planning.tree import Leaf, is_outside, leaves, mirror, relabel, signature, touching
+from app.planning.tree import Leaf, group_node, is_outside, leaves, mirror, relabel, signature, swap_nodes, touching
 from app.rules.vastu import STRICT_STRENGTHS, evaluate_vastu, grading, load_profile, room_credit, violations
 from app.schemas.requirements import Assumption, NormalizedRequirements, RoomInstance
 from app.services.requirements import floor_name
@@ -322,6 +322,19 @@ def landing_stair(req: NormalizedRequirements) -> NormalizedRequirements | None:
     return req.model_copy(update={"floors": floors, "assumptions": notes})
 
 
+def _swapped(tree, rmap: dict[str, RoomInstance], a: str, b: str):
+    """The arrangement with rooms ``a`` and ``b`` exchanged: a bedroom moves with its attached bath (the two as one
+    block, where the tree holds them as one), so a master bedroom can trade places with another bedroom."""
+    ga = {a} | {r.id for r in rmap.values() if r.attached_to == a}
+    gb = {b} | {r.id for r in rmap.values() if r.attached_to == b}
+    if len(ga) == 1 and len(gb) == 1:
+        return relabel(tree, {a: b, b: a})
+    na, nb = group_node(tree, ga), group_node(tree, gb)
+    if na is None or nb is None or set(leaves(na)) & set(leaves(nb)):
+        return None
+    return swap_nodes(tree, na, nb)
+
+
 def ground_roots(rooms: list[RoomInstance], entrance: RoomInstance | None) -> set[str]:
     """The ground-floor room entered from outside: the hall (or the stair lobby) the one main door opens into."""
     return {entrance.id} if entrance is not None else set()
@@ -495,7 +508,9 @@ class LayoutGenerator:
                 for b in movable[i + 1:]:
                     if rmap[a].type == rmap[b].type and rmap[a].is_master == rmap[b].is_master:
                         continue  # two of a kind: the same plan
-                    t = relabel(tree, {a: b, b: a})
+                    t = _swapped(tree, rmap, a, b)
+                    if t is None:
+                        continue
                     sig = signature(t)
                     if sig in tried:
                         continue

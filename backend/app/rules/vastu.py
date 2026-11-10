@@ -30,9 +30,10 @@ from app.domain.findings import VastuOutcome, VastuReport
 from app.domain.footprint import COMMON, unit_of
 from app.domain.geometry import Rect
 from app.domain.orientation import (Direction, Zone, dominant_zone_in, edge_of_point_in, pada_of_point,
-                                    point_zone_on_edge_in, zone_area_shares_in, zone_rects_in)
+                                    point_zone_on_edge_in, zone_area_shares_in, zone_of_point_in, zone_rects_in)
 from app.domain.plan import WallSegment
 from app.domain.plan import BuildingPlan
+from app.domain.units import format_area, format_length_with_unit
 
 PROFILE_DIR = Path(__file__).parent / "vastu_profiles"
 VALUE = {"met": 1.0, "partly_met": 0.5, "not_met": 0.0}
@@ -341,9 +342,12 @@ def _outcomes(plan: BuildingPlan, prof: dict, g: dict, frame: Rect, unit: str | 
         return [r for r in rooms if unit is None or unit_of(r.unit) == unit]
 
     outcomes: list[VastuOutcome] = []
+    home_masters = _floor_home_masters(plan) if unit is None else set()
     for rule in prof["rules"]:
         target = rule["applies_to"]
         pref, acc, avoid = rule["preferred"], rule["acceptable"], rule.get("avoid", [])
+        if target == "main_entrance" and unit is None:
+            outcomes += _floor_front_doors(plan, prof, g, rule, frame, prefix)
         if target == "main_entrance":
             gf = plan.floor(0)
             own = {r.id for r in mine(gf.rooms)} if gf else set()
@@ -357,6 +361,8 @@ def _outcomes(plan: BuildingPlan, prof: dict, g: dict, frame: Rect, unit: str | 
                     if door is not None:
                         level, where = fl.level, "flat"
                         break
+            if door is None and gf is None:
+                continue  # an upper floor graded on its own (the search scores floors one by one)
             if door is None:
                 outcomes.append(VastuOutcome(rule_id=rule["id"], title=f"{prefix}Main entrance", room_ids=[], level=0,
                                              outcome="not_evaluated", preferred_zones=pref, acceptable_zones=acc,
@@ -406,7 +412,7 @@ def _outcomes(plan: BuildingPlan, prof: dict, g: dict, frame: Rect, unit: str | 
             if target == "staircase" and fl.level != lowest:
                 continue  # same stair on every floor: graded once for the building
             for r in mine(fl.rooms):
-                if not rule_targets(rule, r.type, r.is_master):
+                if not rule_targets(rule, r.type, r.is_master or r.id in home_masters):
                     continue
                 credit, share = room_credit(r.rect, frame, pref, acc, g, avoid)
                 res = _outcome_of(credit, g)
@@ -425,40 +431,197 @@ def _outcomes(plan: BuildingPlan, prof: dict, g: dict, frame: Rect, unit: str | 
     return outcomes
 
 
+def _home_floors(plan: BuildingPlan) -> list:
+    """The upper floors that are homes of their own (a kitchen of their own, entered off a shared staircase or lobby):
+    builder floors, a stilt building's floors. A family house's upper floors (no kitchen) are not."""
+    out = []
+    for fl in plan.floors:
+        if fl.level < 1 or not any(r.type == "kitchen" for r in fl.rooms):
+            continue
+        if any(unit_of(r.unit) == COMMON and r.type in ("staircase", "lobby") for r in fl.rooms):
+            out.append(fl)
+    return out
+
+
+def _floor_home_masters(plan: BuildingPlan) -> set[str]:
+    """Each upper home's main bedroom: the one marked master on that floor, else its largest bedroom."""
+    out: set[str] = set()
+    for fl in _home_floors(plan):
+        beds = [r for r in fl.rooms if r.type == "bedroom" and unit_of(r.unit) != COMMON]
+        if beds and not any(r.is_master for r in beds):
+            out.add(max(beds, key=lambda r: (r.rect.area, r.id)).id)
+    return out
+
+
+def _floor_front_doors(plan: BuildingPlan, prof: dict, g: dict, rule: dict, frame: Rect, prefix: str) -> list[VastuOutcome]:
+    """Each upper home's front door, off the shared staircase (its landing) or the stair lobby: Vastu reads a flat's
+    door like a house's main door, by where it stands in the building (no pada: it is inside the building)."""
+    out = []
+    pref, acc, avoid = rule["preferred"], rule["acceptable"], rule.get("avoid", [])
+    for fl in _home_floors(plan):
+        common = {r.id for r in fl.rooms if unit_of(r.unit) == COMMON}
+        home = {r.id for r in fl.rooms if unit_of(r.unit) != COMMON}
+        door = next((o for o in fl.openings if o.kind in ("door", "opening") and len(o.rooms) == 2
+                     and len(common & set(o.rooms)) == 1 and len(home & set(o.rooms)) == 1), None)
+        if door is None:
+            continue
+        x, y = door.center
+        zone = zone_of_point_in(frame, x, y)
+        res = "met" if zone in pref else "partly_met" if zone in acc else "not_met"
+        credit = -g["avoid_penalty"] if zone in avoid else VALUE[res]
+        out.append(VastuOutcome(
+            rule_id=rule["id"], title=f"{prefix}Front door ({fl.name})", room_ids=[door.id], level=fl.level, outcome=res,  # type: ignore[arg-type]
+            preferred_zones=pref, acceptable_zones=acc, avoid_zones=avoid, actual_zone=zone, weight=rule["weight"],
+            credit=credit, room_name="Front door",
+            explanation=(f"This floor's home is entered from the shared staircase, through a door in the {ZONE_NAMES[zone]} "
+                         f"of the building; Vastu prefers a home's front door in the {zones_text(pref)}. {rule['note']}")))
+    return out
+
+
 # The key rooms whose placement decides a Vastu plan; when one misses its zone, say what holds that zone
 ANCHOR_RULES = ("V-MASTER", "V-KITCHEN", "V-STAIR", "V-POOJA")
 HOLDS_ZONE = 0.3  # a room holding at least this share of a zone is what stands there
 
 
 def _why_not(plan: BuildingPlan, frame: Rect, outcomes: list[VastuOutcome], mine, lowest: int) -> None:
-    """For each key room not fully in its preferred zone, add to its explanation what stands in that zone instead.
-    When that is another key room that Vastu wants there too, it is an anchor conflict: both cannot have the
-    corner. Mutates ``outcomes`` (explanations) in place."""
+    """For each room not fully in its preferred zone, say why, in the room's own words: the zone is too small for it on
+    this house, or another room stands there (another key room Vastu wants there too: an anchor conflict, both cannot
+    have the corner; the staircase: its place is set by the ground floor). And for a main door off its side's good
+    padas, what stands in front of them. Mutates ``outcomes`` (explanations, why_not, conflict) in place."""
     zones = zone_rects_in(frame)
     anchors = {rid: o for o in outcomes if o.rule_id in ANCHOR_RULES for rid in o.room_ids}
+    unit = plan.plot.original_unit
     for o in outcomes:
-        if o.rule_id not in ANCHOR_RULES or o.outcome == "met" or not o.room_ids:
+        if o.outcome in ("met", "not_evaluated") or not o.room_ids:
+            continue
+        if o.room_name == "Main entrance":
+            why = _entrance_why_not(plan, frame, o, mine)
+            if why:
+                o.why_not = why
+                o.explanation += " " + why
+            continue
+        if not o.preferred_zones or o.rule_id == "V-CENTRE":
             continue
         fl = plan.floor(o.level if o.level is not None else lowest)
-        if fl is None:
+        room = fl.room(o.room_ids[0]) if fl is not None else None
+        if fl is None or room is None:
             continue
-        for z in o.preferred_zones:
+        name = (o.room_name or "room").lower()
+        if room.type == "parking" and fl.level == 0:
+            road = plan.plot.road_side
+            if not set(o.preferred_zones) & set(SIDE_ZONES.get(road, ())):
+                o.why_not = (f"Why not the {zones_text(o.preferred_zones)}: the car parking must stand on the road side "
+                             f"of the house (the {road} here), where the cars come in.")
+                o.explanation += " " + o.why_not
+                continue
+        too_small = None if room.type == "parking" else _zone_too_small(room, zones, o.preferred_zones, unit)
+        if too_small:
+            o.why_not = f"Why not the {zones_text(o.preferred_zones)}: {too_small}"
+            o.explanation += " " + o.why_not
+            continue
+        # (the parking: only its zones on the road side count, and its own other part is no rival)
+        check = ([z for z in o.preferred_zones if z in SIDE_ZONES.get(plan.plot.road_side, ())]
+                 if room.type == "parking" else o.preferred_zones)
+        for z in check:
             zr = zones[z]
             share, occ = max(((r.rect.intersection_area(zr) / zr.area, r) for r in mine(fl.rooms)
-                              if r.id not in o.room_ids and r.rect.intersection_area(zr) > 0),
+                              if r.id not in o.room_ids and r.rect.intersection_area(zr) > 0
+                              and not (room.type == "parking" and r.type == "parking")),
                              default=(0.0, None), key=lambda x: x[0])
             if occ is None or share < HOLDS_ZONE:
                 continue
             rival = anchors.get(occ.id)
-            name = (o.room_name or "room").lower()
-            if rival is not None and z in rival.preferred_zones:
+            if o.rule_id in ANCHOR_RULES and rival is not None and z in rival.preferred_zones:
                 o.why_not = (f"Why not the {ZONE_NAMES[z]}: the {occ.name.lower()} is there, and Vastu wants it "
                              f"there too, so the two compete for that corner.")
                 o.conflict = f"The {name} and the {occ.name.lower()} both prefer the {ZONE_NAMES[z]}; the {occ.name.lower()} has it."
+            elif occ.type == "staircase":
+                o.why_not = (f"Why not the {ZONE_NAMES[z]}: the staircase takes it, and it stands in the same place on "
+                             f"every floor (where the ground floor leaves room for it).")
+            elif occ.type == "parking":
+                o.why_not = f"Why not the {ZONE_NAMES[z]}: the car parking takes it (it must stand on the road side)."
             else:
                 o.why_not = f"Why not the {ZONE_NAMES[z]}: the {occ.name.lower()} takes it."
             o.explanation += " " + o.why_not
             break
+
+
+MET_SHARE = 0.85  # about this share of a room in its zone counts as met
+
+
+def _zone_too_small(room, zones: dict[str, Rect], preferred: list[str], unit) -> str | None:
+    """Why the room cannot stand (mostly) in any preferred zone of this house, or None when one is big enough: each
+    preferred zone alone, or two side by side that are both preferred, is compared with the room's minimum size."""
+    spec = getattr(room, "spec", None)
+    if spec is None:
+        return None
+    cands = [zones[z] for z in preferred]
+    for a in preferred:
+        for b in preferred:
+            if a >= b:
+                continue
+            ra, rb = zones[a], zones[b]
+            if (abs(ra.x1 - rb.x) < 1 or abs(rb.x1 - ra.x) < 1) and abs(ra.y - rb.y) < 1:
+                cands.append(Rect(x=min(ra.x, rb.x), y=ra.y, w=ra.w + rb.w, h=ra.h))
+            if (abs(ra.y1 - rb.y) < 1 or abs(rb.y1 - ra.y) < 1) and abs(ra.x - rb.x) < 1:
+                cands.append(Rect(x=ra.x, y=min(ra.y, rb.y), w=ra.w, h=ra.h + rb.h))
+
+    def fits(r: Rect) -> bool:
+        # (a room counts as in its zone with about 85% inside it: it may stand a little beyond the zone's edges)
+        w, h = r.w / MET_SHARE, r.h / MET_SHARE
+        return min(w, h) >= spec.min_short_mm and max(w, h) >= spec.min_long_mm and w * h / 1e6 >= spec.min_area_m2
+    if any(fits(r) for r in cands):
+        return None
+    big = max(cands, key=lambda r: min(r.w, r.h))
+    size = f"{format_length_with_unit(big.w, unit)} × {format_length_with_unit(big.h, unit)}"
+    return (f"on this house that part is only about {size}, and a {room.name.lower()} needs at least "
+            f"{format_length_with_unit(spec.min_short_mm, unit)} on its short side "
+            f"({format_area(spec.min_area_m2, unit)}), so most of it cannot stand there.")
+
+
+def _entrance_why_not(plan: BuildingPlan, frame: Rect, o: VastuOutcome, mine) -> str | None:
+    """A main door off its side's good padas: where those padas lie along that side, and what stands in front of
+    them on the ground floor instead of the room the door opens into."""
+    gf = plan.floor(0)
+    door = next((x for x in gf.openings if x.id in o.room_ids), None) if gf else None
+    side = plan.plot.road_side
+    good = load_profile("vastu-common")["entrance_padas"]["good"].get(side, []) if door is not None else []
+    if door is None or not good or o.outcome == "met":
+        return None
+    count = load_profile("vastu-common")["entrance_padas"]["count"]
+    horizontal = side in ("north", "south")
+    lo, hi = (frame.x, frame.x1) if horizontal else (frame.y, frame.y1)
+    step = (hi - lo) / count
+
+    def span(p: int) -> tuple[float, float]:  # pada p's stretch along the side (padas run clockwise from the NE)
+        a = lo + (p - 1) * step if side in ("north", "west") else hi - p * step
+        return a, a + step
+    g0 = min(span(p)[0] for p in good)
+    g1 = max(span(p)[1] for p in good)
+    entry = next((gf.room(r) for r in door.rooms if gf.room(r) is not None and gf.room(r).type != "parking"), None)
+    if entry is None:
+        return None
+    e0, e1 = (entry.rect.x, entry.rect.x1) if horizontal else (entry.rect.y, entry.rect.y1)
+    k0, k1 = (entry.rect.y, entry.rect.y1) if horizontal else (entry.rect.x, entry.rect.x1)
+    blockers = []  # the rooms in the entrance room's row that stand across the good padas
+    for r in mine(gf.rooms):
+        if r.id == entry.id or r.type == "parking":
+            continue
+        r0, r1 = (r.rect.x, r.rect.x1) if horizontal else (r.rect.y, r.rect.y1)
+        c0, c1 = (r.rect.y, r.rect.y1) if horizontal else (r.rect.x, r.rect.x1)
+        if min(r1, g1) - max(r0, g0) > 0.3 * (g1 - g0) and min(c1, k1) - max(c0, k0) > 0:
+            blockers.append(r.name.lower())
+    unit = plan.plot.original_unit
+    corner = {"north": "north-west", "south": "south-east", "east": "north-east", "west": "south-west"}[side]
+    near, far = (g0 - lo, g1 - lo) if side in ("north", "west") else (hi - g1, hi - g0)
+    where = (f"padas {good[0]}-{good[-1]} of the {side} side, about {format_length_with_unit(near, unit)} to "
+             f"{format_length_with_unit(far, unit)} from the {corner} corner")
+    if blockers:
+        return (f"Why not a good pada: {where}, lie in front of the {' and '.join(blockers)}; the door opens into the "
+                f"{entry.name.lower()} beside {'it' if len(blockers) == 1 else 'them'}.")
+    if min(e1, g1) - max(e0, g0) <= 0:
+        return f"Why not a good pada: {where}, and the {entry.name.lower()} the door opens into does not reach them."
+    return None
 
 
 def gap_text(o: VastuOutcome) -> str:
@@ -516,7 +679,8 @@ def outcome_counts(outcomes: list[VastuOutcome]) -> dict[str, int]:
 def _gap_list(outcomes: list[VastuOutcome]) -> list[dict[str, str]]:
     gaps = [o for o in grouped(outcomes) if o.outcome in ("not_met", "partly_met")]
     gaps.sort(key=lambda o: (o.outcome != "not_met", -o.weight, o.title))
-    return [{"outcome": o.outcome, "title": o.title, "text": gap_text(o)} for o in gaps]
+    return [{"outcome": o.outcome, "title": o.title, "text": gap_text(o) + (f". {o.why_not}" if o.why_not else "")}
+            for o in gaps]
 
 
 def vastu_gaps(report: VastuReport) -> list[dict[str, str]]:

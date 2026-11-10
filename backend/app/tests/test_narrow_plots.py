@@ -100,3 +100,25 @@ def test_a_15_ft_stilt_house_with_a_2bhk_on_every_floor_offers_what_fits():
     assert "could then be planned, but not the" in out.infeasibility["message"]
     found = [a["key"] for a in alt.find_working(inp, settings(generation_workers=2))]
     assert found and found[0] == "one_bhk_per_floor"
+
+
+def test_vastu_says_why_a_placement_is_missed():
+    """15 x 30 ft north, stilt + 1BHK per floor, Vastu high: the misses are forced by the plot, and each says why (the
+    south-west of a 15 ft house is too small for the bedroom, the staircase holds the south, the good entrance padas
+    lie in front of the staircase), next to the miss itself."""
+    from app.rules.vastu import vastu_gaps
+
+    one_bhk = [{"type": "living"}, {"type": "kitchen"}, {"type": "bedroom"}]
+    inp = _stilt_15x30(one_bhk)
+    inp.preferences.vastu_enabled = True
+    inp.preferences.vastu_strength = "high"
+    out = LayoutGenerator(validate_requirements(inp).normalized, settings(generation_workers=2)).run()
+    assert out.candidates
+    texts = [g["text"] for g in vastu_gaps(out.candidates[0].vastu)]
+    master = next(t for t in texts if t.startswith("Master Bedroom"))
+    assert "Why not the south-west: on this house that part is only" in master
+    # every upper home's front door is graded too (it opens off the stair landing), and every miss says why
+    assert any(o.room_name == "Front door" for o in out.candidates[0].vastu.outcomes)
+    for t in texts:
+        if t.startswith(("Main entrance", "Kitchen", "Master Bedroom", "Bedroom")):
+            assert "Why not" in t, t
