@@ -29,6 +29,7 @@ from app.domain.footprint import COMMON, HOME, VERTICAL_TYPES, Entrance, Footpri
 from app.domain.orientation import LocalFrame
 from app.domain.plan import BuildingPlan, FloorPlan, GeneratorInfo, PlotGeometry
 from app.domain.units import floor_units, format_area, format_length, snap_step_units, solver_grid_mm
+from app.planning.around_core import around_core
 from app.planning.assemble import build_floor
 from app.planning.halls import merge_strip_passages, name_wide_halls
 from app.planning.trace import Explored, explain, passage_m2
@@ -73,6 +74,7 @@ GENERATOR_VERSION = "1.2.0"
 STAIR_VASTU_BONUS = {"low": 4.0, "balanced": 8.0, "high": 14.0}
 # distinct ground-floor staircase positions to try for multi-storey houses (each costs one upper-floor search)
 MAX_STAIR_POSITIONS = 40
+AROUND_CORE_MAX = 40  # upper-floor arrangements cut round the fixed staircase, solved on top of the usual ones
 # how much the anchor estimate (stairs near the door, off its hall; kitchen off the dining) weighs in the
 # pre-ranking, next to the Vastu estimate (-1..1) and the wasted-passage penalty
 ANCHOR_RANK = 0.6
@@ -795,6 +797,25 @@ class LayoutGenerator:
         if self.cuts:
             variants = self._wing_variants(level, rooms, explicit) + self._shaped(variants)
             fixed = {**(fixed or {}), **self.cut_pins}
+        elif fixed and level > 0 and self.floor_use.get(level, "home") == "home":
+            # an upper floor round the staircase the ground floor fixed: the floor cut round the stair's own cell
+            # (planning/around_core.py), the most promising few tried on top of the usual arrangements
+            stair_cell = next((c for rid, c in fixed.items() if any(r.id == rid and r.type == "staircase" for r in rooms)),
+                              None)
+            if stair_cell is not None and len(fixed) == 1:
+                extra = around_core(rooms, level, stair_cell, self.W, self.D, self.grid, self.wall)
+                stair_id = next(rid for rid in fixed)
+
+                def workable(v: LayoutVariant) -> bool:  # (the quick checks make_job runs, before ranking)
+                    all_r = rooms + v.extra_rooms
+                    if structural_check(v.tree, all_r, level, self.open_sides, self.entry_side):
+                        return False
+                    return access_requirements(all_r, v.tree, level, self.wall, stair_id)[1] is None
+                extra = [v for v in extra if workable(v)]
+                if extra:
+                    rank = self._ranker(level, n_floors, rooms, True)
+                    extra.sort(key=lambda v: -rank(v))
+                    variants = variants + extra[:AROUND_CORE_MAX]
         st.trees += len(variants)
 
         def make_job(v: LayoutVariant, count: bool = True):

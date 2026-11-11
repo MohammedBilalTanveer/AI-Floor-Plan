@@ -9,7 +9,7 @@ from app.domain.metrics import LayoutMetrics
 from app.domain.plan import BuildingPlan, FloorPlan
 from app.planning.metrics import WALK_TO_STAIR_OK_M, analyse
 from app.planning.scoring import score_candidate
-from app.rules.vastu import ZONE_NAMES, grouped, not_met_text
+from app.rules.vastu import ZONE_NAMES, grouped, not_met_text, violations
 from app.schemas.requirements import Preferences
 
 
@@ -84,12 +84,27 @@ def vastu_tier(c: Candidate) -> int:
     return len(c.vastu.violations) if c.vastu.enabled and c.vastu.strict else 0
 
 
-def rank_tier(c: Candidate) -> int:
-    """The order strict Vastu ranks plans in: its breaks, plus one for each major layout flaw (a huge lobby, stairs
-    reached through a bedroom, a passage leading nowhere ...), counted like the breaks (once per floor it is on), so
-    Vastu breaks fewer never buy a plan that does not work."""
+BREAK_UNIT = 1.5  # a bedroom's or a bathroom's rule weight: one such break counts 1
+FLAW_UNITS = 2.0  # a major layout flaw counts like the heaviest single break (a master bedroom, kitchen, entrance)
+
+
+def break_units(c: Candidate) -> float:
+    """Strict Vastu's breaks weighed by their rule's weight: a misplaced master bedroom, kitchen or entrance (weight 3)
+    counts 2, a toilet or a second bedroom in an avoided zone (1.5) counts 1, so two toilet corners never outrank a
+    master bedroom in the wrong quarter of the house. Every break counts at least 1 (never less than the plain count of
+    breaks). 0 when Vastu is off or only a gentle preference."""
+    if not (c.vastu.enabled and c.vastu.strict):
+        return 0.0
+    weighted = sum(max(1.0, o.weight / BREAK_UNIT) for o in violations(c.vastu.outcomes))
+    return round(max(float(len(c.vastu.violations)), weighted), 2)
+
+
+def rank_tier(c: Candidate) -> float:
+    """The order strict Vastu ranks plans in: its breaks weighed by how much they matter (break_units), plus each major
+    layout flaw (a huge lobby, stairs reached through a bedroom, a passage leading nowhere ...) counted like the
+    heaviest break (once per floor it is on), so Vastu breaks fewer never buy a plan that does not work."""
     flaws = len(c.metrics.major) if c.metrics is not None else 0
-    return vastu_tier(c) + (flaws if c.vastu.enabled and c.vastu.strict else 0)
+    return break_units(c) + (FLAW_UNITS * flaws if c.vastu.enabled and c.vastu.strict else 0)
 
 
 def select_final(out: list[Candidate], k: int) -> list[Candidate]:

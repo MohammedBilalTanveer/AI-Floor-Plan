@@ -1142,6 +1142,14 @@ def _vastu_grid_family(rooms: list[RoomInstance], level: int, wall: WallSpec,
                     if csig not in seen:
                         seen.add(csig)
                         out.append(LayoutVariant(ctree, GRID, extra if passage.id in leaves(ctree) else []))
+                # the columns again, buildable: a column of small rooms only (a bath, a store, the passage) would be a
+                # strip the whole depth of the house, so it joins its neighbour (in its own row there); and with a
+                # passage, the passage as a spine down the middle that every room on either side opens onto
+                for ctree in _grid_columns(g2, passage.id, with_passage, lambda it, pos, side: node(it, pos, side, mode, core_mode), fit):
+                    csig = canonical_signature(ctree)
+                    if csig not in seen:
+                        seen.add(csig)
+                        out.append(LayoutVariant(ctree, GRID, extra if passage.id in leaves(ctree) else []))
                 # a row holding one room only would stretch it across the whole house: it joins the next row's
                 # room on its side instead (stacked in that zone)
                 for pos, nxt in (("rear", "mid"), ("front", "mid"), ("mid", "rear")):
@@ -1174,6 +1182,50 @@ def _vastu_grid_family(rooms: list[RoomInstance], level: int, wall: WallSpec,
                 seen.add(sig)
                 out.append(LayoutVariant(tree, GRID, extra if passage.id in leaves(tree) else []))
     _ = hall_ids
+    return out
+
+
+def _grid_columns(g2: dict, passage_id: str, with_passage: bool, make, fit) -> list[Node]:
+    """Column trees of a Vastu-grid assignment ``g2`` ((position, side) -> items) that the solver can size: a column
+    holding only small rooms or the passage joins the neighbouring column, keeping each item's row order (so a bath
+    in a front corner stands in front of its neighbour's room instead of running to the rear wall); with the passage,
+    also the two side columns either side of a passage spine (the middle zones' rooms go to the side they suit
+    best). ``make(item, position, side)`` builds an item's node, ``fit(rule, (position, side))`` scores a zone."""
+    def small(it) -> bool:
+        return bool(it[4]) or it[0] == passage_id
+
+    cols = {s: [(CELL_POS.index(p), it) for p in CELL_POS for it in g2[(p, s)]] for s in GRID_SIDES}
+    for s in ("left", "right", "mid"):
+        if cols[s] and all(small(it) for _, it in cols[s]):
+            others = [t for t in GRID_SIDES if t != s and cols[t]]
+            if not others:
+                continue
+            t = "mid" if s != "mid" and "mid" in others else min(others, key=lambda x: (len(cols[x]), x))
+            cols[t] = sorted(cols[t] + cols[s], key=lambda x: x[0])
+            cols[s] = []
+
+    def tree_of(columns: dict) -> Node | None:
+        parts = []
+        for s in GRID_SIDES:
+            if s == "spine":
+                continue
+            nodes = [make(it, CELL_POS[p], s) for p, it in columns.get(s, [])]
+            if nodes:
+                parts.append(split("v", nodes) if len(nodes) > 1 else nodes[0])
+        return split("u", parts) if len(parts) > 1 else None
+
+    out = [t for t in [tree_of(cols)] if t is not None]
+    if with_passage:
+        sides = {"left": [x for x in cols["left"] if x[1][0] != passage_id],
+                 "right": [x for x in cols["right"] if x[1][0] != passage_id]}
+        for p, it in (x for x in cols["mid"] if x[1][0] != passage_id):
+            best = max(("left", "right"), key=lambda s: (fit(it[2], (CELL_POS[p], s)), -len(sides[s]), s == "left"))
+            sides[best] = sorted(sides[best] + [(p, it)], key=lambda x: x[0])
+        if sides["left"] and sides["right"]:
+            left = [make(it, CELL_POS[p], "left") for p, it in sides["left"]]
+            right = [make(it, CELL_POS[p], "right") for p, it in sides["right"]]
+            out.append(split("u", [split("v", left) if len(left) > 1 else left[0], Leaf(passage_id),
+                                   split("v", right) if len(right) > 1 else right[0]]))
     return out
 
 
