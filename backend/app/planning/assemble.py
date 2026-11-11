@@ -6,16 +6,17 @@ import math
 from app.domain.footprint import COMMON, FootprintSpec, unit_of
 from app.domain.geometry import Rect
 from app.domain.orientation import dominant_zone_in
-from app.domain.plan import FloorPlan, Opening, PlotGeometry, RoomGeometry, StairGeometry, WallSpec
+from app.domain.plan import FloorPlan, Gate, Opening, PlotGeometry, RoomGeometry, StairGeometry, WallSpec
 from app.planning.openings import OpeningPlanner, RoomInfo
 from app.planning.walls import OPEN_TYPES, build_walls, clear_rects, exterior_sides
-from app.rules.vastu import main_door_target
+from app.rules.vastu import door_spot, main_door_target
 from app.schemas.requirements import RoomInstance
 
 MAX_RISER_MM = 175.0
 MAX_FLIGHT_MM = 1200.0
 MIN_TREAD_MM = 250.0
 STAIR_GAP_MM = 100.0
+MIN_STAIR_GAP_MM = 40.0  # a narrow well: the flights almost meet, the railing on the inner edge of each
 FLOOR_LANDING_MM = 900.0  # the floor landing at the foot of a dog-leg: where flight 2 arrives and flight 1 starts
 MIN_FLOOR_LANDING_MM = 750.0  # rather than none, a floor landing a little short of the full 900
 ENTRY_ROOMS = ("living", "lobby", "dining", "family_lounge")  # where a main entrance opens, in order of preference
@@ -43,7 +44,7 @@ def stair_geometry(room_id: str, clear: Rect, access_opening: Opening | None, le
     # landing depth equals flight width; shrink the flight (not below 900) so treads keep >= 250 mm
     # (the turning landing is as deep as a flight is wide: the flights give way to the floor landing, down to 900)
     flight = min(MAX_FLIGHT_MM, (short_side - STAIR_GAP_MM) / 2, long_side - treads * MIN_TREAD_MM - FLOOR_LANDING_MM)
-    flight = max(flight, min(900.0, (short_side - STAIR_GAP_MM) / 2))
+    flight = max(flight, min(900.0, (short_side - MIN_STAIR_GAP_MM) / 2))
     landing = max(flight, 900.0)
     # a floor landing at the foot (the end the stair is entered from): flight 1 starts from it, flight 2 arrives on
     # it, and it joins both to the opening. Only a well too short for it starts the flights at the wall.
@@ -147,6 +148,10 @@ def entrances_for(rooms: list[RoomInstance], cells: dict[str, Rect], fp: Rect,
                 or next((r for t in ENTRY_ROOMS for r in mine if r.type == t
                          and any(shared_edge(cells[r.id], p) >= PORCH_DOOR_MM for p in porches)), None) \
                 or next((r for t in ENTRY_ROOMS for r in mine if r.type == t), None)
+            if room is None and not any(r.type in ENTRY_ROOMS + ("passage",) for r in rooms):
+                # an open stilt floor behind the plot gate: the staircase, entered from the parking in front of it
+                room = next((r for r in rooms if r.type == "staircase"
+                             and any(shared_edge(cells[r.id], p) >= PORCH_DOOR_MM for p in porches)), None)
             if room is not None:
                 out.append((room.id, e.direction, "main_door"))
             continue
@@ -199,9 +204,36 @@ def build_floor(level: int, name: str, rooms: list[RoomInstance], cells: dict[st
         ))
     geometries = []
     for s in stairs:
-        acc = next((o for o in planner.openings if s.id in o.rooms and o.kind == "opening"), None)
+        ways = [o for o in planner.openings if s.id in o.rooms and o.kind in ("opening", "door", "main_door")]
+        acc = next((o for o in ways if o.kind == "opening"), ways[0] if ways else None)
         geometries.append(stair_geometry(s.id, clears[s.id], acc, level, floors, wall, lowest))
     entrance_id = entrances[0][0] if entrances else None
+    gate = None
+    if entrance_id is not None and types.get(entrance_id) == "staircase":
+        gate = plot_gate(cells, types, fp, plot.road_side, vastu)
     return FloorPlan(level=level, name=name, rooms=geoms, walls=walls, openings=planner.openings,
                      stair=geometries[0] if geometries else None, extra_stairs=geometries[1:],
-                     access=planner.access, entrance_room_id=entrance_id)
+                     access=planner.access, entrance_room_id=entrance_id, gate=gate)
+
+
+GATE_END_MM = 300.0  # a gate post's width at each end of the open front
+WICKET_MM = 1000.0  # the leaf people walk in through
+
+
+def plot_gate(cells: dict[str, Rect], types: dict[str, str], fp: Rect, road: str, vastu: bool) -> Gate | None:
+    """The gate across an open stilt floor's road front: the whole open (parking) frontage, with the point people
+    walk in at on the best Vastu pada that front reaches (else its middle)."""
+    along_x = road in ("north", "south")
+    line = {"north": fp.y1, "south": fp.y, "east": fp.x1, "west": fp.x}[road]
+    spans = [((c.x, c.x1) if along_x else (c.y, c.y1)) for rid, c in cells.items()
+             if types[rid] == "parking" and _meets(c, fp, road)]
+    if not spans:
+        return None
+    lo, hi = min(s[0] for s in spans), max(s[1] for s in spans)
+    at = (lo + hi) / 2
+    if vastu and hi - lo >= WICKET_MM + 2 * GATE_END_MM:
+        spot = door_spot(fp, road, "h" if along_x else "v", line, lo + GATE_END_MM, hi - GATE_END_MM, WICKET_MM)  # type: ignore[arg-type]
+        if spot is not None:
+            at = spot[1]
+    pt = (lambda v: (round(v, 1), line)) if along_x else (lambda v: (line, round(v, 1)))
+    return Gate(side=road, start=pt(lo), end=pt(hi), entry=pt(at))  # type: ignore[arg-type]

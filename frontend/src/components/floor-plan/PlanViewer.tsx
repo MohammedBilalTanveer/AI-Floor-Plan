@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { cx } from "../ui";
 import { PlanLegend } from "./PlanLegend";
 
-export type LayerKey = "DIMENSION" | "ROOM_LABEL" | "ROOMS" | "OPENINGS" | "STAIR" | "ANNOTATION" | "SITE";
+export type LayerKey = "DIMENSION" | "ROOM_LABEL" | "ROOMS" | "OPENINGS" | "STAIR" | "FURNITURE" | "ANNOTATION" | "SITE";
 
 type View = { x: number; y: number; w: number; h: number };
 

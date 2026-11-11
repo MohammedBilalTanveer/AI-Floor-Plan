@@ -350,6 +350,25 @@ def _outcomes(plan: BuildingPlan, prof: dict, g: dict, frame: Rect, unit: str | 
             outcomes += _floor_front_doors(plan, prof, g, rule, frame, prefix)
         if target == "main_entrance":
             gf = plan.floor(0)
+            if gf is not None and gf.gate is not None and unit in (None, COMMON):
+                # an open stilt floor: the building is entered through its plot gate (the staircase opens off the
+                # parking behind it), graded where people walk in
+                x, y = gf.gate.entry
+                res, zone, pada, good = entrance_grade(prof, rule, frame, x, y, gf.gate.side)
+                expl = (f"The building is entered through the plot gate, at the {ZONE_NAMES[zone]} of its front; Vastu "
+                        f"prefers {zones_text(pref)}.")
+                if pada is not None:
+                    table = prof["entrance_padas"]
+                    fine = ", ".join(str(p) for p in table["good"].get(gf.gate.side, [])) or "none"
+                    expl += (f" On the {gf.gate.side} side it is in pada {pada} of {table['count']} (counted clockwise "
+                             f"from the north-east corner); padas {fine} on this side are traditionally good"
+                             f"{' — the gate is on one' if good else ''}.")
+                outcomes.append(VastuOutcome(
+                    rule_id=rule["id"], title=f"{prefix}Main entrance", room_ids=[], level=0, outcome=res,  # type: ignore[arg-type]
+                    preferred_zones=pref, acceptable_zones=acc, avoid_zones=[] if good else avoid, actual_zone=zone,
+                    weight=rule["weight"], credit=_entrance_credit(res, zone, good, rule, g), room_name="Main entrance",
+                    explanation=f"{expl} {rule['note']}"))
+                continue
             own = {r.id for r in mine(gf.rooms)} if gf else set()
             door = next((o for o in gf.openings if o.kind == "main_door" and o.rooms[0] in own), None) if gf else None
             level, where = 0, "house"

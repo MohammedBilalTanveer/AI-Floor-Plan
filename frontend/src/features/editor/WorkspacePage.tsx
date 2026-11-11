@@ -21,6 +21,7 @@ const LAYERS: { key: LayerKey; label: string }[] = [
   { key: "ROOMS", label: "Room fills" },
   { key: "OPENINGS", label: "Doors & windows" },
   { key: "STAIR", label: "Stair" },
+  { key: "FURNITURE", label: "Furniture" },
   { key: "SITE", label: "Plot & setbacks" },
   { key: "ANNOTATION", label: "Compass (N/E/S/W) & road" },
 ];

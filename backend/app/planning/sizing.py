@@ -38,6 +38,8 @@ COMPACT = {
     "bathroom": (1200, 1.8, 2.4),
 }
 COMPACT_MASTER = (2700, 9.5, 10.5)  # the main bedroom keeps the one larger habitable room
+# where the living room is the one larger room, the building code lets the second room be 7.5 m² and 2.1 m wide
+CODE_MIN_BEDROOM = (2100, 7.5, 9.0)
 COMPACT_NOTE_ID = "compact_rooms"
 COMPACT_NOTE = ("The rooms did not fit this plot at their standard sizes, so they are planned at compact sizes "
                 "(building-code minimums: about 9.5 m² for the living room or main bedroom, 7.5 m² for other "
@@ -194,6 +196,8 @@ def compact_rooms(req: NormalizedRequirements, code_minimum: bool = False) -> No
         for r in f.rooms:
             master = r.type == "bedroom" and r.is_master and not (code_minimum and has_living)
             c = COMPACT_MASTER if master else COMPACT.get(r.type)
+            if code_minimum and has_living and r.type == "bedroom":
+                c = CODE_MIN_BEDROOM
             if c is None:
                 rooms.append(r)
                 continue

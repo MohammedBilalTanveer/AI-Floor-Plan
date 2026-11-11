@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from ortools.sat.python import cp_model
 
 from app.domain.catalog import CATALOG, PRIORITY_WEIGHT
-from app.domain.footprint import unit_of
+from app.domain.footprint import COMMON, landing_entry, unit_of
 from app.domain.plan import WallSpec
 from app.planning.metrics import PREFERRED_SHORT_MM
 from app.planning.topology import CORE_LOBBY, AccessRequirement
@@ -34,11 +34,24 @@ ROOM_GROWTH_CAP = "room_growth"
 # stays as narrow as its two flights wherever that costs the plan nothing else)
 STAIR_SOFT_WIDTH = "stair_soft_width"
 STAIR_SOFT_COST_PER_MM = 4000.0
+# caps key: (True, None) on a narrow plot: the staircase's width beyond what its two flights use costs (see _model_tree)
+STAIR_WASTE = "stair_waste"
+STAIR_FLIGHT_MM = (900.0, 1200.0)  # a flight's width, least and most (assemble.stair_geometry)
+STAIR_TREAD_MM = 250.0
+STAIR_WELL_GAP_MM = 200.0  # the most a well is wider than its two flights before the width counts as wasted
+
+
+def stair_treads(floor_to_floor_mm: float) -> int:
+    """Treads in one flight of a dog-leg for that floor height (risers of at most 175 mm, an even number)."""
+    risers = math.ceil(floor_to_floor_mm / 175.0 - 1e-9)
+    risers += risers % 2
+    return risers // 2 - 1
 GROWTH_HALLS = frozenset({"living", "dining", "family_lounge"})
 # a passage a home's front door from the stair lobby opens into: the 1 m door standing open plus 0.9 m to walk past it
 # (the validator's DOOR_PASSAGE_CLEAR), as a cell with its walls
 ENTRY_PASSAGE_MM = 1000.0 + 900.0 + 150.0
 from app.planning.tree import Leaf, Node, Split, is_outside, neighbours_by_side, potential_adjacencies, touching
+from app.planning.walls import open_stilt
 from app.schemas.requirements import RoomInstance
 
 OPEN_TYPES = frozenset({"parking", "terrace"})
@@ -64,6 +77,9 @@ def side_insets_mm(tree: Node, rooms: dict[str, RoomInstance], wall: WallSpec,
     root_sides = touching(tree)
     nb = neighbours_by_side(tree)
     out: dict[str, dict[str, float]] = {}
+    landing = landing_entry([r for r in rooms.values() if not is_outside(r.id)])
+    # (an open stilt floor's staircase: inner walls towards the parking, as walls.build_walls builds them)
+    open_wall = wall.interior_mm if open_stilt(r.type for r in rooms.values() if not is_outside(r.id)) else wall.exterior_mm
     for rid, by_side in nb.items():
         is_open = rooms[rid].type in OPEN_TYPES
         out[rid] = {}
@@ -85,15 +101,23 @@ def side_insets_mm(tree: Node, rooms: dict[str, RoomInstance], wall: WallSpec,
                     # flats): this home has half of it
                     out[rid][side] = wall.party_mm / 2 if kind == "party" else wall.exterior_mm
                 continue
-            if any(unit_of(rooms[n].unit) != unit_of(rooms[rid].unit) for n in neigh):
+            mine = unit_of(rooms[rid].unit)
+            if landing:
+                party = mine != COMMON and any(unit_of(rooms[n].unit) not in (mine, COMMON) for n in neigh)
+            else:
+                party = any(unit_of(rooms[n].unit) != mine for n in neigh)
+            if party:
+                # between two homes: a party wall. (On a floor whose homes open off the stair landing, a home and the
+                # common staircase share an ordinary inner wall, as walls.build_walls builds it: every bit of a narrow
+                # floor counts there. Elsewhere the allowance stays as it was.)
                 out[rid][side] = wall.party_mm / 2
                 continue
             open_neigh = any(rooms[n].type in OPEN_TYPES for n in neigh)
             enclosed_neigh = any(rooms[n].type not in OPEN_TYPES for n in neigh)
             if is_open:
-                out[rid][side] = wall.exterior_mm / 2 if enclosed_neigh else 0.0
+                out[rid][side] = open_wall / 2 if enclosed_neigh else 0.0
             else:
-                out[rid][side] = wall.exterior_mm / 2 if open_neigh else wall.interior_mm / 2
+                out[rid][side] = open_wall / 2 if open_neigh else wall.interior_mm / 2
     return out
 
 
@@ -379,6 +403,24 @@ def _model_tree(m: cp_model.CpModel, tree: Node, rooms: dict[str, RoomInstance],
             excess = m.NewIntVar(0, max(W, D), "")
             m.Add(excess >= short_s - xs)
             objective_terms.append(int(round(STAIR_SOFT_COST_PER_MM * grid_mm)) * excess)
+        if r.type == "staircase" and rid not in (fixed or {}) and (caps or {}).get(STAIR_WASTE):
+            # a narrow plot: a well wider than its two flights can use is wasted floor. The flights are as wide as the
+            # well's length leaves for them (assemble.stair_geometry: its length less the treads and the floor landing,
+            # 0.9 to 1.2 m), so any width past two such flights and the gap between them costs
+            short_s = m.NewIntVar(0, max(W, D), "")
+            m.AddMinEquality(short_s, [cw, ch])
+            cost = int(round(STAIR_SOFT_COST_PER_MM * grid_mm))
+            long_s = m.NewIntVar(0, max(W, D), "")
+            m.AddMaxEquality(long_s, [cw, ch])
+            lo_f, hi_f = math.ceil(STAIR_FLIGHT_MM[0] / grid_mm - 1e-9), int(math.floor(STAIR_FLIGHT_MM[1] / grid_mm))
+            going = math.ceil((stair_treads(wall.floor_to_floor_mm) * STAIR_TREAD_MM + STAIR_FLIGHT_MM[0]) / grid_mm - 1e-9)
+            room_f = m.NewIntVar(-max(W, D), max(W, D), "")
+            m.AddMaxEquality(room_f, [long_s - going, m.NewConstant(lo_f)])
+            flight = m.NewIntVar(lo_f, hi_f, "")
+            m.Add(flight <= room_f)
+            waste = m.NewIntVar(0, max(W, D), "")
+            m.Add(waste >= short_s - 2 * flight - int(math.floor(STAIR_WELL_GAP_MM / grid_mm)))
+            objective_terms.append(cost * waste)
         growth = (caps or {}).get(ROOM_GROWTH_CAP)
         if growth and (cat.category in ("habitable", "service", "wet") or r.type == "parking"):
             factor = growth[0] if r.type in GROWTH_HALLS else growth[1]

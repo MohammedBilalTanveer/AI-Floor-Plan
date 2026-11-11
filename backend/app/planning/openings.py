@@ -227,7 +227,8 @@ class OpeningPlanner:
     def place(self, w: WallSegment, kind: str, width: float, prefer: str = "start",
               swing_room: str | None = None, corner_gap: float = 100.0, min_width: float | None = None,
               strict: bool = True, target: float | None = None,
-              within: tuple[float, float] | None = None, fixed_spot: bool = False) -> Opening | None:
+              within: tuple[float, float] | None = None, fixed_spot: bool = False,
+              enters: str | None = None) -> Opening | None:
         """``fixed_spot``: the way in stands where it must (a staircase's, at its foot), not moved clear of a door's
         open leaf: that door is hung from its other jamb instead, where it can be.
         With ``strict``, a door that would swing open across a hall is not placed (see ``_hinge``).
@@ -303,9 +304,10 @@ class OpeningPlanner:
                 elif kind == "ventilator":
                     sill = 1800.0
                 rooms = list(w.rooms)
-                if kind in ("main_door", "side_door") and swing_room in rooms:
+                first = enters if enters in rooms else swing_room  # ``enters``: the room a front door leads into
+                if kind in ("main_door", "side_door") and first in rooms:
                     # (a front door from the car porch: the room it opens into first, as for any front door)
-                    rooms = [swing_room] + [x for x in rooms if x != swing_room]
+                    rooms = [first] + [x for x in rooms if x != first]
                 op = Opening(id=f"L{self.level}-O{self.n}", kind=kind, wall_id=w.id, orientation=w.orientation,
                              rooms=rooms, center=center, width=wd, swing_room=swing_room, hinge=hinge,
                              swing_sign=sign, sill_mm=sill, head_mm=head)
@@ -341,21 +343,35 @@ class OpeningPlanner:
                        and any(self.rooms[x].type == "parking" for x in w.rooms if x != rid)]
             ext.sort(key=lambda w: -(w.end - w.start))
             prefer = "end" if vastu else "center"
+            stair_entry = self.rooms[rid].type == "staircase"
+            if stair_entry:
+                # an open stilt's staircase, entered from the parking: through its end wall facing the road (its foot,
+                # the same end the homes above open off), the door opening out into the parking, clear of the steps
+                across = "h" if direction in ("north", "south") else "v"
+                ext.sort(key=lambda w: (w.orientation != across, -(w.end - w.start)))
+                prefer = "start_flush"  # in front of one flight
 
             def aim(w: WallSegment) -> float | None:
                 # into a stair lobby: by where the stairs start, so they are the first thing inside the door; on a good
                 # Vastu pada of that wall instead when one is still that close
+                if stair_entry:
+                    return None
                 near = self._stair_start_along(rid, w) if kind == "main_door" else None
                 if near is not None:
                     lo, hi = self.usable(w)  # (only where the door can stand: clear of the room's corners)
                     pada = good_door(w, lo + MAIN_DOOR_CORNER_GAP_MM, hi - MAIN_DOOR_CORNER_GAP_MM) if good_door else None
                     return pada if pada is not None and abs(pada - near) <= DOOR_NEAR_STAIRS_MM else near
                 return door_target(w, *self.usable(w)) if door_target is not None and kind == "main_door" else None
+            def swing(w: WallSegment) -> str:
+                return next((x for x in w.rooms if x != rid), rid) if stair_entry else rid
+
+            def gap(w: WallSegment) -> float:  # (a stair's end wall is only two flights wide: no corner gap to spare)
+                return 50.0 if stair_entry else MAIN_DOOR_CORNER_GAP_MM
             # hung so it does not stand open across the hall it opens into; failing that, as it fits
-            if not any(self.place(w, kind, 1000.0, prefer=prefer, swing_room=rid, corner_gap=MAIN_DOOR_CORNER_GAP_MM,
-                                  target=aim(w)) for w in ext):
-                any(self.place(w, kind, 1000.0, prefer=prefer, swing_room=rid, corner_gap=MAIN_DOOR_CORNER_GAP_MM,
-                               strict=False, target=aim(w)) for w in ext)
+            if not any(self.place(w, kind, 1000.0, prefer=prefer, swing_room=swing(w), corner_gap=gap(w),
+                                  target=aim(w), enters=rid) for w in ext):
+                any(self.place(w, kind, 1000.0, prefer=prefer, swing_room=swing(w), corner_gap=gap(w),
+                               strict=False, target=aim(w), enters=rid) for w in ext)
             reachable.add(rid)
         reachable |= set(starts)
         # parking is reached from the road

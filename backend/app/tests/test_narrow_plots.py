@@ -103,9 +103,9 @@ def test_a_15_ft_stilt_house_with_a_2bhk_on_every_floor_offers_what_fits():
 
 
 def test_vastu_says_why_a_placement_is_missed():
-    """15 x 30 ft north, stilt + 1BHK per floor, Vastu high: the misses are forced by the plot, and each says why (the
-    south-west of a 15 ft house is too small for the bedroom, the staircase holds the south, the good entrance padas
-    lie in front of the staircase), next to the miss itself."""
+    """15 x 30 ft north, stilt + 1BHK per floor, Vastu high: the misses that remain are forced by the plot, and each
+    says why, next to the miss itself. (The bedroom used to miss the south-west, too small beside a stair lobby; behind
+    the plot gate, with a 6 ft staircase across the rear, it now takes it.)"""
     from app.rules.vastu import vastu_gaps
 
     one_bhk = [{"type": "living"}, {"type": "kitchen"}, {"type": "bedroom"}]
@@ -115,8 +115,8 @@ def test_vastu_says_why_a_placement_is_missed():
     out = LayoutGenerator(validate_requirements(inp).normalized, settings(generation_workers=2)).run()
     assert out.candidates
     texts = [g["text"] for g in vastu_gaps(out.candidates[0].vastu)]
-    master = next(t for t in texts if t.startswith("Master Bedroom"))
-    assert "Why not the south-west: on this house that part is only" in master
+    beds = [o for o in out.candidates[0].vastu.outcomes if o.rule_id == "V-MASTER"]
+    assert beds and all(o.outcome == "met" and o.actual_zone == "SW" for o in beds), [(o.level, o.actual_zone) for o in beds]
     # every upper home's front door is graded too (it opens off the stair landing), and every miss says why
     assert any(o.room_name == "Front door" for o in out.candidates[0].vastu.outcomes)
     for t in texts:

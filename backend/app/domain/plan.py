@@ -129,6 +129,15 @@ class AccessEdge(BaseModel):
     opening_id: str
 
 
+class Gate(BaseModel):
+    """The plot gate in front of an open stilt floor (no entrance lobby): cars and people come in through it, and
+    the staircase opens straight off the parking behind it. It is the building's main entrance for Vastu."""
+    side: Direction  # the road side it stands on
+    start: tuple[float, float]  # its two ends, on the footprint's road edge
+    end: tuple[float, float]
+    entry: tuple[float, float]  # where people walk in (the wicket): the point graded as the main entrance
+
+
 class FloorPlan(BaseModel):
     level: int
     name: str
@@ -142,6 +151,7 @@ class FloorPlan(BaseModel):
     repeats: int = 1  # identical storeys this sheet stands for (an apartment's typical floor)
     # a car lift's platform (basement parking): in the ground-floor parking, and the same place in the basement
     car_lift: Rect | None = None
+    gate: Gate | None = None  # an open stilt floor's plot gate (see Gate)
 
     def room(self, room_id: str) -> RoomGeometry | None:
         return next((r for r in self.rooms if r.id == room_id), None)

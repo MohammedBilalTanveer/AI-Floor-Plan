@@ -35,7 +35,8 @@ from app.planning.trace import Explored, explain, passage_m2
 from app.planning.prerank import WASTED_PASSAGE_RANK, AnchorEstimator, VastuEstimator, approx_cells, wasted_passages
 from app.planning.scoring import score_candidate
 from app.planning.selection import assemble_candidate, diverse, select_final
-from app.planning.solver import CORE_LOBBY_DEPTH_CAP, ROOM_GROWTH_CAP, STAIR_SOFT_WIDTH, JointPart, solve_joint, solve_tree
+from app.planning.solver import (CORE_LOBBY_DEPTH_CAP, ROOM_GROWTH_CAP, STAIR_SOFT_WIDTH, STAIR_WASTE, JointPart,
+                                 solve_joint, solve_tree)
 from app.planning.topology import (
     LayoutVariant,
     access_requirements,
@@ -232,7 +233,7 @@ def program(rooms: list[RoomInstance]) -> list[tuple]:
 
 COMPACT_STAIR_NOTE = ("On this plot the staircase is compact: there is no room for a landing at the foot of the stairs, "
                       "so the flights start at the wall. A larger plot, or fewer or smaller rooms, gives it that landing.")
-COMPACT_STAIR_MM = (3000.0, 6.0, 7.5)  # the compact staircase's minimum length, minimum and target area
+COMPACT_STAIR_MM = (3000.0, 6.0, 6.0)  # the compact staircase's minimum length, minimum and target area
 
 
 def compact_stair(req: NormalizedRequirements) -> NormalizedRequirements | None:
@@ -333,6 +334,7 @@ LANDING_NOTE = ("On this narrow plot each floor's home opens straight off the st
                 "stair lobby (as in most 15-20 ft buildings), and the rooms are at the building-code minimum sizes. A "
                 "wider plot, or fewer rooms per floor, leaves room for a stair lobby and roomier spaces.")
 LANDING_NOTE_ID = "landing_entry"
+NARROW_STAIR_MM = (1825.0, 5.4)  # a narrow plot's staircase: a 6 ft well (two 0.9 m flights), and its least area
 
 
 def landing_stair(req: NormalizedRequirements) -> NormalizedRequirements | None:
@@ -344,8 +346,56 @@ def landing_stair(req: NormalizedRequirements) -> NormalizedRequirements | None:
     lobbies = {r.id for f in req.floors if f.level > 0 for r in f.rooms if r.id.endswith(CORE_LOBBY)}
     if not lobbies:
         return None
-    floors = [f.model_copy(update={"rooms": [r for r in f.rooms if r.id not in lobbies]}) for f in req.floors]
+    short, area = NARROW_STAIR_MM
+
+    def narrow(r: RoomInstance) -> RoomInstance:
+        """The staircase with 0.9 m flights (a 6 ft well), so the room beside it has the rest of a 15 ft front."""
+        if r.type != "staircase":
+            return r
+        s = r.spec
+        return r.model_copy(update={"spec": s.model_copy(update={
+            "min_short_mm": min(s.min_short_mm, short), "min_area_m2": min(s.min_area_m2, area),
+            "target_area_m2": min(s.target_area_m2, max(area, s.min_area_m2))})})
+    floors = [f.model_copy(update={"rooms": [narrow(r) for r in f.rooms if r.id not in lobbies]}) for f in req.floors]
     notes = [*req.assumptions, Assumption(id=LANDING_NOTE_ID, message=LANDING_NOTE, field="floors")]
+    return req.model_copy(update={"floors": floors, "assumptions": notes})
+
+
+GATED_STILT_NOTE_ID = "gated_stilt"
+GATED_STILT_NOTE = ("Ground floor: an open stilt behind the plot gate, as on most narrow plots. There is no walled "
+                    "entrance lobby: the gate across the front is the way in for cars and people, the car parks in front, "
+                    "and the staircase at the back opens straight off the parking, with two-wheeler parking beside it. "
+                    "The home starts on the first floor.")
+
+
+def gated_stilt(req: NormalizedRequirements) -> NormalizedRequirements | None:
+    """A narrow plot's stilt floor without its entrance lobby: open behind the plot gate, the staircase entered from
+    the parking (the lobby and the staircase side by side took the whole rear of a 15-20 ft plot, and the lobby's door
+    stood in the south). None when the house has no stilt floor, is wider than a car porch plot, has a lift (its doors
+    need the lobby) or keeps other rooms on the stilt floor, or is gated already."""
+    if req.apartment is not None or req.footprint_cuts_mm or any(a.id == GATED_STILT_NOTE_ID for a in req.assumptions):
+        return None
+    sb = req.setbacks_mm or {"left": 0.0, "right": 0.0}
+    if req.frontage_mm - sb.get("left", 0.0) - sb.get("right", 0.0) > PORCH_MAX_WIDTH_MM:
+        return None
+    ground = next((f for f in req.floors if f.level == 0), None)
+    if ground is None or ground.use != "parking" or min(f.level for f in req.floors) < 0:
+        return None
+    if any(r.type == "lift" for f in req.floors for r in f.rooms):
+        return None
+    lobby = stair_lobby(ground.rooms) or next((r for r in ground.rooms if r.type == "lobby"), None)
+    if lobby is None or any(r.type not in ("parking", "staircase", "lobby") for r in ground.rooms):
+        return None
+    rooms = []
+    for r in ground.rooms:
+        if r.id == lobby.id:
+            continue
+        if r.type == "parking" and r.id != "f0_park1":
+            r = r.model_copy(update={"name": "Two-wheeler Parking"})
+        rooms.append(r)
+    floors = [f.model_copy(update={"rooms": rooms}) if f.level == 0 else f for f in req.floors]
+    notes = [a for a in req.assumptions if a.id != "stilt"]
+    notes.append(Assumption(id=GATED_STILT_NOTE_ID, message=GATED_STILT_NOTE, field="floors.0.rooms"))
     return req.model_copy(update={"floors": floors, "assumptions": notes})
 
 
@@ -386,6 +436,10 @@ class LayoutGenerator:
                  cancel: Callable[[], bool] | None = None,
                  progress: Callable[[str, dict], None] | None = None,
                  context: FootprintSpec | None = None, fallbacks: bool = True) -> None:
+        # the plans answer the request as it was asked, whatever the planner adapts below
+        self.fingerprint = req.fingerprint()
+        if context is None:
+            req = gated_stilt(req) or req  # a narrow plot's stilt floor: open behind the plot gate, no lobby
         self.req = req
         self.s = settings
         self._own_context = context is None  # not one half of a twin pair or one flat of a building
@@ -404,7 +458,10 @@ class LayoutGenerator:
         # the ground floor's too, is entered from its lobby through its own door; otherwise into the home's hall.
         ground = next((f.rooms for f in req.floors if f.level == 0), [])
         core = stair_lobby(ground)
-        main_unit = COMMON if core is not None and entrance_room(ground) is core else HOME
+        way_in = entrance_room(ground)
+        main_unit = COMMON if way_in is not None and (
+            (core is not None and way_in is core)
+            or (way_in.type == "staircase" and unit_of(way_in.unit) == COMMON)) else HOME
         self.context = context or FootprintSpec(entrances=[Entrance(direction=req.road_side, unit=main_unit)] + [
             Entrance(direction=d, role="secondary") for d in req.side_entrances])  # a side door only when asked for
         self.local_sides = {s: self.context.kind(self.frame.world_direction(s)) for s in ("front", "rear", "left", "right")}
@@ -500,7 +557,7 @@ class LayoutGenerator:
         return BuildingPlan(
             id=uuid.uuid4().hex, title=self.req.project_name, house_type=self.req.house_type, plot=self.plot,
             wall_spec=self.wall,
-            floors=floors, display_unit=self.unit, generator=info, requirements_fingerprint=self.req.fingerprint(),
+            floors=floors, display_unit=self.unit, generator=info, requirements_fingerprint=self.fingerprint,
             assumptions=assumptions,
             rule_versions={"validator": "1.0.0", "generator": GENERATOR_VERSION,
                            **({"vastu": f"{self.req.preferences.vastu_profile}"} if self.req.preferences.vastu_enabled else {})},
@@ -617,6 +674,13 @@ class LayoutGenerator:
         return {ROOM_GROWTH_CAP: ROOM_GROWTH_LOOSE if loose else ROOM_GROWTH} if sized else {}
 
     def _caps(self, level: int, ground_room_caps: bool | str = True) -> dict[str, tuple[float | None, float | None]] | None:
+        caps = self._caps_base(level, ground_room_caps)
+        if self.wfp <= PORCH_MAX_WIDTH_MM:
+            # a narrow plot: the staircase no wider than its two flights use (the rest of the width is a room's)
+            caps = {**(caps or {}), STAIR_WASTE: (1.0, None)}
+        return caps
+
+    def _caps_base(self, level: int, ground_room_caps: bool | str = True) -> dict[str, tuple[float | None, float | None]] | None:
         # oversized circulation happens upstairs, around the pinned staircase, and on stilt floors (the parking
         # should take the space). The relaxed retry lifts these caps.
         if not self.strict_caps:
@@ -1022,11 +1086,21 @@ class LayoutGenerator:
             out[v.id] = (self.W - x - w, y, w, h) if below.mirrored else (x, y, w, h)
         return out
 
-    def _repeat(self, below: FloorCandidate, level: int, rooms: list[RoomInstance], n_floors: int) -> FloorCandidate | None:
+    def _repeat(self, below: FloorCandidate, level: int, rooms: list[RoomInstance], n_floors: int,
+                loose: bool = False) -> FloorCandidate | None:
         """A floor with the same rooms as the floor below gets that very layout when it is valid there:
-        walls, bathrooms, staircase and lift line up, and a tall house needs no new search per floor."""
+        walls, bathrooms, staircase and lift line up, and a tall house needs no new search per floor. ``loose``: the
+        rooms may differ in their names and which bedroom is called the master (each floor a home of its own whose one
+        bedroom is its main bedroom), as long as their types, sizes and attachments match."""
         base, extras = below.rooms[:len(rooms)], below.rooms[len(rooms):]
-        if len(base) != len(rooms) or program(base) != program(rooms):
+        if len(base) != len(rooms):
+            return None
+        if loose:
+            def shape(rs: list[RoomInstance]) -> list[tuple]:
+                return [(t, u, a, s) for t, _, _, u, a, s in program(rs)]
+            if shape(base) != shape(rooms):
+                return None
+        elif program(base) != program(rooms):
             return None
         new_rooms = list(rooms) + [auto_room(level, r.type, r.name, floor_unit(rooms)) for r in extras]
         ids = {old.id: new.id for old, new in zip(below.rooms, new_rooms)}
@@ -1081,7 +1155,7 @@ class LayoutGenerator:
             alt = LayoutGenerator(rect, self.s, self.cancel, self.progress).run()  # (with its own retries)
             if alt.candidates:
                 for c in alt.candidates:
-                    c.plan.requirements_fingerprint = self.req.fingerprint()
+                    c.plan.requirements_fingerprint = self.fingerprint
                 return alt
         # a plot too tight for a proper staircase: a compact one, and for a stair core of its own, the staircase inside
         # the home, as a builder would (with the compact staircase when there is one)
@@ -1107,7 +1181,7 @@ class LayoutGenerator:
             alt = self._retry(alt_req, share)
             if alt.candidates:
                 for c in alt.candidates:
-                    c.plan.requirements_fingerprint = self.req.fingerprint()
+                    c.plan.requirements_fingerprint = self.fingerprint
                 return alt
             if _floors_solved(alt.infeasibility) > _floors_solved(furthest.infeasibility):
                 furthest, furthest_why = alt, why
@@ -1119,7 +1193,7 @@ class LayoutGenerator:
             alt = LayoutGenerator(closed, self.s, self.cancel, self.progress).run()
             if alt.candidates:
                 for c in alt.candidates:
-                    c.plan.requirements_fingerprint = self.req.fingerprint()
+                    c.plan.requirements_fingerprint = self.fingerprint
                 return alt
         if furthest is not out and out.infeasibility is not None and furthest.infeasibility is not None:
             # the search details of the attempt that got furthest (the first attempt may have failed on a floor a
@@ -1143,7 +1217,7 @@ class LayoutGenerator:
             update={"generation_timeout_seconds": self.s.generation_timeout_seconds * share})
         alt = LayoutGenerator(req, s, self.cancel, self.progress, fallbacks=False).run()
         for c in alt.candidates:
-            c.plan.requirements_fingerprint = self.req.fingerprint()
+            c.plan.requirements_fingerprint = self.fingerprint
         return alt
 
     def _run_house(self) -> GenerationOutcome:
@@ -1264,7 +1338,14 @@ class LayoutGenerator:
                     if prefs.vastu_enabled else ground
             best: int | None = None  # fewest strict breaks among the houses built so far
             extra = 0
+            # an open stilt behind the plot gate: the parking floor fits round any staircase at the back, so the home
+            # floors choose where it stands (as an architect plans the typical floor first), not the parking
+            home_led = any(a.id == GATED_STILT_NOTE_ID for a in self.req.assumptions)
+            if home_led:
+                combos = self._upper_led(floors_req, n_floors, want, behind_car=True)
             for g in walk:
+                if home_led and combos:
+                    break
                 if time.monotonic() > self.deadline:
                     break
                 if len(combos) >= want:
@@ -1284,7 +1365,7 @@ class LayoutGenerator:
                     if strict:
                         b = self._house_breaks(chain)
                         best = b if best is None else min(best, b)
-            if not combos and time.monotonic() < self.deadline:
+            if not combos and not home_led and time.monotonic() < self.deadline:
                 combos = self._upper_led(floors_req, n_floors, want)
             if not combos and time.monotonic() < self.deadline:
                 combos = self._joint(floors_req, n_floors, want, ground)
@@ -1433,7 +1514,7 @@ class LayoutGenerator:
                 plan = BuildingPlan(
                     id=uuid.uuid4().hex, title=self.req.project_name, house_type="twin", plot=plot, wall_spec=self.wall,
                     floors=floors, display_unit=self.unit, generator=hp.generator.model_copy(update={"family": f"twin-{mode}"}),
-                    requirements_fingerprint=self.req.fingerprint(), assumptions=hp.assumptions,
+                    requirements_fingerprint=self.fingerprint, assumptions=hp.assumptions,
                     rule_versions=hp.rule_versions)
                 plan.preferences = prefs.model_dump()
                 plan.required_rooms = {lvl: [f"{t}_{rid}" for t in ("a", "b") for rid in ids]
@@ -1502,10 +1583,17 @@ class LayoutGenerator:
             return (x + w - lw, 0, lw, ld) if x + w == self.W and x != 0 else (x, 0, lw, ld)
         return None
 
-    def _upper_led(self, floors_req: dict[int, list[RoomInstance]], n_floors: int, want: int) -> list[list[FloorCandidate]]:
+    def _upper_led(self, floors_req: dict[int, list[RoomInstance]], n_floors: int, want: int,
+                   behind_car: bool = False) -> list[list[FloorCandidate]]:
         """Fallback when no ground layout's staircase position works upstairs (typical on compact plots):
         let the most crowded upper floor choose the staircase position, solved freely, then fit every
-        other floor — the ground floor included — around that same staircase."""
+        other floor — the ground floor included — around that same staircase. ``behind_car``: an open stilt floor
+        behind the plot gate, whose staircase stands in a rear corner with the car's length in front of it: only such
+        staircases are taken, and a floor with the lead floor's rooms repeats its layout."""
+        car_units = 0
+        if behind_car:
+            car = next((r for r in floors_req[0] if r.type == "parking"), None)
+            car_units = math.ceil((car.spec.min_long_mm if car else 5000.0) / self.grid - 1e-9)
         lead = max(range(1, n_floors), key=lambda lvl: (sum(r.spec.min_area_m2 for r in floors_req[lvl]), -lvl))
         self.progress("generating_candidates", {"floor": lead, "lead_floor": True})
         leads = self.solve_floor(lead, floors_req[lead], n_floors, enough=LEAD_ENOUGH)
@@ -1519,11 +1607,20 @@ class LayoutGenerator:
             cell = self._core(u)
             if cell is None or cell in tried:
                 continue
+            if behind_car:
+                sx, sy, sw, sh = next(c for t, _, c in cell if t == "staircase")
+                if sy + sh != self.D or sy < car_units or (sx != 0 and sx + sw != self.W):
+                    continue  # (not in a rear corner behind the car: the stilt floor could not hold it)
             tried.add(cell)
             chain: dict[int, FloorCandidate] = {lead: u}
             for lvl in range(n_floors):
                 if lvl == lead:
                     continue
+                if behind_car and lvl > 0:
+                    same = self._repeat(u, lvl, floors_req[lvl], n_floors, loose=True)
+                    if same is not None:
+                        chain[lvl] = same
+                        continue
                 fixed = self._pins(floors_req[lvl], cell)
                 if fixed is None:
                     break

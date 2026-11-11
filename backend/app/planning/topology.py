@@ -244,6 +244,9 @@ def entrance_room(rooms: list[RoomInstance]) -> RoomInstance | None:
         r = next((x for x in rooms if x.type == t), None)
         if r:
             return r
+    if not any(x.type in HUB_TYPES for x in rooms):
+        # an open stilt floor behind the plot gate (no lobby at all): the staircase is entered from the parking
+        return next((x for x in rooms if x.type == "staircase"), None)
     return None
 
 
@@ -726,6 +729,13 @@ def _stilt_family(rooms: list[RoomInstance], wall: WallSpec, fp_w_mm: float | No
     # the open areas: parking, or the same open floor kept for storage (a basement at ground level)
     parkings = [r for r in rooms if r.type == "parking" or (r.type == "store" and r.id.startswith(STILT_OPEN_PREFIX))]
     core = next((g for g in _groups(rooms, set(), wall) if g.kind in ("core", "lobbycore") or rooms_type(rooms, g.ids[0]) == "staircase"), None)
+    if lobby is None and parkings and core is not None and core.kind == "single" and len(rooms) == len(parkings) + 1:
+        # an open stilt behind the plot gate (a narrow plot, see generator.gated_stilt): the car across the front, the
+        # staircase behind it against either side wall, entered from the parking; the rest of the rear stays open
+        stair = Leaf(core.ids[0])
+        side = [Leaf(r.id) for r in parkings[1:]]
+        bands = [split("u", [stair] + side), split("u", side + [stair])] if side else [stair]
+        return [LayoutVariant(split("v", [Leaf(parkings[0].id), band]), STILT_PORCH, []) for band in bands]
     if lobby is None or not parkings or core is None:
         return []
     main, behind = parkings[0], parkings[1:]  # open parking beside the core, and behind it
@@ -956,7 +966,10 @@ def _rear_core_family(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_
     out: list[LayoutVariant] = []
     seen: set[str] = set()
     for b in bodies:
-        for body in (_flip_v(b.tree), b.tree):  # the hall at the rear first: the lobby's door opens into it
+        # the hall at the rear first (the lobby's door opens into it); and each body's mirror image too: with the band's
+        # two orders that gives every arrangement of the body against the band (mirroring the solved floor only turns
+        # both round together)
+        for body in (_flip_v(b.tree), b.tree, mirror(_flip_v(b.tree)), mirror(b.tree)):
             for band in bands:
                 tree = split("v", [body, band])
                 sig = canonical_signature(tree)
@@ -964,12 +977,13 @@ def _rear_core_family(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_
                     continue
                 seen.add(sig)
                 out.append(LayoutVariant(tree, REAR_CORE, list(b.extra_rooms)))
-        if len(out) >= 4 * REAR_CORE_BODIES:
+        if len(out) >= 8 * REAR_CORE_BODIES:
             break
     return out
 
 
-REAR_FILLERS = ("kitchen", "bathroom", "utility", "store", "pooja", "study")  # rooms that may stand beside the stairs
+# rooms that may stand beside the stairs (a bedroom too: the south-west corner beside a south-east staircase)
+REAR_FILLERS = ("kitchen", "bathroom", "utility", "store", "pooja", "study", "bedroom")
 
 
 def _rear_landing_family(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_d_mm: float, wall: WallSpec,
@@ -996,7 +1010,8 @@ def _rear_landing_family(rooms: list[RoomInstance], level: int, fp_w_mm: float, 
         bands = [split("u", [filler, Leaf(stair.id)]), split("u", [Leaf(stair.id), filler])]
         n = 0
         for b in bodies:
-            for body in (_flip_v(b.tree), b.tree):  # the hall at the rear first: the landing's door opens into it
+            # the hall at the rear first (the landing's door opens into it); each body's mirror image too (see above)
+            for body in (_flip_v(b.tree), b.tree, mirror(_flip_v(b.tree)), mirror(b.tree)):
                 for band in bands:
                     tree = split("v", [body, band])
                     sig = canonical_signature(tree)
@@ -1005,7 +1020,7 @@ def _rear_landing_family(rooms: list[RoomInstance], level: int, fp_w_mm: float, 
                     seen.add(sig)
                     out.append(LayoutVariant(tree, REAR_CORE, list(b.extra_rooms)))
                     n += 1
-            if n >= 4 * REAR_CORE_BODIES // max(1, len(fillers)) + 8:
+            if n >= 8 * REAR_CORE_BODIES // max(1, len(fillers)) + 16:
                 break
     return out
 
@@ -1344,7 +1359,7 @@ def enumerate_layouts(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_
     def with_foyers(chosen: list[LayoutVariant]) -> list[LayoutVariant]:
         return (extras(foyers, chosen, FOYER_MAX) + extras(grid, chosen, GRID_MAX) + chosen + extras(late, chosen, LATE_MAX)
                 + extras(narrow, chosen, NARROW_MAX) + extras(porch, chosen, PORCH_MAX)
-                + extras(rear_core, chosen, 4 * REAR_CORE_BODIES))
+                + extras(rear_core, chosen, 8 * REAR_CORE_BODIES + 16))
 
     if rank is None:  # unchanged order: interleave first, then each tree followed by its mirror
         base = interleave(families)

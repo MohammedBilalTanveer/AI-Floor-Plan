@@ -88,6 +88,7 @@ body {
 .plan-viewer.hide-OPENINGS [data-layer="DOOR"],
 .plan-viewer.hide-OPENINGS [data-layer="WINDOW"],
 .plan-viewer.hide-STAIR [data-layer="STAIR"],
+.plan-viewer.hide-FURNITURE [data-layer="FURNITURE"],
 .plan-viewer.hide-ANNOTATION [data-layer="ANNOTATION"],
 .plan-viewer.hide-SITE [data-layer="PLOT"],
 .plan-viewer.hide-SITE [data-layer="SETBACK"] {

@@ -26,6 +26,14 @@ from app.domain.units import TOL_MM
 OPEN_TYPES = frozenset({"parking", "terrace"})
 
 
+def open_stilt(room_types) -> bool:
+    """A floor that is only open parking and the staircase (an open stilt behind the plot gate): the staircase's walls
+    towards the parking stand under the building, out of the weather, so they are ordinary inner walls (the outer
+    walls stay full thickness)."""
+    types = set(room_types)
+    return "staircase" in types and "parking" in types and types <= {"parking", "staircase"}
+
+
 def _key(v: float) -> float:
     return round(v, 2)
 
@@ -38,6 +46,7 @@ def build_walls(level: int, cells: dict[str, Rect], room_types: dict[str, str], 
     units = units or {}
     walls: list[WallSegment] = []
     n = 0
+    sheltered = open_stilt(room_types.values())
     for orient in ("h", "v"):
         edges: dict[float, list[tuple[float, float, str, str]]] = defaultdict(list)
         line_val: dict[float, float] = {}
@@ -92,7 +101,7 @@ def build_walls(level: int, cells: dict[str, Rect], room_types: dict[str, str], 
                     if ul != uh and COMMON not in (ul, uh):  # between two homes (not a home and the common parts)
                         t, kind = spec.party_mm, "party"
                     else:
-                        t = spec.exterior_mm if (lo_open or hi_open) else spec.interior_mm
+                        t = spec.exterior_mm if (lo_open or hi_open) and not sheltered else spec.interior_mm
                         kind = "exterior" if (lo_open or hi_open) else "interior"
                     p0, p1 = line - t / 2, line + t / 2
                     lo_lim, hi_lim = (fp.x, fp.x1) if orient == "h" else (fp.y, fp.y1)

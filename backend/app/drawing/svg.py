@@ -57,6 +57,10 @@ CSS = """
 .tread{stroke:#8B949C;stroke-width:8}
 .stair_arrow{fill:none;stroke:#0F766E;stroke-width:14}
 .stair_head{fill:#0F766E;stroke:none}
+.stair_break{fill:none;stroke:#59616A;stroke-width:10}
+.furn{fill:#FFFFFF;fill-opacity:.55;stroke:#7C858E;stroke-width:8}
+.furn_line{fill:none;stroke:#7C858E;stroke-width:7}
+.furn_dash{fill:none;stroke:#9AA4AD;stroke-width:7;stroke-dasharray:40 35}
 .label{fill:#1F2328;font-weight:600;letter-spacing:.02em}
 .label_sub{fill:#4B535C;font-weight:400}
 .stair_text{fill:#0F766E;font-weight:700}
