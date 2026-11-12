@@ -122,7 +122,7 @@ def access_from(room_type: str, room_id: str) -> tuple[str, ...]:
 
 ACCESS_FROM: dict[str, tuple[str, ...]] = {
     "bedroom": ("passage", "lobby", "family_lounge", "dining", "living"),
-    "bathroom": ("passage", "lobby", "family_lounge", "dining", "living"),
+    "bathroom": ("passage", "lobby", "family_lounge", "living", "dining"),
     "kitchen": ("dining", "passage", "living", "lobby", "family_lounge"),
     "utility": ("kitchen", "passage", "dining"),
     "store": ("kitchen", "passage", "dining", "lobby"),

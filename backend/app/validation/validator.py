@@ -35,6 +35,7 @@ LIFT_HALLS = ("lobby", "passage", "living", "dining", "family_lounge")
 DOOR_FOLD_TOL_MM = 260.0  # a hinge this close to a corner: the open leaf rests against the wall (openings.py: 250)
 DOOR_WAY_CLEAR_MM = 750.0
 DOOR_PASSAGE_CLEAR_MM = 900.0  # a passage a door opens into (openings.py PASSAGE_CLEAR)
+TOILET_KITCHEN_FACING_MM = 1500.0  # a toilet door and the kitchen door on opposite walls of a hall, this close along it
 
 def _usable(w: WallSegment, floor: FloorPlan) -> tuple[float, float]:
     lo, hi = w.start, w.end
@@ -460,6 +461,25 @@ def _validate_floor(plan: BuildingPlan, floor: FloorPlan, n_floors: int,
                              message=f"The door into the {into.name.lower()} stands open across it, leaving under "
                                      f"{need / 10:.0f} cm to walk past.",
                              suggestion="Widen the passage, or open the door into the room."))
+
+    # a toilet door and the kitchen door facing each other across a passage or hall (a preference, never a failure)
+    walls_by_id = {w.id: w for w in floor.walls}
+    doors_of: dict[str, dict[str, list[tuple[float, float]]]] = {}  # hall -> {"bathroom"|"kitchen": [(wall line, along)]}
+    for o in floor.openings:
+        if o.kind != "door" or len(o.rooms) != 2 or (w := walls_by_id.get(o.wall_id)) is None:
+            continue
+        types = [(rm.type if (rm := floor.room(x)) is not None else "") for x in o.rooms]
+        for i, hall_id in enumerate(o.rooms):
+            if types[i] in HUB_TYPES and types[1 - i] in ("bathroom", "kitchen"):
+                doors_of.setdefault(hall_id, {}).setdefault(types[1 - i], []).append((w.line, _along(o)))
+    for hall_id, by_type in sorted(doors_of.items()):
+        if any(abs(a[0] - b[0]) > TOL_MM and abs(a[1] - b[1]) <= TOILET_KITCHEN_FACING_MM
+               for a in by_type.get("bathroom", []) for b in by_type.get("kitchen", [])):
+            hall = floor.room(hall_id)
+            f.append(Finding(code="TOILET_FACES_KITCHEN", severity="warning", category="circulation", level=lvl,
+                             object_ids=[hall_id], message=f"A toilet door faces the kitchen door across the "
+                                                           f"{hall.name.lower() if hall else 'hall'}.",
+                             suggestion="Move one of the doors along the wall, or open the toilet off another hall."))
 
     # daylight / ventilation (heuristics)
     windows: dict[str, float] = {}
