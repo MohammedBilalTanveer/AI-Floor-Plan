@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import dataclasses
+import itertools
 import math
 import time
 import uuid
@@ -26,11 +27,11 @@ from app.domain.catalog import BASEMENT_PARKING_ID, BATH_CAP_M2, CAR_LIFT_MM, CA
 from app.domain.findings import Candidate, ValidationReport
 from app.domain.geometry import Rect
 from app.domain.footprint import COMMON, HOME, VERTICAL_TYPES, Entrance, FootprintSpec, unit_of
-from app.domain.orientation import LocalFrame
+from app.domain.orientation import LocalFrame, zone_area_shares_in
 from app.domain.plan import BuildingPlan, FloorPlan, GeneratorInfo, PlotGeometry
 from app.domain.units import floor_units, format_area, format_length, snap_step_units, solver_grid_mm
 from app.planning.around_core import around_core
-from app.planning.assemble import build_floor
+from app.planning.assemble import build_floor, stair_min_long_mm
 from app.planning.halls import merge_strip_passages, name_wide_halls
 from app.planning.trace import Explored, explain, passage_m2
 from app.planning.prerank import WASTED_PASSAGE_RANK, AnchorEstimator, VastuEstimator, approx_cells, wasted_passages
@@ -74,6 +75,14 @@ GENERATOR_VERSION = "1.2.0"
 STAIR_VASTU_BONUS = {"low": 4.0, "balanced": 8.0, "high": 14.0}
 # distinct ground-floor staircase positions to try for multi-storey houses (each costs one upper-floor search)
 MAX_STAIR_POSITIONS = 40
+# stair-first search (multi-storey houses, strict Vastu): staircase cells tried, the share of the remaining time the stage
+# may use, the ground layouts stacked per cell, and the places along a footprint side a cell is tried at
+STAIR_FIRST_ENABLED = True
+STAIR_FIRST_CELLS = 2  # cells that give a house, at most
+STAIR_FIRST_TRIES = 48  # cells looked at (a cell no ground floor fits round costs a tenth of a second)
+STAIR_FIRST_SHARE = 0.35
+STAIR_FIRST_PER_CELL = 1
+STAIR_FIRST_SPOTS = (0.0, 0.25, 0.5, 0.75, 1.0)
 AROUND_CORE_MAX = 40  # upper-floor arrangements cut round the fixed staircase, solved on top of the usual ones
 # how much the anchor estimate (stairs near the door, off its hall; kitchen off the dining) weighs in the
 # pre-ranking, next to the Vastu estimate (-1..1) and the wasted-passage penalty
@@ -723,17 +732,25 @@ class LayoutGenerator:
                      for t in ("bedroom", "study", "kitchen", "utility", "pooja")}
         return caps
 
-    def _stair_bonus(self, fc: FloorCandidate, n_floors: int) -> float:
+    def _stair_credit(self, fc: FloorCandidate) -> float | None:
+        """Vastu credit (-1..1) of the layout's staircase (None: no staircase or no staircase rule)."""
         prefs = self.req.preferences
-        if not prefs.vastu_enabled or n_floors < 2:
-            return 0.0
         stair = next((r for r in fc.floor.rooms if r.type == "staircase"), None)
         prof = load_profile(prefs.vastu_profile)
         rule = next((r for r in prof["rules"] if r["applies_to"] == "staircase"), None)
         if stair is None or rule is None:
-            return 0.0
+            return None
         credit, _ = room_credit(stair.rect, self.plot.footprint, rule["preferred"], rule["acceptable"], grading(prof),
                                 rule.get("avoid", []))
+        return credit
+
+    def _stair_bonus(self, fc: FloorCandidate, n_floors: int) -> float:
+        prefs = self.req.preferences
+        if not prefs.vastu_enabled or n_floors < 2:
+            return 0.0
+        credit = self._stair_credit(fc)
+        if credit is None:
+            return 0.0
         return STAIR_VASTU_BONUS.get(prefs.vastu_strength, 8.0) * (n_floors - 1) * credit
 
     def _ranker(self, level: int, n_floors: int, rooms: list[RoomInstance], pinned: bool):
@@ -781,7 +798,8 @@ class LayoutGenerator:
     def solve_floor(self, level: int, rooms: list[RoomInstance], n_floors: int,
                     fixed: dict[str, tuple[int, int, int, int]] | None = None,
                     enough: int | None = None, ground_room_caps: bool | str = True,
-                    contain: dict[str, tuple[int, int, int, int]] | None = None) -> list[FloorCandidate]:
+                    contain: dict[str, tuple[int, int, int, int]] | None = None,
+                    ground_core: bool = False) -> list[FloorCandidate]:
         """Size every candidate topology of one floor. With ``enough``, stop solving new topologies once
         that many valid floor layouts exist (arrangements are interleaved across families, so the
         early ones are already diverse)."""
@@ -798,20 +816,21 @@ class LayoutGenerator:
         if self.cuts:
             variants = self._wing_variants(level, rooms, explicit) + self._shaped(variants)
             fixed = {**(fixed or {}), **self.cut_pins}
-        elif fixed and level > 0 and self.floor_use.get(level, "home") == "home":
+        elif fixed and (level > 0 or ground_core) and self.floor_use.get(level, "home") == "home":
             # an upper floor round the staircase the ground floor fixed: the floor cut round the stair's own cell
             # (planning/around_core.py), the most promising few tried on top of the usual arrangements
             stair_cell = next((c for rid, c in fixed.items() if any(r.id == rid and r.type == "staircase" for r in rooms)),
                               None)
             if stair_cell is not None and len(fixed) == 1:
-                extra = around_core(rooms, level, stair_cell, self.W, self.D, self.grid, self.wall)
+                extra = around_core(rooms, level, stair_cell, self.W, self.D, self.grid, self.wall, ground=ground_core)
                 stair_id = next(rid for rid in fixed)
 
                 def workable(v: LayoutVariant) -> bool:  # (the quick checks make_job runs, before ranking)
                     all_r = rooms + v.extra_rooms
                     if structural_check(v.tree, all_r, level, self.open_sides, self.entry_side):
                         return False
-                    return access_requirements(all_r, v.tree, level, self.wall, stair_id)[1] is None
+                    root = ground_roots(all_r, entrance_room(all_r)) if level == 0 else stair_id
+                    return access_requirements(all_r, v.tree, level, self.wall, root)[1] is None
                 extra = [v for v in extra if workable(v)]
                 if extra:
                     rank = self._ranker(level, n_floors, rooms, True)
@@ -900,7 +919,8 @@ class LayoutGenerator:
             # no ground floor keeps its bathrooms and passages within bounds: the rooms allowed to grow further, then
             # planned as before, without those caps
             nxt: bool | str = "loose" if ground_room_caps is True and self._growth_cap() else False
-            return self.solve_floor(level, rooms, n_floors, fixed, enough, ground_room_caps=nxt, contain=contain)
+            return self.solve_floor(level, rooms, n_floors, fixed, enough, ground_room_caps=nxt, contain=contain,
+                                    ground_core=ground_core)
         trim = [c for c in out if not _stair_oversized(c.floor)]
         if trim and len(trim) < len(out):
             st.invalid["STAIR_OVERSIZED"] += len(out) - len(trim)
@@ -1391,6 +1411,9 @@ class LayoutGenerator:
                 combos = self._upper_led(floors_req, n_floors, want)
             if not combos and time.monotonic() < self.deadline:
                 combos = self._joint(floors_req, n_floors, want, ground)
+            if (self._stair_first_ok(floors_req, below, home_led) and self._stair_unplaced(combos)
+                    and time.monotonic() < self.deadline):
+                combos += self._stair_first(floors_req, n_floors, stack)
         if self._strict_vastu() and combos:
             # the best layouts on how they work alone (stairs near the door, little passage), whatever Vastu says
             built = {id(c[0]) for c in combos}
@@ -1657,6 +1680,105 @@ class LayoutGenerator:
                     c.score + (20 * wall_alignment_ratio(below.floor, c.floor) if below else 0.0), -c.objective))
             else:
                 combos.append([chain[lvl] for lvl in range(n_floors)])
+        return combos
+
+    def _stair_first_ok(self, floors_req: dict[int, list[RoomInstance]], below, home_led: bool) -> bool:
+        """The stair-first search runs for a multi-storey house of one home, strict Vastu, a plain footprint (no lift,
+        stair lobby, basement or stilt), planned on its own (not one half of a twin or a flat of a building)."""
+        return (STAIR_FIRST_ENABLED and self._strict_vastu() and self._own_context and not home_led and below is None
+                and not self.has_lift and not self.cuts and self.lowest == 0
+                and all(use != "parking" for use in self.floor_use.values())
+                and stair_lobby(floors_req[0]) is None)
+
+    def _stair_unplaced(self, combos: list[list[FloorCandidate]]) -> bool:
+        """The houses built so far that break the fewest placements (the ones shown first) none has its staircase fully
+        where Vastu wants it: another staircase cell may help. (Where a leading house has it, the stage is skipped.)"""
+        if not combos:
+            return True
+        met = grading(load_profile(self.req.preferences.vastu_profile))["met"]
+        breaks = [self._house_breaks(c) for c in combos]
+        return all((self._stair_credit(c[0]) or 0.0) < met - 1e-9 for c, b in zip(combos, breaks) if b == min(breaks))
+
+    def _stair_cells(self, stair: RoomInstance, limit: int = STAIR_FIRST_CELLS) -> list[tuple[int, int, int, int]]:
+        """Staircase cells (x, y, w, h in grid units, local frame) worth planning the whole house around, best Vastu
+        first: the well at its least size or a little more, either way round, against each footprint side at its
+        corners, middle and between. A cell whose main zone Vastu avoids for staircases is dropped."""
+        prof = load_profile(self.req.preferences.vastu_profile)
+        rule = next((r for r in prof["rules"] if r["applies_to"] == "staircase"), None)
+        if rule is None:
+            return []
+        g, wall = self.grid, self.wall
+        gr = grading(prof)
+        avoid = rule.get("avoid", [])
+        long_mm = max(stair.spec.min_long_mm, stair_min_long_mm(wall.floor_to_floor_mm))
+        found: dict[tuple[int, int, int, int], tuple] = {}
+        for size_idx, (sm, lm) in enumerate(itertools.product((stair.spec.min_short_mm, stair.spec.min_short_mm + 300.0),
+                                                              (long_mm, long_mm + 300.0))):
+            for along_x in (True, False):  # the long side along the road, or from the road to the rear
+                cw_mm, ch_mm = (lm, sm) if along_x else (sm, lm)
+                for side in ("front", "rear", "left", "right"):
+                    for f in STAIR_FIRST_SPOTS:
+                        # wall material round the clear well: an outside wall on a footprint side, half a (thicker) inner
+                        # wall elsewhere; which sides the cell meets follows from where it stands along ``side``
+                        on = {side} | ({"left" if f == 0 else "right"} if side in ("front", "rear") and f in (0.0, 1.0) else set())                             | ({"front" if f == 0 else "rear"} if side in ("left", "right") and f in (0.0, 1.0) else set())
+                        ins = {k: (wall.exterior_mm if k in on else wall.exterior_mm / 2) for k in ("left", "right", "front", "rear")}
+                        w = math.ceil(cw_mm / g - 1e-9) + math.ceil(ins["left"] / g) + math.ceil(ins["right"] / g)
+                        h = math.ceil(ch_mm / g - 1e-9) + math.ceil(ins["front"] / g) + math.ceil(ins["rear"] / g)
+                        if w > self.W or h > self.D:
+                            continue
+                        if side in ("front", "rear"):
+                            x = round((self.W - w) * f)
+                            y = 0 if side == "front" else self.D - h
+                        else:
+                            y = round((self.D - h) * f)
+                            x = 0 if side == "left" else self.W - w
+                        cell = (x, y, w, h)
+                        if cell in found:
+                            continue
+                        rect = self.frame.to_world_rect(Rect(x=self.u0 + x * g, y=self.v0 + y * g, w=w * g, h=h * g))
+                        shares = zone_area_shares_in(rect, self.plot.footprint)
+                        if not shares or max(shares, key=shares.get) in avoid:
+                            continue
+                        credit, _ = room_credit(rect, self.plot.footprint, rule["preferred"], rule["acceptable"], gr, avoid)
+                        found[cell] = (-round(credit, 3), size_idx, 0 if y == 0 else 1, w * h, cell)
+        return [c[-1] for c in sorted(found.values())[:limit]]
+
+    def _stair_first(self, floors_req: dict[int, list[RoomInstance]], n_floors: int, stack) -> list[list[FloorCandidate]]:
+        """Houses planned stair first: the staircase cells best for Vastu (``_stair_cells``) each fixed on the ground
+        floor, which is cut round the stair (planning/around_core.py, ground), and on every floor above. Added on top of
+        the ground-first stacks, never instead of them. ``stack``: the caller's chain builder (ground layout + the
+        floors above, cached per staircase cell)."""
+        stair = next((r for r in floors_req[0] if r.type == "staircase"), None)
+        if stair is None:
+            return []
+        reps = 1
+        while reps < n_floors and program(floors_req[reps]) == program(floors_req[reps - 1]):
+            reps += 1
+        now = time.monotonic()
+        real_deadline = self.deadline
+        self.deadline = min(real_deadline, now + STAIR_FIRST_SHARE * (real_deadline - now))
+        combos: list[list[FloorCandidate]] = []
+        houses = 0  # cells that gave a house
+        try:
+            for cell in self._stair_cells(stair, STAIR_FIRST_TRIES):
+                if time.monotonic() > self.deadline or houses >= STAIR_FIRST_CELLS:
+                    break
+                self.progress("generating_candidates", {"floor": 0, "stair_first": True})
+                ground = self.solve_floor(0, floors_req[0], n_floors, fixed={stair.id: cell}, enough=PINNED_ENOUGH,
+                                          ground_core=True)
+                walk = sorted(ground, key=lambda g: (g.room_breaks * reps + g.stair_breaks,
+                                                     -(g.score + self._stair_bonus(g, n_floors))))
+                taken = 0
+                for g in walk:
+                    if taken >= STAIR_FIRST_PER_CELL or time.monotonic() > self.deadline:
+                        break
+                    chain = stack(g)
+                    if chain:
+                        combos.append(chain)
+                        taken += 1
+                houses += taken > 0
+        finally:
+            self.deadline = real_deadline
         return combos
 
     def _final_tree(self, fc: FloorCandidate):

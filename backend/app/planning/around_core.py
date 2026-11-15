@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import itertools
 
+from app.domain.footprint import HOME, unit_of
 from app.domain.plan import WallSpec
 from app.planning.topology import (
     HUB_TYPES, Group, LayoutVariant, _groups, auto_room, floor_unit, rooms_type,
@@ -49,14 +50,21 @@ def _forms(g: Group) -> list[Node]:
     return [Leaf(g.ids[0])]
 
 
+GROUND_FILL = 1.7  # ground floor: a strip holds rooms of at least this share of its floor (no terrace to take the rest)
+
+
 def around_core(rooms: list[RoomInstance], level: int, cell: tuple[int, int, int, int], W: int, D: int,
-                grid_mm: float, wall: WallSpec) -> list[LayoutVariant]:
-    """Arrangements of an upper floor around its pinned staircase ``cell`` (x, y, w, h in grid units of a W x D
-    floor). Empty when the floor has more than a staircase pinned (a lift, a stair lobby, a void) or no hall."""
-    if level <= 0:
+                grid_mm: float, wall: WallSpec, ground: bool = False) -> list[LayoutVariant]:
+    """Arrangements of a floor around its pinned staircase ``cell`` (x, y, w, h in grid units of a W x D
+    floor). Empty when the floor has more than a staircase pinned (a lift, a stair lobby, a void) or no hall.
+    ``ground``: the ground floor of a house whose staircase is chosen first (planning of the stair-first search): its
+    car parking is a room of its own in a strip, and a strip is filled by rooms (no open terrace on the ground)."""
+    if (level <= 0) != ground:
         return []
     stair = next((r for r in rooms if r.type == "staircase"), None)
-    if stair is None or any(r.type in ("lift", "void", "parking") for r in rooms):
+    if stair is None or any(r.type in ("lift", "void") for r in rooms) or (not ground and any(r.type == "parking" for r in rooms)):
+        return []
+    if ground and any(unit_of(r.unit) != HOME for r in rooms):
         return []
     hubs = [r for r in rooms if r.type in HUB_TYPES]
     if not hubs or any(r.type == "lobby" for r in hubs):
@@ -68,9 +76,13 @@ def around_core(rooms: list[RoomInstance], level: int, cell: tuple[int, int, int
     by_id = {r.id: r for r in rooms}
     for hb in hubs:
         items.append((hb.id, hb.spec.min_short_mm, hb.spec.min_area_m2, [Leaf(hb.id)]))
+    for pk in (r for r in rooms if r.type == "parking"):
+        items.append((pk.id, pk.spec.min_short_mm, pk.spec.min_area_m2, [Leaf(pk.id)]))
     for g in groups:
         area = sum(by_id[i].spec.min_area_m2 for i in g.ids)
         items.append((g.ids[0], g.min_w - WALL_ALLOW_MM, area, _forms(g)))
+    ids_of = {hb.id: [hb.id] for hb in hubs} | {r.id: [r.id] for r in rooms if r.type == "parking"} | {g.ids[0]: g.ids for g in groups}
+    target = [sum(by_id[i].spec.target_area_m2 for i in ids_of[it[0]]) for it in items]
     unit = floor_unit(rooms)
     g2 = grid_mm * grid_mm / 1e6
 
@@ -96,10 +108,14 @@ def around_core(rooms: list[RoomInstance], level: int, cell: tuple[int, int, int
         for assign in itertools.product(*options):
             load = [0.0] * len(regs)
             count = [0] * len(regs)
-            for it, ri in zip(items, assign):
+            tload = [0.0] * len(regs)
+            for it, ri, tg in zip(items, assign, target):
                 load[ri] += it[2]
+                tload[ri] += tg
                 count[ri] += 1
             if any(load[i] > caps[i][1] * 0.92 for i in range(len(regs))) or max(count) > MAX_PER_STRIP:
+                continue
+            if ground and any(count[i] == 0 or caps[i][1] > GROUND_FILL * tload[i] for i in range(len(regs))):
                 continue
             if not any(count[i] and any(items[k][0] in {h.id for h in hubs}
                                         for k, ri in enumerate(assign) if ri == i) for i in range(len(regs))):
@@ -109,7 +125,18 @@ def around_core(rooms: list[RoomInstance], level: int, cell: tuple[int, int, int
             for combo in itertools.product(*orders):
                 # spare floor in a strip: an open terrace at its rear, its front, or both (the hall in the middle of a
                 # long strip beside the stairs, so it meets the stairs and the rooms in front of and behind them)
-                for terr_end in ("rear", "front", "both"):
+                # ground floor: a strip on the road may start with two rooms side by side (the car port and the
+                # living room each meet the road, the way a front band does)
+                if ground:
+                    can_pair = [regs[i][2] == 0 and len(ks) >= 2 and regs[i][4] >= regs[i][3]
+                                and caps[i][0] >= items[ks[0]][1] + items[ks[1]][1] + WALL_ALLOW_MM
+                                for i, ks in enumerate(combo)]
+                    modes = [m for m in itertools.product((False, True), repeat=len(regs))
+                             if all(can_pair[i] or not on for i, on in enumerate(m))]
+                else:
+                    modes = ["rear", "front", "both"]
+                for mode in modes:
+                    terr_end = None if ground else mode
                     nodes: list[Node] = []
                     extra: list[RoomInstance] = []
                     for i, ks in enumerate(combo):
@@ -117,13 +144,15 @@ def around_core(rooms: list[RoomInstance], level: int, cell: tuple[int, int, int
                         axis = "v" if rh >= rw else "u"
                         parts: list = [items[k][3][0] for k in ks]
                         spare = caps[i][1] - load[i]
-                        if not ks or spare > max(6.0, 0.6 * load[i]):
+                        if not ground and (not ks or spare > max(6.0, 0.6 * load[i])):
                             ends = ("rear", "front") if terr_end == "both" and ks else (terr_end if ks else "rear",)
                             for end in ends:
                                 t = auto_room(level, "terrace", "Open Terrace", unit)
                                 t = t.model_copy(update={"id": f"f{level}_terr_{name.lower()}{end[0]}"})
                                 extra.append(t)
                                 parts = parts + [Leaf(t.id)] if end == "rear" else [Leaf(t.id)] + parts
+                        if ground and mode[i]:
+                            parts = [split("u", parts[:2])] + parts[2:]
                         nodes.append(split(axis, parts) if len(parts) > 1 else parts[0])
                     if kind == "cols":
                         tree = _cols(regs, nodes, stair.id)
