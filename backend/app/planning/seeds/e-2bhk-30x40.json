@@ -1,0 +1,25 @@
+{
+  "id": "e-2bhk-30x40",
+  "title": "East road, 2BHK: living NE and kitchen SE on the front, a central passage, master SW with its bath, bedroom 2 NW",
+  "road": "east",
+  "min_front_mm": 7498,
+  "max_front_mm": 9601,
+  "min_depth_mm": 9997,
+  "max_depth_mm": 12802,
+  "floors": 1,
+  "nominal_ft": [30, 40],
+  "program": {"living": 1, "kitchen": 1, "bedroom": 2, "bathroom": 2},
+  "tree": {"split": "u", "children": [
+      {"share": 0.44, "split": "v", "children": [
+        {"share": 0.31, "room": "kitchen"},
+        {"share": 0.11, "room": "bath:master"},
+        {"share": 0.57, "room": "bedroom:master"}]},
+      {"share": 0.13, "room": "passage"},
+      {"share": 0.43, "split": "v", "children": [
+        {"share": 0.53, "room": "living"},
+        {"share": 0.34, "room": "bedroom:1"},
+        {"share": 0.12, "room": "bath:common"}]}]},
+  "notes": "Local frame, road east: u runs south to north, v runs east (front) to west (rear). A central passage (west-east) with the south column (kitchen SE, master bath, master SW) and the north column (living NE, bedroom 2 NW, common bath).",
+  "approved_by": "",
+  "approved_on": ""
+}

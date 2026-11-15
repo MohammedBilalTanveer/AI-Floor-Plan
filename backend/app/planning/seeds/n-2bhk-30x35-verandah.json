@@ -1,0 +1,31 @@
+{
+  "id": "n-2bhk-30x35-verandah",
+  "title": "North road, 2BHK: verandah front-left (NE), staircase front-right (NW), living and dining middle-left, bedrooms right, kitchen rear-left (SE)",
+  "road": "north",
+  "min_front_mm": 7772,
+  "max_front_mm": 9601,
+  "min_depth_mm": 9068,
+  "max_depth_mm": 11201,
+  "floors": [1, 2],
+  "nominal_ft": [30, 35],
+  "program": {"living": 1, "dining": 1, "kitchen": 1, "bedroom": 2, "bathroom": 2, "staircase": "optional", "utility": "optional"},
+  "tree": {"split": "v", "children": [
+      {"share": 0.3, "split": "u", "children": [
+        {"share": 0.6, "room": "verandah"},
+        {"share": 0.4, "room": "staircase"}]},
+      {"share": 0.41, "split": "u", "children": [
+        {"share": 0.37, "room": "living"},
+        {"share": 0.28, "split": "v", "children": [
+          {"share": 0.74, "room": "dining"},
+          {"share": 0.26, "room": "passage"}]},
+        {"share": 0.35, "split": "v", "children": [
+          {"share": 0.69, "room": "bedroom:1"},
+          {"share": 0.31, "room": "bath:common"}]}]},
+      {"share": 0.29, "split": "u", "children": [
+        {"share": 0.35, "room": "kitchen"},
+        {"share": 0.16, "room": "bath:master"},
+        {"share": 0.49, "room": "bedroom:master"}]}]},
+  "notes": "Local frame, road north: u runs east to west, v runs north (front) to south (rear). The entrance is through the verandah (an enclosed entrance verandah, the main door in its road wall), the staircase stands beside it at the front corner (left out of a single-floor plan). Middle row: living (E), dining with a short passage, bedroom 2 with the common bath on the west. Rear row: kitchen SE, master bath, master SW. After the user's own sample (30 x 35 north, 2BHK).",
+  "approved_by": "",
+  "approved_on": ""
+}

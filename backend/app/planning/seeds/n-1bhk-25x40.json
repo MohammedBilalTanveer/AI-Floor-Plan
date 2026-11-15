@@ -1,0 +1,24 @@
+{
+  "id": "n-1bhk-25x40",
+  "title": "North road, 1BHK: living (and dining) across the front, a cross passage, kitchen SE and the bedroom with its attached bath at the rear",
+  "road": "north",
+  "min_front_mm": 6477,
+  "max_front_mm": 8001,
+  "min_depth_mm": 10363,
+  "max_depth_mm": 12802,
+  "floors": 1,
+  "nominal_ft": [25, 40],
+  "program": {"living": 1, "dining": "optional", "kitchen": 1, "bedroom": 1, "bathroom": 1},
+  "tree": {"split": "v", "children": [
+      {"share": 0.57, "split": "u", "children": [
+        {"share": 0.57, "room": "living"},
+        {"share": 0.43, "room": "dining"}]},
+      {"share": 0.09, "room": "passage"},
+      {"share": 0.33, "split": "u", "children": [
+        {"share": 0.32, "room": "kitchen"},
+        {"share": 0.18, "room": "bath:1"},
+        {"share": 0.5, "room": "bedroom:1"}]}]},
+  "notes": "Local frame, road north: u runs east to west, v runs north (front) to south (rear). Front row: living NE (dining NW when asked for). A passage across the middle. Rear row: kitchen SE, bedroom's attached bath, bedroom SW (rear right). After the user's own sample (25 x 40 north, 1BHK); the internal sit-out of that sample is not drawn (an open interior room has no support in the planner).",
+  "approved_by": "",
+  "approved_on": ""
+}

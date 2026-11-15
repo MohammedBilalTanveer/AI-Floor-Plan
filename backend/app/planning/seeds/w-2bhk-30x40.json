@@ -1,0 +1,26 @@
+{
+  "id": "w-2bhk-30x40",
+  "title": "West road, 2BHK: entrance verandah at the front (NW), bedroom 2 and living at the rear north, master suite SW, kitchen SE",
+  "road": "west",
+  "min_front_mm": 8504,
+  "max_front_mm": 9601,
+  "min_depth_mm": 10973,
+  "max_depth_mm": 12802,
+  "floors": 1,
+  "nominal_ft": [30, 40],
+  "program": {"living": 1, "kitchen": 1, "bedroom": 2, "bathroom": 2},
+  "tree": {"split": "u", "children": [
+      {"share": 0.53, "split": "v", "children": [
+        {"share": 0.29, "room": "bedroom:1"},
+        {"share": 0.71, "room": "living"}]},
+      {"share": 0.12, "room": "passage"},
+      {"share": 0.35, "split": "v", "children": [
+        {"share": 0.18, "room": "verandah"},
+        {"share": 0.33, "room": "bedroom:master"},
+        {"share": 0.11, "room": "bath:master"},
+        {"share": 0.11, "room": "bath:common"},
+        {"share": 0.27, "room": "kitchen"}]}]},
+  "notes": "Local frame, road west: u runs north to south, v runs west (front) to east (rear). North column: bedroom 2 (NW) then the living room (NE, 27 ft long). A passage down the middle. South column from the front: the entrance verandah (SW), master bedroom with its bath, common bath, kitchen SE. Only on a plot about 30 x 40 ft with no setbacks: a smaller footprint has no 0-break plan (the generator's own best is 1 break there).",
+  "approved_by": "",
+  "approved_on": ""
+}

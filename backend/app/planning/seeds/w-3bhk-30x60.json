@@ -1,0 +1,28 @@
+{
+  "id": "w-3bhk-30x60",
+  "title": "West road, 3BHK: entrance verandah in front (NW), living NE and dining behind it, a long passage, bedrooms and master suite on the south side, kitchen SE",
+  "road": "west",
+  "min_front_mm": 7772,
+  "max_front_mm": 9601,
+  "min_depth_mm": 15545,
+  "max_depth_mm": 19202,
+  "floors": 1,
+  "nominal_ft": [30, 60],
+  "program": {"living": 1, "dining": 1, "kitchen": 1, "bedroom": 3, "bathroom": 2, "utility": "optional"},
+  "tree": {"split": "u", "children": [
+      {"share": 0.43, "split": "v", "children": [
+        {"share": 0.12, "room": "verandah"},
+        {"share": 0.08, "room": "bath:common"},
+        {"share": 0.23, "room": "bedroom:2"},
+        {"share": 0.21, "room": "dining"},
+        {"share": 0.37, "room": "living"}]},
+      {"share": 0.19, "room": "passage"},
+      {"share": 0.38, "split": "v", "children": [
+        {"share": 0.32, "room": "bedroom:1"},
+        {"share": 0.32, "room": "bedroom:master"},
+        {"share": 0.08, "room": "bath:master"},
+        {"share": 0.28, "room": "kitchen"}]}]},
+  "notes": "Local frame, road west: u runs north to south, v runs west (front) to east (rear). North column from the front: entrance verandah (NW), common bath, bedroom 3, dining, living (NE). South column: bedroom 2 (SW), master bedroom, its bath, kitchen (SE). A passage between the columns. After the user's own sample (30 x 60 west, 3BHK, living/dining in the centre); the sample's lift and lobby are not drawn: the planner does not map a lift or stair lobby, so a brief with a lift never uses this seed.",
+  "approved_by": "",
+  "approved_on": ""
+}

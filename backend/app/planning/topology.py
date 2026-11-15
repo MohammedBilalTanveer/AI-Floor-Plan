@@ -43,6 +43,7 @@ from app.planning.tree import (
     split,
     touching,
 )
+from app.planning.seeds import SEED_MAX, seed_variants
 from app.planning.zone_assign import ZONE_ASSIGN_MAX, zone_assign_family
 from app.schemas.requirements import RoomInstance
 
@@ -1407,6 +1408,11 @@ def enumerate_layouts(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_
     # ... and the same zones assigned by a small CP-SAT model that knows how wide and deep each column and row can be
     zoned = zone_assign_family(rooms, level, fp_w_mm, fp_d_mm, wall, seeds, entry.id if entry else None, n_floors)         if vastu and use == "home" and zone_family else []
 
+    # ... and the curated seeds (standard plans of the library, planning/seeds/), retargeted to this brief: solved first,
+    # as alternatives (none until a person has approved a seed)
+    seeded = (seed_variants(rooms, level, fp_w_mm, fp_d_mm, seeds[0], vastu, n_floors, floor_unit(rooms))
+              if vastu and use == "home" and seeds else [])
+
     def extras(items: list[LayoutVariant], chosen: list[LayoutVariant], most: int) -> list[LayoutVariant]:
         items = with_mirrors(items, {signature(v.tree) for v in chosen}) if include_mirrors else list(items)
         if rank is not None:
@@ -1414,7 +1420,7 @@ def enumerate_layouts(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_
         return [LayoutVariant(v.tree, v.family, v.extra_rooms, alternative=True) for v in items[:most]]
 
     def with_foyers(chosen: list[LayoutVariant]) -> list[LayoutVariant]:
-        return (extras(foyers, chosen, FOYER_MAX) + extras(grid, chosen, GRID_MAX)
+        return (extras(seeded, chosen, SEED_MAX) + extras(foyers, chosen, FOYER_MAX) + extras(grid, chosen, GRID_MAX)
                 + extras(zoned, chosen, ZONE_ASSIGN_MAX) + chosen + extras(late, chosen, LATE_MAX)
                 + extras(narrow, chosen, NARROW_MAX) + extras(porch, chosen, PORCH_MAX)
                 + extras(rear_core, chosen, 8 * REAR_CORE_BODIES + 16))

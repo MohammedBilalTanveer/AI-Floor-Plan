@@ -1,0 +1,26 @@
+{
+  "id": "s-2bhk-30x40",
+  "title": "South road, 2BHK: entrance verandah in the middle of the front, master suite SW and kitchen SE across the front, passage, living NE, bedroom 2 NW",
+  "road": "south",
+  "min_front_mm": 7498,
+  "max_front_mm": 9601,
+  "min_depth_mm": 9997,
+  "max_depth_mm": 12802,
+  "floors": 1,
+  "nominal_ft": [30, 40],
+  "program": {"living": 1, "kitchen": 1, "bedroom": 2, "bathroom": 2},
+  "tree": {"split": "v", "children": [
+      {"share": 0.41, "split": "u", "children": [
+        {"share": 0.33, "room": "bedroom:master"},
+        {"share": 0.18, "room": "bath:master"},
+        {"share": 0.22, "room": "verandah"},
+        {"share": 0.26, "room": "kitchen"}]},
+      {"share": 0.18, "room": "passage"},
+      {"share": 0.42, "split": "u", "children": [
+        {"share": 0.21, "room": "bath:common"},
+        {"share": 0.32, "room": "bedroom:1"},
+        {"share": 0.47, "room": "living"}]}]},
+  "notes": "Local frame, road south: u runs west to east, v runs south (front) to north (rear). Front row: master bedroom SW with its bath, the entrance verandah, kitchen SE. Rear row beyond a cross passage: common bath NW, bedroom 2, living NE.",
+  "approved_by": "",
+  "approved_on": ""
+}

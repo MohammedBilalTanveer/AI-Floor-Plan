@@ -1,0 +1,40 @@
+{
+  "id": "w-duplex-30x50",
+  "title": "West road, duplex ground floor with parking: staircase and common bath NW, living W, car SW across the front; dining NE, master S, kitchen SE behind",
+  "road": "west",
+  "min_front_mm": 7132,
+  "max_front_mm": 9601,
+  "min_depth_mm": 12192,
+  "max_depth_mm": 16002,
+  "floors": 2,
+  "nominal_ft": [30, 50],
+  "program": {"parking": 1, "living": 1, "dining": 1, "kitchen": 1, "bedroom": 1, "bathroom": 2, "staircase": 1},
+  "tree": {"split": "v", "children": [
+      {"share": 0.38, "split": "u", "children": [
+        {"share": 0.28, "split": "v", "children": [
+          {"share": 0.7, "room": "staircase"},
+          {"share": 0.3, "room": "bath:common"}]},
+        {"share": 0.41, "room": "living"},
+        {"share": 0.32, "room": "parking"}]},
+      {"share": 0.61, "split": "u", "children": [
+        {"share": 0.65, "room": "dining"},
+        {"share": 0.35, "split": "v", "children": [
+          {"share": 0.51, "room": "bedroom:master"},
+          {"share": 0.15, "room": "bath:master"},
+          {"share": 0.34, "room": "kitchen"}]}]}]},
+  "upper_program": {"family_lounge": 1, "bedroom": 2, "bathroom": 2, "staircase": 1},
+  "upper_tree": {"split": "v", "children": [
+      {"share": 0.27, "split": "u", "children": [
+        {"share": 0.28, "room": "staircase"},
+        {"share": 0.15, "room": "bath:1"},
+        {"share": 0.57, "room": "bedroom:1"}]},
+      {"share": 0.07, "room": "passage"},
+      {"share": 0.66, "split": "u", "children": [
+        {"share": 0.49, "room": "family_lounge"},
+        {"share": 0.51, "split": "v", "children": [
+          {"share": 0.79, "room": "bedroom:2"},
+          {"share": 0.21, "room": "bath:2"}]}]}]},
+  "notes": "Local frame, road west: u runs north to south, v runs west (front) to east (rear). Ground floor front row: the staircase with the common bath behind it (NW), the living room (W), car parking SW; rear: dining NE and a south column of master bedroom, its bath and kitchen SE. First floor, same stair: the stair NW, bedroom 1 with its bath beside it, a cross passage, the lounge NE and bedroom 2 with its bath. Differs from table row 12 (stair SW/W, master S): the stair is NW (acceptable for Vastu) and the master S. Needs the master bedroom on the ground floor and two bedrooms with attached baths upstairs.",
+  "approved_by": "",
+  "approved_on": ""
+}

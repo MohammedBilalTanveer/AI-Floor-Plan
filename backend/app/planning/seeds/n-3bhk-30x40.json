@@ -1,0 +1,28 @@
+{
+  "id": "n-3bhk-30x40",
+  "title": "North road, 3BHK with pooja: living NE with the pooja behind it, dining E, kitchen SE; a passage down the middle; three bedrooms on the west side, master SW",
+  "road": "north",
+  "min_front_mm": 8230,
+  "max_front_mm": 9601,
+  "min_depth_mm": 10973,
+  "max_depth_mm": 12802,
+  "floors": 1,
+  "nominal_ft": [30, 40],
+  "program": {"living": 1, "dining": 1, "kitchen": 1, "pooja": 1, "bedroom": 3, "bathroom": 2},
+  "tree": {"split": "u", "children": [
+      {"share": 0.44, "split": "v", "children": [
+        {"share": 0.38, "room": "living"},
+        {"share": 0.15, "room": "pooja"},
+        {"share": 0.27, "room": "dining"},
+        {"share": 0.21, "room": "kitchen"}]},
+      {"share": 0.12, "room": "passage"},
+      {"share": 0.43, "split": "v", "children": [
+        {"share": 0.12, "room": "bath:common"},
+        {"share": 0.24, "room": "bedroom:1"},
+        {"share": 0.24, "room": "bedroom:2"},
+        {"share": 0.11, "room": "bath:master"},
+        {"share": 0.29, "room": "bedroom:master"}]}]},
+  "notes": "Local frame, road north: u runs east to west, v runs north (front) to south (rear). East column from the front: living (NE), pooja, dining, kitchen (SE). West column: common bath, bedroom 2 (NW), bedroom 3, master bath, master (SW). The pooja sits in the east third beside the living room, not in the north-east corner: it is a partial match for the pooja rule. Needs a dining room in the brief.",
+  "approved_by": "",
+  "approved_on": ""
+}
