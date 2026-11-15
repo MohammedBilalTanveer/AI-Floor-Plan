@@ -21,6 +21,6 @@
         {"share": 0.11, "room": "bath:common"},
         {"share": 0.27, "room": "kitchen"}]}]},
   "notes": "Local frame, road west: u runs north to south, v runs west (front) to east (rear). North column: bedroom 2 (NW) then the living room (NE, 27 ft long). A passage down the middle. South column from the front: the entrance verandah (SW), master bedroom with its bath, common bath, kitchen SE. Only on a plot about 30 x 40 ft with no setbacks: a smaller footprint has no 0-break plan (the generator's own best is 1 break there).",
-  "approved_by": "",
-  "approved_on": ""
+  "approved_by": "project owner",
+  "approved_on": "2026-11-15"
 }

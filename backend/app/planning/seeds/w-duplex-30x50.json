@@ -35,6 +35,6 @@
           {"share": 0.79, "room": "bedroom:2"},
           {"share": 0.21, "room": "bath:2"}]}]}]},
   "notes": "Local frame, road west: u runs north to south, v runs west (front) to east (rear). Ground floor front row: the staircase with the common bath behind it (NW), the living room (W), car parking SW; rear: dining NE and a south column of master bedroom, its bath and kitchen SE. First floor, same stair: the stair NW, bedroom 1 with its bath beside it, a cross passage, the lounge NE and bedroom 2 with its bath. Differs from table row 12 (stair SW/W, master S): the stair is NW (acceptable for Vastu) and the master S. Needs the master bedroom on the ground floor and two bedrooms with attached baths upstairs.",
-  "approved_by": "",
-  "approved_on": ""
+  "approved_by": "project owner",
+  "approved_on": "2026-11-15"
 }

@@ -213,13 +213,34 @@ def _families(monkeypatch=None, on: bool = False):
     return T.enumerate_layouts(rooms, 0, gen.wfp, gen.dfp, gen.wall, 140, include_mirrors=False, vastu=True, seeds=seeds)
 
 
-def test_hook_adds_nothing_while_seeds_are_unapproved():
+APPROVED_IDS = ["s-duplex-30x50", "w-2bhk-30x40", "w-duplex-30x50"]
+
+
+def test_default_loader_loads_exactly_the_approved_committed_seeds():
+    assert sorted(s.id for s in load_seeds()) == APPROVED_IDS
+    committed_approved = sorted(p.stem for p in COMMITTED if load_seed_file(p).approved)
+    assert committed_approved == APPROVED_IDS
+    assert all(s.approved_by == "project owner" and s.approved_on == "2026-11-15" for s in load_seeds())
+
+
+def test_unapproved_committed_seeds_are_not_loaded_by_default(monkeypatch):
+    default_ids = {s.id for s in load_seeds()}
+    unapproved = {p.stem for p in COMMITTED} - set(APPROVED_IDS)
+    assert unapproved and not (unapproved & default_ids)
+    monkeypatch.setenv(ENV_INCLUDE_UNAPPROVED, "1")
+    seed_loader._load_dir.cache_clear()
+    assert {s.id for s in load_seeds()} == {p.stem for p in COMMITTED}
+
+
+def test_hook_adds_nothing_for_a_brief_no_approved_seed_fits():
+    # 30x40 east: the only approved 2BHK seed is for a west road, so no approved seed has a variant here
     assert not any(v.family.startswith("seed:") for v in _families())
 
 
 def test_hook_adds_seed_arrangements_first_and_only_adds(monkeypatch):
     off = _families()
     monkeypatch.setenv(ENV_INCLUDE_UNAPPROVED, "1")
+    seed_loader._load_dir.cache_clear()
     on = _families()
     seeded = [v for v in on if v.family.startswith("seed:")]
     assert seeded and all(v.alternative for v in seeded)
