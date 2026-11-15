@@ -10,6 +10,7 @@ from app.domain.plan import FloorPlan, Gate, Opening, PlotGeometry, RoomGeometry
 from app.planning.openings import OpeningPlanner, RoomInfo
 from app.planning.walls import OPEN_TYPES, build_walls, clear_rects, exterior_sides
 from app.rules.vastu import door_spot, main_door_target
+from app.rules.vastu_detailed import clockwise_first_side
 from app.schemas.requirements import RoomInstance
 
 MAX_RISER_MM = 175.0
@@ -32,8 +33,12 @@ def stair_min_long_mm(floor_to_floor_mm: float) -> float:
 
 
 def stair_geometry(room_id: str, clear: Rect, access_opening: Opening | None, level: int, floors: int,
-                   wall: WallSpec, lowest: int = 0) -> StairGeometry:
-    """``floors``: storeys above ground; ``lowest``: -1 when there is a basement."""
+                   wall: WallSpec, lowest: int = 0, turn_clockwise: bool = False) -> StairGeometry:
+    """``floors``: storeys above ground; ``lowest``: -1 when there is a basement. ``turn_clockwise`` (Vastu): the flight
+    that starts the climb is the one that makes the stair turn clockwise going up, instead of the one nearest the way
+    in. The floor landing at the foot spans the whole width of the well, so either flight is reached from the door
+    (measured: doors almost always stand in the outer thirds of the well's width, so a rule for the middle third alone
+    never applied); the door is never moved."""
     axis = "y" if clear.h >= clear.w else "x"
     long_side = clear.h if axis == "y" else clear.w
     short_side = clear.w if axis == "y" else clear.h
@@ -62,6 +67,8 @@ def stair_geometry(room_id: str, clear: Rect, access_opening: Opening | None, le
         clo, chi = (clear.x, clear.x1) if axis == "y" else (clear.y, clear.y1)
         start_end = "low" if abs(along - lo) <= abs(along - hi) else "high"
         first_side = "low" if abs(cross - clo) <= abs(cross - chi) else "high"
+    if turn_clockwise:
+        first_side = clockwise_first_side(axis, start_end)
     return StairGeometry(
         room_id=room_id, rect=clear, axis=axis, flight_width=round(flight, 1), landing_depth=round(landing, 1),
         risers=risers, riser_mm=round(wall.floor_to_floor_mm / risers, 1), tread_mm=round(tread, 1),
@@ -169,7 +176,9 @@ def entrances_for(rooms: list[RoomInstance], cells: dict[str, Rect], fp: Rect,
 
 
 def build_floor(level: int, name: str, rooms: list[RoomInstance], cells: dict[str, Rect], plot: PlotGeometry,
-                wall: WallSpec, *, floors: int, vastu: bool, ventilation: str, lowest: int = 0) -> FloorPlan:
+                wall: WallSpec, *, floors: int, vastu: bool, ventilation: str, lowest: int = 0,
+                steer: frozenset[str] = frozenset()) -> FloorPlan:
+    """``steer``: the vastu-detailed rules (``rules.vastu.steered_rules``) the openings and stairs should try to meet."""
     fp = plot.footprint
     spec = plot.footprint_spec(level)
     types = {r.id: r.type for r in rooms}
@@ -190,7 +199,7 @@ def build_floor(level: int, name: str, rooms: list[RoomInstance], cells: dict[st
     def foot(stair_id: str, first: Opening) -> Rect:  # the floor landing the stair's first opening gives it
         return floor_landing(stair_geometry(stair_id, clears[stair_id], first, level, floors, wall, lowest))
     planner.plan_doors(starts, entrances, vastu, door_target=aim, stair_foot=foot, road=plot.road_side, good_door=good)
-    planner.plan_windows(ventilation)
+    planner.plan_windows(ventilation, prefer_ne="openings_ne" in steer)
 
     geoms: list[RoomGeometry] = []
     for r in rooms:
@@ -206,7 +215,8 @@ def build_floor(level: int, name: str, rooms: list[RoomInstance], cells: dict[st
     for s in stairs:
         ways = [o for o in planner.openings if s.id in o.rooms and o.kind in ("opening", "door", "main_door")]
         acc = next((o for o in ways if o.kind == "opening"), ways[0] if ways else None)
-        geometries.append(stair_geometry(s.id, clears[s.id], acc, level, floors, wall, lowest))
+        geometries.append(stair_geometry(s.id, clears[s.id], acc, level, floors, wall, lowest,
+                                         turn_clockwise="stair_turn" in steer))
     entrance_id = entrances[0][0] if entrances else None
     gate = None
     if entrance_id is not None and types.get(entrance_id) == "staircase":

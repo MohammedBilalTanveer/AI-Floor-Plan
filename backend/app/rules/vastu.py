@@ -34,6 +34,7 @@ from app.domain.orientation import (Direction, Zone, dominant_zone_in, edge_of_p
 from app.domain.plan import WallSegment
 from app.domain.plan import BuildingPlan
 from app.domain.units import format_area, format_length_with_unit
+from app.rules import vastu_detailed as VD
 
 PROFILE_DIR = Path(__file__).parent / "vastu_profiles"
 VALUE = {"met": 1.0, "partly_met": 0.5, "not_met": 0.0}
@@ -42,9 +43,24 @@ ZONE_NAMES = {"N": "north", "S": "south", "E": "east", "W": "west", "NE": "north
 # The placements strict Vastu insists on: a plan that does not even reach an acceptable zone for one of them breaks it
 KEY_RULES = frozenset({"V-ENTRANCE", "V-KITCHEN", "V-MASTER", "V-STAIR", "V-POOJA"})
 STRICT_STRENGTHS = frozenset({"balanced", "high"})  # "low" stays a gentle preference
+# rules about the house as a whole rather than one room's zone (profile vastu-detailed): see rules/vastu_detailed.py
+DETAILED_TARGETS = frozenset({"centre_open", "stair_turn", "openings_ne", "mass_balance", "open_space"})
 
 DEFAULT_GRADING = {"met": 0.85, "partly": 0.4, "acceptable_factor": 0.5, "full_credit_share": 0.6,
                    "stair_multi_storey_factor": 1.5, "avoid_penalty": 1.0}
+
+
+def _read_profile(profile_id: str) -> dict:
+    """A profile file as written, with the rules of the profile it ``extends`` first (a copy: callers may edit it)."""
+    path = PROFILE_DIR / f"{profile_id}.json"
+    if not path.is_file() or path.parent != PROFILE_DIR:
+        raise KeyError(profile_id)
+    prof = json.loads(path.read_text(encoding="utf-8"))
+    parent = prof.get("extends")
+    if parent:
+        root = _read_profile(parent)
+        prof = {**root, **{k: v for k, v in prof.items() if k != "rules"}, "rules": root["rules"] + prof["rules"]}
+    return prof
 
 
 @lru_cache
@@ -52,15 +68,30 @@ def load_profile(profile_id: str) -> dict:
     """A Vastu rule profile. After a "+", the placements the user marked as most important
     ("vastu-common+kitchen,master_bedroom"): their rules weigh FOCUS_FACTOR times as much."""
     base, _, focus = profile_id.partition("+")
-    path = PROFILE_DIR / f"{base}.json"
-    if not path.is_file() or path.parent != PROFILE_DIR:
-        raise KeyError(profile_id)
-    prof = json.loads(path.read_text(encoding="utf-8"))
+    prof = _read_profile(base)
     keys = {k for k in focus.split(",") if k}
     for rule in prof["rules"]:
         if rule["applies_to"] in keys:
             rule["weight"] = rule["weight"] * FOCUS_FACTOR
     return prof
+
+
+def parent_profile_id(profile_id: str | None) -> str | None:
+    """The profile this one extends, with the same focus marks ("vastu-detailed+kitchen" -> "vastu-common+kitchen"); None
+    for a profile that extends nothing."""
+    if not profile_id:
+        return None
+    base, _, focus = profile_id.partition("+")
+    parent = load_profile(base).get("extends")
+    return f"{parent}+{focus}" if parent and focus else parent
+
+
+def steered_rules(profile_id: str | None) -> frozenset[str]:
+    """The ``applies_to`` of the profile's rules the search should try to meet (a rule with ``"steer": false`` is only
+    graded). Empty for no profile; the placements of vastu-common are steered through the room estimate, not here."""
+    if not profile_id:
+        return frozenset()
+    return frozenset(r["applies_to"] for r in load_profile(profile_id)["rules"] if r.get("steer") and r["applies_to"] in DETAILED_TARGETS)
 
 
 FOCUS_FACTOR = 2.0  # how much more a placement the user marked as most important weighs
@@ -69,7 +100,7 @@ FOCUS_FACTOR = 2.0  # how much more a placement the user marked as most importan
 def available_profiles() -> list[dict]:
     out = []
     for p in sorted(PROFILE_DIR.glob("*.json")):
-        d = json.loads(p.read_text(encoding="utf-8"))
+        d = load_profile(p.stem)
         out.append({"id": d["profile_id"], "version": d["version"], "title": d["title"], "rules": len(d["rules"])})
     return out
 
@@ -345,6 +376,9 @@ def _outcomes(plan: BuildingPlan, prof: dict, g: dict, frame: Rect, unit: str | 
     home_masters = _floor_home_masters(plan) if unit is None else set()
     for rule in prof["rules"]:
         target = rule["applies_to"]
+        if target in DETAILED_TARGETS:
+            outcomes += _detailed_outcomes(plan, rule, frame, unit, prefix, mine)
+            continue
         pref, acc, avoid = rule["preferred"], rule["acceptable"], rule.get("avoid", [])
         if target == "main_entrance" and unit is None:
             outcomes += _floor_front_doors(plan, prof, g, rule, frame, prefix)
@@ -451,6 +485,117 @@ def _outcomes(plan: BuildingPlan, prof: dict, g: dict, frame: Rect, unit: str | 
                                 f"house; most of it is in the {ZONE_NAMES[actual]}.{warn} {rule['note']}"))
     _why_not(plan, frame, outcomes, mine, lowest)
     return outcomes
+
+
+def _share_outcome(value: float, met: float, partly: float) -> str:
+    return "met" if value >= met - 1e-9 else "partly_met" if value >= partly - 1e-9 else "not_met"
+
+
+def _detailed_outcomes(plan: BuildingPlan, rule: dict, frame: Rect, unit: str | None, prefix: str, mine) -> list[VastuOutcome]:
+    """The outcomes of the vastu-detailed rules that look at the house as a whole (see rules/vastu_detailed.py). The
+    centre and mass rules follow the unit's own part of the building like V-CENTRE; the rest are graded once for a
+    one-home building (``unit`` None); the shared stair / lobby of separate homes has none of them."""
+    target = rule["applies_to"]
+    if unit == COMMON or (target in ("stair_turn", "openings_ne", "open_space") and unit is not None):
+        return []
+    if target == "centre_open":
+        return _centre_open_outcomes(plan, rule, frame, prefix, mine)
+    if target == "stair_turn":
+        fl = next((f for f in sorted(plan.floors, key=lambda x: x.level) if f.stair is not None), None)
+        if fl is None:
+            return []  # no staircase: nothing to turn
+        st = fl.stair
+        cw = VD.ascent_is_clockwise(st.axis, st.start_end, st.first_flight_side)
+        how = VD.turn_words(st.axis, st.start_end, st.first_flight_side)
+        res = "met" if cw else "not_met"
+        why = None if cw else ("Why not clockwise: the first flight starts on the side of the well nearest the stair's door, "
+                               "which makes the stair turn left; the door is not moved for this.")
+        verdict = "clockwise, as Vastu prefers" if cw else "anticlockwise, and Vastu prefers clockwise"
+        return [VastuOutcome(
+            rule_id=rule["id"], title=f"{prefix}Staircase turns clockwise going up", room_ids=[st.room_id], level=None,
+            outcome=res, preferred_zones=[], weight=rule["weight"], credit=VALUE[res], why_not=why,  # type: ignore[arg-type]
+            explanation=f"Going up, {how}: {verdict}.{' ' + why if why else ''} {rule['note']}")]
+    if target == "openings_ne":
+        ne, sw = VD.opening_widths(plan)
+        if ne + sw <= 0:
+            return []
+        ratio = ne / sw if sw > 0 else float("inf")
+        res = _share_outcome(ratio, rule["met_ratio"], rule["partly_ratio"])
+        unit_name = plan.plot.original_unit
+        ratio_txt = "no openings on the south or west" if sw <= 0 else f"{ratio:.1f} to 1"
+        why = None if res == "met" else ("Why not: the outside walls that face south and west carry more of the rooms' "
+                                         "windows and doors than those facing north and east.")
+        return [VastuOutcome(
+            rule_id=rule["id"], title=f"{prefix}More openings toward the north and east", room_ids=[], level=None,
+            outcome=res, preferred_zones=[], weight=rule["weight"], credit=VALUE[res], why_not=why,  # type: ignore[arg-type]
+            explanation=(f"Windows and doors in outside walls: {format_length_with_unit(ne, unit_name)} on the north and "
+                         f"east against {format_length_with_unit(sw, unit_name)} on the south and west ({ratio_txt}); Vastu "
+                         f"asks for at least {rule['met_ratio']:.1f} to 1.{' ' + why if why else ''} {rule['note']}"))]
+    if target == "mass_balance":
+        heavy = rule["heavy"]
+        rooms = [(r.type, r.rect, r.name) for fl in plan.floors for r in mine(fl.rooms)]
+        sw, ne = VD.mass_totals([(t, rc) for t, rc, _ in rooms], frame, heavy)
+        if sw + ne <= 0:
+            return []
+        ratio = sw / ne if ne > 0 else float("inf")
+        res = _share_outcome(ratio, rule["met_ratio"], rule["partly_ratio"])
+        ratio_txt = "nothing heavy in the north-east" if ne <= 0 else f"{ratio:.1f} to 1"
+        why = None
+        if res != "met":
+            ne_rooms = sorted(((VD.mass_totals([(t, rc)], frame, heavy)[1], n) for t, rc, n in rooms), reverse=True)
+            names = [n.lower() for m, n in ne_rooms if m > 0][:3]
+            if names:
+                why = f"Why not: the heavy rooms standing in the north-east half include the {', the '.join(names)}."
+        return [VastuOutcome(
+            rule_id=rule["id"], title=f"{prefix}Heavier south-west, lighter north-east", room_ids=[], level=None,
+            outcome=res, preferred_zones=[], weight=rule["weight"], credit=VALUE[res], why_not=why,  # type: ignore[arg-type]
+            explanation=(f"Heavy rooms (staircase, store, bedrooms, bathrooms, kitchen, by area): the south-west half "
+                         f"carries {ratio_txt} of what the north-east half does; Vastu asks for at least "
+                         f"{rule['met_ratio']:.1f} to 1.{' ' + why if why else ''} {rule['note']}"))]
+    if target == "open_space":
+        sides = VD.open_space_by_side(plan.plot)
+        if sides is None:
+            return []
+        ne, sw = sides["north"] + sides["east"], sides["south"] + sides["west"]
+        res = "partly_met" if abs(ne - sw) <= 0.02 * (ne + sw) else "met" if ne > sw else "not_met"
+        unit_name = plan.plot.original_unit
+        why = None
+        if res == "not_met":
+            why = ("Why not: " + ("the set-backs given leave more land on the south and west; the plan cannot change that."
+                                  if plan.plot.setbacks_mm else
+                                  "the house stands so that more of the plot is left on the south and west."))
+        return [VastuOutcome(
+            rule_id=rule["id"], title=f"{prefix}More open space on the north and east", room_ids=[], level=None,
+            outcome=res, preferred_zones=[], weight=rule["weight"], credit=VALUE[res], why_not=why,  # type: ignore[arg-type]
+            explanation=(f"Open land beside the house: {format_area(ne, unit_name)} on the north and east against "
+                         f"{format_area(sw, unit_name)} on the south and west.{' ' + why if why else ''} {rule['note']}"))]
+    return []
+
+
+def _centre_open_outcomes(plan: BuildingPlan, rule: dict, frame: Rect, prefix: str, mine) -> list[VastuOutcome]:
+    """V-BRAHMA-OPEN: per floor, the share of the centre zone that living / dining / passage / lobby / open rooms cover."""
+    out: list[VastuOutcome] = []
+    centre = zone_rects_in(frame)["C"]
+    open_types = set(rule["open_types"])
+    for fl in plan.floors:
+        rooms = mine(fl.rooms)
+        share = VD.centre_open_share([(r.type, r.rect) for r in rooms], centre, open_types)
+        res = _share_outcome(share, rule["met_share"], rule["partly_share"])
+        closed = sorted(((r, r.rect.intersection_area(centre) / centre.area) for r in rooms if r.type not in open_types),
+                        key=lambda x: -x[1])
+        closed = [(r, s) for r, s in closed if s >= 0.05]
+        why = None
+        if res != "met" and closed:
+            why = ("Why not open: " + ", ".join(f"the {r.name.lower()} takes {100 * s:.0f}%" for r, s in closed[:3])
+                   + " of the centre.")
+        expl = (f"{100 * share:.0f}% of the centre of the house is open (living, dining, lobby, passage or open space); "
+                f"Vastu asks for at least {100 * rule['met_share']:.0f}%. {centre_contents(rooms, centre)}")
+        out.append(VastuOutcome(
+            rule_id=rule["id"], title=f"{prefix}Centre of the house is open ({fl.name})",
+            room_ids=[r.id for r, _ in closed] if res != "met" else [], level=fl.level, outcome=res,  # type: ignore[arg-type]
+            preferred_zones=[], weight=rule["weight"] / len(plan.floors), credit=VALUE[res], why_not=why,
+            explanation=f"{expl}{' ' + why if why else ''} {rule['note']}"))
+    return out
 
 
 COUNTER_ZONE_M2 = 3.0  # an open kitchen's counter and the space in front of it: the room must have this much in a zone

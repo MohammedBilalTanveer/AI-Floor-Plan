@@ -15,7 +15,7 @@ from app.domain.units import TOL_MM
 from app.planning.assemble import build_floor
 from app.planning.metrics import analyse
 from app.planning.scoring import score_candidate
-from app.rules.vastu import evaluate_vastu
+from app.rules.vastu import evaluate_vastu, steered_rules
 from app.schemas.requirements import Preferences, RoomInstance
 from app.validation.validator import validate_plan
 
@@ -125,7 +125,8 @@ def apply_edit(candidate: Candidate, cmd) -> Candidate:
     floors_total = sum(f.repeats for f in plan.floors if f.level >= 0)  # storeys above ground
     new_floor = build_floor(cmd.level, fl.name, rooms, cells, plan.plot, plan.wall_spec, floors=floors_total,
                             vastu=prefs.vastu_enabled, ventilation=prefs.ventilation_priority,
-                            lowest=min(f.level for f in plan.floors))
+                            lowest=min(f.level for f in plan.floors),
+                            steer=steered_rules(prefs.vastu_profile) if prefs.vastu_enabled else frozenset())
     new_floor.repeats = fl.repeats  # an apartment's typical floor stays the typical floor
     plan.floors = [new_floor if f.level == cmd.level else f for f in plan.floors]
     if plan.apartment is not None:  # the area statement follows the edited floor

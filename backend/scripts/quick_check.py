@@ -2,7 +2,10 @@
 on each road, duplexes, a larger plot). For each: options, first option's score and Vastu, strict breaks, validity,
 rooms that appear without being asked for, wide halls, seconds.
 
-    python -m scripts.quick_check [--json out.json]
+    python -m scripts.quick_check [--profile vastu-detailed] [--json out.json]
+
+With ``--profile`` the briefs ask for that Vastu profile; each row then also has the first option's score on the rules
+of vastu-common alone (``common``) and every rule's outcomes (``rules``).
 """
 from __future__ import annotations
 
@@ -42,9 +45,11 @@ BRIEFS = [
 ]
 
 
-def run() -> list[dict]:
+def run(profile: str = "") -> list[dict]:
     rows = []
     for name, data in BRIEFS:
+        if profile:
+            data = {**data, "preferences": {**data.get("preferences", {}), "vastu_profile": profile}}
         asked = {r["type"] for f in data["floors"] for r in f["rooms"]}
         t = time.time()
         v = validate_requirements(RequirementsInput.model_validate(data))
@@ -59,18 +64,25 @@ def run() -> list[dict]:
         halls = sorted({r.name for fl in c.plan.floors for r in fl.rooms if r.type == "passage" and r.name != "Passage"})
         row = {"name": name, "options": len(out.candidates), "score": round(c.score.total, 1), "vastu": c.vastu.score,
                "breaks": len(c.vastu.violations), "valid": c.validation.valid, "unasked": unasked, "seconds": secs}
+        if profile:
+            from app.rules.vastu import evaluate_vastu
+            from scripts.vastu_bench import rule_outcomes
+            row["common"] = evaluate_vastu(c.plan, True, "vastu-common", "high").score
+            row["rules"] = rule_outcomes(c.vastu.outcomes)
         rows.append(row)
         print(f"{name:30s} {row['options']} opts  score {row['score']:5.1f}  vastu {row['vastu']:5.1f}  "
-              f"breaks {row['breaks']}  valid {row['valid']}  unasked {unasked or '-'}  halls {halls or '-'}  {secs}s")
+              f"breaks {row['breaks']}  valid {row['valid']}  unasked {unasked or '-'}  halls {halls or '-'}  {secs}s"
+              + (f"  common {row['common']}" if profile else ""))
     return rows
 
 
 def main() -> None:
     logging.disable(logging.CRITICAL)
     ap = argparse.ArgumentParser()
+    ap.add_argument("--profile", default="", help="Vastu profile id, e.g. vastu-detailed")
     ap.add_argument("--json", default="")
     a = ap.parse_args()
-    rows = run()
+    rows = run(a.profile)
     if a.json:
         json.dump(rows, open(a.json, "w"), indent=1)
 

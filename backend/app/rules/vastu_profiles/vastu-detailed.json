@@ -1,0 +1,26 @@
+{
+  "profile_id": "vastu-detailed",
+  "version": "1.0.0",
+  "extends": "vastu-common",
+  "title": "Detailed residential Vastu preferences (common placements plus open centre, stair turn, openings, mass balance, open space)",
+  "source_notes": "Everything in vastu-common (same rules, same weights, same grading) plus placement-independent practices that popular Vastu guidance also cites. Interpretations vary between practitioners; this profile is a configurable design preference, not an authority. A rule marked \"steer\": false is graded only: the search does not try to meet it.",
+  "rules": [
+    {"id": "V-BRAHMA-OPEN", "title": "Centre of the house kept open", "applies_to": "centre_open",
+     "open_types": ["living", "dining", "family_lounge", "lobby", "passage", "terrace", "void", "parking"],
+     "met_share": 0.6, "partly_share": 0.35, "weight": 1.5, "steer": true,
+     "note": "Beyond keeping toilets, stairs and the kitchen out of the centre (Brahmasthan), it is traditionally left open: a hall, passage or courtyard rather than a closed room."},
+    {"id": "V-STAIR-TURN", "title": "Staircase turns clockwise going up", "applies_to": "stair_turn",
+     "weight": 1, "steer": true,
+     "note": "A staircase that turns to the right (clockwise) as one climbs is commonly recommended."},
+    {"id": "V-OPENINGS", "title": "More openings toward the north and east", "applies_to": "openings_ne",
+     "met_ratio": 1.2, "partly_ratio": 1.0, "weight": 1, "steer": true,
+     "note": "Windows and doors on the north and east walls are commonly preferred over those on the south and west (light and morning sun in, afternoon heat out)."},
+    {"id": "V-MASS", "title": "Heavier south-west, lighter north-east", "applies_to": "mass_balance",
+     "heavy": {"staircase": 2.0, "store": 1.5, "bedroom": 1.0, "bathroom": 1.0, "kitchen": 1.0},
+     "met_ratio": 1.2, "partly_ratio": 1.0, "weight": 1.5, "steer": false,
+     "note": "Closed, heavy rooms (staircase, store, bedrooms, bathrooms, kitchen) are weighted by room type and area and compared between the south-west and north-east halves; living, dining, lobbies, passages, terraces, parking and pooja weigh nothing. The south-west is traditionally the heavier side. Graded only (\"steer\": false): steering the search by it moved no plan."},
+    {"id": "V-OPEN-SPACE", "title": "More open space on the north and east", "applies_to": "open_space",
+     "weight": 0.5, "steer": false,
+     "note": "Open land around the house is commonly kept larger on the north and east. Informational: it follows the set-backs given (or where the house stands on a large plot), which the plan cannot change."}
+  ]
+}

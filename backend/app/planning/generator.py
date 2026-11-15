@@ -71,7 +71,7 @@ from app.planning.sizing import (SIZED_HOUSE_FACTORS, SIZED_NOTE_ID, closed_kitc
                                  sized_footprint)
 from app.planning.shape import compose, cut_cells, outside_rooms, wing_plan, with_cuts
 from app.planning.tree import Leaf, group_node, is_outside, leaves, mirror, relabel, signature, swap_nodes, touching
-from app.rules.vastu import STRICT_STRENGTHS, evaluate_vastu, grading, load_profile, room_credit, violations
+from app.rules.vastu import STRICT_STRENGTHS, evaluate_vastu, grading, load_profile, room_credit, parent_profile_id, steered_rules, violations
 from app.schemas.requirements import Assumption, NormalizedRequirements, RoomInstance
 from app.services.requirements import floor_name
 from app.validation.validator import validate_floor, validate_plan, wall_alignment_ratio
@@ -585,6 +585,12 @@ class LayoutGenerator:
             out[rid] = self.frame.to_world_rect(local)
         return out
 
+    @property
+    def _steer(self) -> frozenset[str]:
+        """The vastu-detailed rules the openings and stairs are steered to meet (none for other profiles / Vastu off)."""
+        prefs = self.req.preferences
+        return steered_rules(prefs.vastu_profile) if prefs.vastu_enabled else frozenset()
+
     def _plan(self, floors: list[FloorPlan], info: GeneratorInfo, assumptions: list[str]) -> BuildingPlan:
         return BuildingPlan(
             id=uuid.uuid4().hex, title=self.req.project_name, house_type=self.req.house_type, plot=self.plot,
@@ -600,7 +606,10 @@ class LayoutGenerator:
         rep = ValidationReport(valid=True, validator_version="tmp", findings=[])
         prefs = self.req.preferences
         # Vastu counts on every floor (upper-floor bedrooms and baths have preferred zones too)
-        vastu = evaluate_vastu(tmp, prefs.vastu_enabled, prefs.vastu_profile, prefs.vastu_strength)
+        # (a profile that extends another orders the search by the extended profile's rules, so the search runs as it
+        # does for that profile; the extra rules steer it through the estimate and grade the finished plans)
+        vastu = evaluate_vastu(tmp, prefs.vastu_enabled, parent_profile_id(prefs.vastu_profile) or prefs.vastu_profile,
+                               prefs.vastu_strength)
         sc = score_candidate(tmp, rep, vastu, prefs)
         fc.functional = sc.functional if sc.functional is not None else sc.total
         breaks = violations(vastu.outcomes) if vastu.enabled and vastu.strict else []
@@ -986,7 +995,8 @@ class LayoutGenerator:
                 for rooms_try in ([named, all_rooms] if named is not all_rooms else [all_rooms]):
                     floor = build_floor(level, floor_name(level), rooms_try, cells, self.plot, self.wall,
                                         floors=n_floors, vastu=self.req.preferences.vastu_enabled,
-                                        ventilation=self.req.preferences.ventilation_priority, lowest=self.lowest)
+                                        ventilation=self.req.preferences.ventilation_priority, lowest=self.lowest,
+                                        steer=self._steer)
                     tmp = self._plan([floor], GeneratorInfo(), [])
                     fails = [x for x in validate_floor(tmp, floor, n_floors + (self.lowest < 0)) if x.severity == "fail"]
                     if not fails:
@@ -1177,7 +1187,8 @@ class LayoutGenerator:
         cells_g = {ids[k]: v for k, v in below.cells_g.items()}
         floor = build_floor(level, floor_name(level), new_rooms, self._cells_world(cells_g, below.mirrored), self.plot,
                             self.wall, floors=n_floors, vastu=self.req.preferences.vastu_enabled,
-                            ventilation=self.req.preferences.ventilation_priority, lowest=self.lowest)
+                            ventilation=self.req.preferences.ventilation_priority, lowest=self.lowest,
+                                        steer=self._steer)
         tmp = self._plan([floor], GeneratorInfo(), [])
         if any(x.severity == "fail" for x in validate_floor(tmp, floor, n_floors + (self.lowest < 0))):
             return None
@@ -1523,7 +1534,8 @@ class LayoutGenerator:
             tree, rooms, cells_g = strip
             floor = build_floor(fc.level, floor_name(fc.level), rooms, self._cells_world(cells_g, fc.mirrored), self.plot,
                                 self.wall, floors=n_floors, vastu=self.req.preferences.vastu_enabled,
-                                ventilation=self.req.preferences.ventilation_priority, lowest=self.lowest)
+                                ventilation=self.req.preferences.ventilation_priority, lowest=self.lowest,
+                                        steer=self._steer)
             tmp = self._plan([floor], GeneratorInfo(), [])
             if any(x.severity == "fail" for x in validate_floor(tmp, floor, n_floors + (self.lowest < 0))):
                 out.append(fc)

@@ -527,7 +527,9 @@ class OpeningPlanner:
                 self._rehang(o)
 
     # ------------------------------------------------------------ windows
-    def plan_windows(self, ventilation: str) -> None:
+    def plan_windows(self, ventilation: str, prefer_ne: bool = False) -> None:
+        """``prefer_ne`` (Vastu: more openings toward the north and east): a room's windows go on its north and east walls
+        first, the longest wall first among them, then on the others."""
         for rid, r in sorted(self.rooms.items()):
             rule = WINDOW_RULES.get(r.type)
             if rule is None:
@@ -543,7 +545,10 @@ class OpeningPlanner:
                     other = w.rooms[0] if w.rooms[1] == rid else w.rooms[1]
                     if self.rooms[other].type == "terrace":
                         eligible.append(w)
-            eligible.sort(key=lambda w: -(w.end - w.start))
+            if prefer_ne:
+                eligible.sort(key=lambda w: (w.exterior_direction not in ("north", "east"), -(w.end - w.start)))
+            else:
+                eligible.sort(key=lambda w: -(w.end - w.start))
             want = 1
             if kind == "window" and r.type not in ("kitchen", "staircase") and len(eligible) > 1:
                 if ventilation == "high" or r.clear.area / 1e6 >= 12.0:

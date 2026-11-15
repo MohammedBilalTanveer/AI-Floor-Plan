@@ -9,7 +9,7 @@ from app.domain.metrics import LayoutMetrics
 from app.domain.plan import BuildingPlan, FloorPlan
 from app.planning.metrics import WALK_TO_STAIR_OK_M, analyse
 from app.planning.scoring import score_candidate
-from app.rules.vastu import ZONE_NAMES, grouped, not_met_text, violations
+from app.rules.vastu import ZONE_NAMES, evaluate_vastu, grouped, not_met_text, parent_profile_id, violations
 from app.schemas.requirements import Preferences
 
 
@@ -44,6 +44,11 @@ VASTU_TIE_MARGIN = 5.0
 NEAR_TIE_HIGH = 4.0
 VASTU_TIE_MARGIN_HIGH = 2.5
 LEAD_NOTE = "Shown first: practically tied on overall score, with better Vastu"
+# A profile that extends another (vastu-detailed over vastu-common) only refines it: the plan shown first is never more than
+# this many points (on the 0-100 Vastu scale, graded by the extended profile's own rules) below the best of the plans that
+# break the fewest placements. The extra rules choose among plans that place the rooms equally well; they never trade a
+# room's zone for a window or a stair turn.
+COMMON_RULES_MARGIN = 1.0
 
 
 def _zone_mix(c: Candidate) -> list[tuple[int, str, str]]:
@@ -77,6 +82,26 @@ def _lead(pool: list[Candidate]) -> Candidate:
     close = [c for c in pool if top.score.total - c.score.total <= tie and c.vastu.score is not None]
     best = max(close, key=lambda c: (c.vastu.score, c.score.total))
     return best if best.vastu.score - top.vastu.score >= margin else top
+
+
+def _parent_score(c: Candidate) -> float | None:
+    """The plan's Vastu score on the rules of the profile its own profile extends (None: it extends nothing)."""
+    parent = parent_profile_id(c.plan.rule_versions.get("vastu")) if c.vastu.enabled else None
+    if parent is None:
+        return None
+    return evaluate_vastu(c.plan, True, parent, c.vastu.strength or "balanced").score
+
+
+def _refining(first: list[Candidate], pool: list[Candidate]) -> list[Candidate]:
+    """The plans the lead is chosen from (best overall score first): for a profile that extends another, only plans within
+    COMMON_RULES_MARGIN of the best score on the extended profile's rules among ``first`` (the plans that break the fewest
+    placements); otherwise the pool as it is."""
+    if not pool or _parent_score(pool[0]) is None:
+        return pool
+    score = {id(c): _parent_score(c) or 0.0 for c in first}
+    floor = max(score.values()) - COMMON_RULES_MARGIN
+    kept = [c for c in first if score[id(c)] >= floor - 1e-9]  # (first is sorted best overall score first)
+    return kept or pool
 
 
 def vastu_tier(c: Candidate) -> int:
@@ -135,7 +160,8 @@ def select_final(out: list[Candidate], k: int) -> list[Candidate]:
         # an alternative instead, apart from the options)
         tiered = any(rank_tier(c) != top_tier for c in unique)
         pool = first[:2] if len(first) >= 2 or tiered else unique[:2]
-    lead = _lead(pool)
+    lead_pool = _refining(first, pool)
+    lead = _lead(lead_pool)
     picked = [lead]
     rest = [c for c in pool if c is not lead]
     while rest and len(picked) < k:
@@ -144,7 +170,7 @@ def select_final(out: list[Candidate], k: int) -> list[Candidate]:
         picked.append(nxt)
         rest.remove(nxt)
     picked = [lead] + sorted(picked[1:], key=lambda c: (rank_tier(c), -c.score.total, *tie(c)))
-    if lead is not pool[0]:
+    if lead is not lead_pool[0]:
         lead.highlights = [LEAD_NOTE, *lead.highlights]
     for i, c in enumerate(picked):
         c.rank = i + 1

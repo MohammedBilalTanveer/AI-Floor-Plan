@@ -24,6 +24,7 @@ from app.domain.geometry import Rect
 from app.domain.orientation import Direction, LocalFrame, zone_area_shares_in, zone_rects_in
 from app.domain.priors import band_for, door_prob
 from app.planning.tree import Leaf, Node, Split, leaves, potential_adjacencies
+from app.rules import vastu_detailed as VD
 from app.rules.vastu import door_spot, grading, load_profile, room_credit, rule_targets
 from app.schemas.requirements import RoomInstance
 
@@ -234,6 +235,11 @@ class VastuEstimator:
         # ground floor: the main door goes on the road-side wall of the entrance hall, so where that hall
         # meets the road decides whether the entrance can be in a preferred zone
         self.entrance = next((r for r in self.prof["rules"] if r["applies_to"] == "main_entrance"), None) if ground else None
+        # vastu-detailed: the open-centre rule, when it is steered ("steer": true); a floor's share of it is its rule
+        # weight over the storeys, as in the final grade
+        # (V-MASS is graded only: steering the search by it moved no plan and made the search 2-3 times slower)
+        self.open_rule = next((r for r in self.prof["rules"] if r["applies_to"] == "centre_open" and r.get("steer")), None)
+        self.n_floors = max(1, n_floors)
 
     def _world(self, r: Rect, mirrored: bool) -> Rect:
         x = self.w - r.x - r.w if mirrored else r.x
@@ -257,6 +263,12 @@ class VastuEstimator:
                 den += w
             if room.type in self.blocked and world.area > 0 and world.intersection_area(self.centre) / world.area > 0.5:
                 num -= CENTRE_BLOCKED_PENALTY
+        if self.open_rule is not None:
+            r = self.open_rule
+            placed = [(rooms[rid].type, self._world(c, mirrored)) for rid, c in cells.items() if rid in rooms]
+            w = r["weight"] / self.n_floors
+            num += w * VD.graded_credit(VD.centre_open_share(placed, self.centre, r["open_types"]), r["met_share"], r["partly_share"])
+            den += w
         if self.entrance is not None:
             hub = next((rid for t in ENTRANCE_HUBS for rid in cells if rooms.get(rid) and rooms[rid].type == t), None)
             if hub is not None and cells[hub].y < 1.0:
