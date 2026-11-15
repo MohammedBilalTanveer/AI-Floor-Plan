@@ -43,6 +43,7 @@ from app.planning.tree import (
     split,
     touching,
 )
+from app.planning.zone_assign import ZONE_ASSIGN_MAX, zone_assign_family
 from app.schemas.requirements import RoomInstance
 
 HUB_ORDER = ("living", "dining", "family_lounge", "lobby", "passage")
@@ -1032,6 +1033,24 @@ GRID_SIDES = ("left", "mid", "right")
 SMALL_TYPES = ("bathroom", "store", "pooja", "utility")  # may share a zone with another room
 
 
+def _grid_node(it, pos: str, side: str, mode: str, core_mode: str = "v") -> Node:
+    """A room or group in its zone. A bedroom with its bath: the bedroom toward the middle of the house (so it
+    opens off a hall there), the bath behind it (``v``) or beside it toward the middle column (``u``)."""
+    g = it[1]
+    if not isinstance(g, Group):
+        return Leaf(g)
+    if g.kind == "lobbycore" and len(g.ids) == 2 and core_mode != "v":
+        # the lobby beside the stairs (not in front of them): it meets the road and the hall behind as well
+        stair_, lobby_ = Leaf(g.ids[0]), Leaf(g.ids[1])
+        return split("u", [lobby_, stair_] if core_mode == "lobby_left" else [stair_, lobby_])
+    if g.kind != "bed":
+        return _group_node(g, False)
+    bed, bath = Leaf(g.ids[0]), Leaf(g.ids[1])
+    if mode == "u":
+        return split("u", [bath, bed] if side == "right" else [bed, bath])
+    return split("v", [bath, bed] if pos == "front" else [bed, bath])
+
+
 def _vastu_grid_family(rooms: list[RoomInstance], level: int, wall: WallSpec,
                        seeds: tuple[str, str, str] | None, entry_hub: str | None) -> list[LayoutVariant]:
     """The floor laid out on the Vastu map itself: a 3 x 3 grid of zones (front / middle / rear rows, left / middle /
@@ -1094,23 +1113,6 @@ def _vastu_grid_family(rooms: list[RoomInstance], level: int, wall: WallSpec,
         assignments.append((score, grid))
     assignments.sort(key=lambda a: -a[0])
 
-    def node(it, pos: str, side: str, mode: str, core_mode: str = "v") -> Node:
-        """A room or group in its zone. A bedroom with its bath: the bedroom toward the middle of the house (so it
-        opens off a hall there), the bath behind it (``v``) or beside it toward the middle column (``u``)."""
-        g = it[1]
-        if not isinstance(g, Group):
-            return Leaf(g)
-        if g.kind == "lobbycore" and len(g.ids) == 2 and core_mode != "v":
-            # the lobby beside the stairs (not in front of them): it meets the road and the hall behind as well
-            stair_, lobby_ = Leaf(g.ids[0]), Leaf(g.ids[1])
-            return split("u", [lobby_, stair_] if core_mode == "lobby_left" else [stair_, lobby_])
-        if g.kind != "bed":
-            return _group_node(g, False)
-        bed, bath = Leaf(g.ids[0]), Leaf(g.ids[1])
-        if mode == "u":
-            return split("u", [bath, bed] if side == "right" else [bed, bath])
-        return split("v", [bath, bed] if pos == "front" else [bed, bath])
-
     out: list[LayoutVariant] = []
     seen: set[str] = set()
     passage = auto_room(level, "passage", "Passage", floor_unit(rooms))
@@ -1133,7 +1135,7 @@ def _vastu_grid_family(rooms: list[RoomInstance], level: int, wall: WallSpec,
                 # the same zones as three columns, each running front to rear (a small program: a column per side)
                 cols = []
                 for side in GRID_SIDES:
-                    col = [node(it, pos, side, mode, core_mode) for pos in CELL_POS for it in g2[(pos, side)]]
+                    col = [_grid_node(it, pos, side, mode, core_mode) for pos in CELL_POS for it in g2[(pos, side)]]
                     if col:
                         cols.append(split("v", col) if len(col) > 1 else col[0])
                 if len(cols) > 1:
@@ -1145,7 +1147,7 @@ def _vastu_grid_family(rooms: list[RoomInstance], level: int, wall: WallSpec,
                 # the columns again, buildable: a column of small rooms only (a bath, a store, the passage) would be a
                 # strip the whole depth of the house, so it joins its neighbour (in its own row there); and with a
                 # passage, the passage as a spine down the middle that every room on either side opens onto
-                for ctree in _grid_columns(g2, passage.id, with_passage, lambda it, pos, side: node(it, pos, side, mode, core_mode), fit):
+                for ctree in _grid_columns(g2, passage.id, with_passage, lambda it, pos, side: _grid_node(it, pos, side, mode, core_mode), fit):
                     csig = canonical_signature(ctree)
                     if csig not in seen:
                         seen.add(csig)
@@ -1169,7 +1171,7 @@ def _vastu_grid_family(rooms: list[RoomInstance], level: int, wall: WallSpec,
                         its = g2[(pos, side)]
                         if not its:
                             continue
-                        nodes = [node(it, pos, side, mode, core_mode) for it in its]
+                        nodes = [_grid_node(it, pos, side, mode, core_mode) for it in its]
                         row.append(split("v", nodes) if len(nodes) > 1 else nodes[0])
                     if row:
                         rows.append(split("u", row) if len(row) > 1 else row[0])
@@ -1357,7 +1359,8 @@ def rooms_type(rooms: list[RoomInstance], rid: str) -> str:
 def enumerate_layouts(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_d_mm: float,
                       wall: WallSpec, max_trees: int = 140, include_mirrors: bool = False,
                       rank: Callable[[LayoutVariant], float] | None = None, vastu: bool = False,
-                      use: str = "home", seeds: tuple[str, str, str] | None = None) -> list[LayoutVariant]:
+                      use: str = "home", seeds: tuple[str, str, str] | None = None,
+                      n_floors: int = 1, zone_family: bool = False) -> list[LayoutVariant]:
     """Candidate topologies. ``include_mirrors`` adds mirrored trees as separate variants (needed when a
     room is pinned, so solutions cannot be mirrored after solving). ``rank`` (higher = try first) orders
     the arrangements inside each family *before* families are interleaved and the list is capped, so the
@@ -1401,6 +1404,8 @@ def enumerate_layouts(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_
     # with Vastu, arrangements laid out on the Vastu grid itself, tried first on top of the rest
     entry = entrance_room(rooms) if level == 0 else None
     grid = _vastu_grid_family(rooms, level, wall, seeds, entry.id if entry else None) if vastu and use == "home" else []
+    # ... and the same zones assigned by a small CP-SAT model that knows how wide and deep each column and row can be
+    zoned = zone_assign_family(rooms, level, fp_w_mm, fp_d_mm, wall, seeds, entry.id if entry else None, n_floors)         if vastu and use == "home" and zone_family else []
 
     def extras(items: list[LayoutVariant], chosen: list[LayoutVariant], most: int) -> list[LayoutVariant]:
         items = with_mirrors(items, {signature(v.tree) for v in chosen}) if include_mirrors else list(items)
@@ -1409,7 +1414,8 @@ def enumerate_layouts(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_
         return [LayoutVariant(v.tree, v.family, v.extra_rooms, alternative=True) for v in items[:most]]
 
     def with_foyers(chosen: list[LayoutVariant]) -> list[LayoutVariant]:
-        return (extras(foyers, chosen, FOYER_MAX) + extras(grid, chosen, GRID_MAX) + chosen + extras(late, chosen, LATE_MAX)
+        return (extras(foyers, chosen, FOYER_MAX) + extras(grid, chosen, GRID_MAX)
+                + extras(zoned, chosen, ZONE_ASSIGN_MAX) + chosen + extras(late, chosen, LATE_MAX)
                 + extras(narrow, chosen, NARROW_MAX) + extras(porch, chosen, PORCH_MAX)
                 + extras(rear_core, chosen, 8 * REAR_CORE_BODIES + 16))
 

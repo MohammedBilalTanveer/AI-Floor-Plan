@@ -42,7 +42,7 @@ NEAR_TIE = 1.0
 VASTU_TIE_MARGIN = 5.0
 # Vastu set to "high": the person asked for Vastu first, so a wider tie on overall score (and a smaller Vastu lead)
 NEAR_TIE_HIGH = 4.0
-VASTU_TIE_MARGIN_HIGH = 3.0
+VASTU_TIE_MARGIN_HIGH = 2.5
 LEAD_NOTE = "Shown first: practically tied on overall score, with better Vastu"
 
 

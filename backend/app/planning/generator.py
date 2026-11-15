@@ -793,7 +793,8 @@ class LayoutGenerator:
                                      include_mirrors=explicit, rank=self._ranker(level, n_floors, rooms, explicit),
                                      vastu=self.req.preferences.vastu_enabled, use=self.floor_use.get(level, "home"),
                                      seeds=(self.frame.world_direction("front"), self.frame.world_direction("left"),
-                                            self.req.preferences.vastu_profile))
+                                            self.req.preferences.vastu_profile), n_floors=n_floors,
+                                     zone_family=self.req.preferences.vastu_strength == "high" and n_floors == 1)
         if self.cuts:
             variants = self._wing_variants(level, rooms, explicit) + self._shaped(variants)
             fixed = {**(fixed or {}), **self.cut_pins}
