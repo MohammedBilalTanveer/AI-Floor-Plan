@@ -5,6 +5,7 @@ from app.domain.catalog import CATALOG, PRIORITY_WEIGHT
 from app.domain.findings import CandidateScore, ScoreComponent, ValidationReport, VastuReport
 from app.domain.metrics import LayoutMetrics
 from app.domain.plan import BuildingPlan
+from app.domain.priors import CORE, band_for, resplan_type, share_distance
 from app.planning.metrics import analyse
 from app.schemas.requirements import Preferences
 from app.validation.validator import wall_alignment_ratio
@@ -19,6 +20,8 @@ FUNCTIONAL_REF_WEIGHT = 0.85
 MAJOR_PENALTY = 8.0
 MAX_PENALTY = 24.0
 WET = {"bathroom", "kitchen", "utility"}
+# Realism: how ordinary the room-area shares are next to real homes of the same size (ResPlan aggregates, domain/priors.py)
+REALISM_WEIGHT = 0.0
 
 
 def _clamp(v: float) -> float:
@@ -184,6 +187,44 @@ def plumbing(plan: BuildingPlan) -> tuple[float, str]:
     return score, f"{clustered} of {wet} wet rooms share a wall with another wet room (shorter plumbing runs)."
 
 
+def realism(plan: BuildingPlan) -> tuple[float, str] | None:
+    """100 x (1 - W1) with W1 the normalised Wasserstein-1 distance between the plan's room-area shares (living space
+    with dining and passages, bedrooms, bathrooms, kitchen) and the median shares of real homes with the same number
+    of bedrooms and about the same area. Each home (flat) on its own, weighted by its area. None when a home has
+    no bedroom or fewer than two of those room classes (nothing to compare)."""
+    homes: dict[str | None, list] = {}
+    for fl in plan.floors:
+        for r in fl.rooms:
+            if r.unit != "common" and not r.is_open:
+                homes.setdefault(r.unit, []).append(r)
+    dist = weight = 0.0
+    detail = ""
+    for rooms in homes.values():
+        n_bed = sum(1 for r in rooms if r.type == "bedroom")
+        if n_bed == 0:
+            continue
+        areas = dict.fromkeys(CORE, 0.0)
+        for r in rooms:
+            cls = resplan_type(r.type)
+            if cls is not None:
+                areas[cls] += r.clear_area_m2
+        total = sum(areas.values())
+        if total <= 0:
+            continue
+        shares = {t: a / total for t, a in areas.items()}
+        _, band = band_for(n_bed, sum(r.clear_area_m2 for r in rooms if CATALOG[r.type].category != "open"))
+        medians = {t: band["rooms"][t]["core_share"][1] for t in CORE if t in band["rooms"] and "core_share" in band["rooms"][t]}
+        d = share_distance(shares, medians)
+        dist += d * total
+        weight += total
+        if not detail:
+            detail = " (" + ", ".join(f"{t} {shares[t] * 100:.0f}% vs {medians[t] / sum(medians.values()) * 100:.0f}%"
+                                      for t in CORE if t in medians and shares[t] > 0) + ")"
+    if weight <= 0:
+        return None
+    return _clamp(100 * (1 - dist / weight)), "Room sizes compared with typical homes of this size" + detail + "."
+
+
 def score_candidate(plan: BuildingPlan, report: ValidationReport, vastu: VastuReport, prefs: Preferences,
                     metrics: LayoutMetrics | None = None) -> CandidateScore:
     """Two stages. Functional quality (how well the building works) is a weighted mean of its components; user
@@ -207,6 +248,10 @@ def score_candidate(plan: BuildingPlan, report: ValidationReport, vastu: VastuRe
     add("compactness", "Room proportions", compactness(plan), 0.10)
     add("usability", "Furniture usability", usability(m), 0.06)
     add("plumbing", "Plumbing grouping", plumbing(plan), 0.05)
+    if REALISM_WEIGHT > 0:
+        rr = realism(plan)
+        if rr is not None:
+            add("realism", "Typical room proportions", rr, REALISM_WEIGHT)
     if m.entrance is not None:
         add("entrance", "Entrance & access", entrance(m), 0.06)
     if m.stairs:

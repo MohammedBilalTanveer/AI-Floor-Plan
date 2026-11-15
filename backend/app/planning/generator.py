@@ -35,7 +35,14 @@ from app.planning.around_core import around_core
 from app.planning.assemble import build_floor, stair_min_long_mm
 from app.planning.halls import merge_strip_passages, name_wide_halls
 from app.planning.trace import Explored, explain, passage_m2
-from app.planning.prerank import WASTED_PASSAGE_RANK, AnchorEstimator, VastuEstimator, approx_cells, wasted_passages
+from app.planning.prerank import (
+    WASTED_PASSAGE_RANK,
+    AnchorEstimator,
+    VastuEstimator,
+    adjacency_prior,
+    approx_cells,
+    wasted_passages,
+)
 from app.planning.scoring import score_candidate
 from app.planning.selection import assemble_candidate, diverse, select_final
 from app.planning.solver import (CORE_LOBBY_DEPTH_CAP, ROOM_GROWTH_CAP, STAIR_SOFT_WIDTH, STAIR_WASTE, JointPart,
@@ -88,6 +95,9 @@ AROUND_CORE_MAX = 40  # upper-floor arrangements cut round the fixed staircase, 
 # how much the anchor estimate (stairs near the door, off its hall; kitchen off the dining) weighs in the
 # pre-ranking, next to the Vastu estimate (-1..1) and the wasted-passage penalty
 ANCHOR_RANK = 0.6
+# Door-pair prior of real homes (ResPlan) in the ranker: a tie-breaker next to the Vastu estimate, which spans -1..1
+# (0.1 = 5 % of that range; 0 switches it off)
+ADJ_RANK = 0.1
 # above this many solver-grid units along the longer footprint side, the grid is coarsened
 MAX_GRID_UNITS = 600
 # stop searching ground-floor arrangements once this many valid layouts exist
@@ -797,6 +807,8 @@ class LayoutGenerator:
         score = -WASTED_PASSAGE_RANK * wasted_passages(v.tree, rmap)
         if est is None and anchors is None:
             return score
+        if est is not None and ADJ_RANK:  # with Vastu on only: a tie-breaker next to its estimate
+            score += ADJ_RANK * adjacency_prior(v.tree, rmap)
         if pinned:
             score += (est.estimate(v.tree, rmap) if est else 0.0) + \
                 (ANCHOR_RANK * anchors.estimate(v.tree, rmap) if anchors else 0.0)

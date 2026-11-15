@@ -1,0 +1,2640 @@
+{
+ "source": "ResPlan (aggregates only), extracted 2026-11-15, 16037 plans after filtering",
+ "units": "m, m2",
+ "filters": {
+  "total_in_file": 17000,
+  "skipped_augmented": 683,
+  "skipped_near_duplicates": 183,
+  "skipped_no_bedroom": 2,
+  "skipped_area_or_scale_outlier": 95,
+  "kept": 16037,
+  "bands_below_min_n_dropped": 8
+ },
+ "bands": {
+  "1bhk|50-80": {
+   "n": 1243,
+   "rooms": {
+    "living": {
+     "area": [
+      22.5,
+      26.64,
+      31.13
+     ],
+     "short": [
+      4.79,
+      6.13
+     ],
+     "aspect": [
+      1.21,
+      1.78
+     ],
+     "share": [
+      0.43
+     ],
+     "present": 1.0,
+     "count_mean": 1.0,
+     "rect_frac": 0.007,
+     "core_share": [
+      0.408,
+      0.462,
+      0.516
+     ]
+    },
+    "bedroom": {
+     "area": [
+      13.37,
+      16.0,
+      18.83
+     ],
+     "short": [
+      3.37,
+      3.77
+     ],
+     "aspect": [
+      1.13,
+      1.37
+     ],
+     "share": [
+      0.257
+     ],
+     "present": 1.0,
+     "count_mean": 1.0,
+     "rect_frac": 0.759,
+     "core_share": [
+      0.244,
+      0.277,
+      0.313
+     ]
+    },
+    "bathroom": {
+     "area": [
+      1.8,
+      3.11,
+      4.41
+     ],
+     "short": [
+      1.17,
+      1.48
+     ],
+     "aspect": [
+      1.37,
+      1.78
+     ],
+     "share": [
+      0.093
+     ],
+     "present": 1.0,
+     "count_mean": 1.98,
+     "rect_frac": 0.95,
+     "core_share": [
+      0.083,
+      0.1,
+      0.138
+     ]
+    },
+    "kitchen": {
+     "area": [
+      6.58,
+      9.0,
+      11.41
+     ],
+     "short": [
+      2.22,
+      2.79
+     ],
+     "aspect": [
+      1.21,
+      1.53
+     ],
+     "share": [
+      0.144
+     ],
+     "present": 0.997,
+     "count_mean": 1.0,
+     "rect_frac": 0.794,
+     "core_share": [
+      0.118,
+      0.155,
+      0.194
+     ]
+    },
+    "balcony": {
+     "area": [
+      2.58,
+      4.16,
+      8.4
+     ],
+     "short": [
+      0.81,
+      1.19
+     ],
+     "aspect": [
+      2.9,
+      4.42
+     ],
+     "share": [
+      0.101
+     ],
+     "present": 0.617,
+     "count_mean": 0.88,
+     "rect_frac": 0.936
+    }
+   },
+   "door_prob": {
+    "balcony|bedroom": 0.446,
+    "balcony|living": 0.371,
+    "bathroom|bedroom": 0.238,
+    "bathroom|kitchen": 0.024,
+    "bathroom|living": 0.973,
+    "bedroom|kitchen": 0.038,
+    "bedroom|living": 0.985,
+    "kitchen|living": 0.066
+   },
+   "open_prob": {
+    "balcony|balcony": 0.045,
+    "balcony|bathroom": 0.075,
+    "bathroom|stair": 0.019,
+    "kitchen|living": 0.931
+   },
+   "wall_prob": {
+    "balcony|balcony": 0.047,
+    "balcony|bathroom": 0.15,
+    "balcony|bedroom": 0.486,
+    "balcony|living": 0.381,
+    "bathroom|bathroom": 0.669,
+    "bathroom|bedroom": 0.823,
+    "bathroom|kitchen": 0.306,
+    "bathroom|living": 0.998,
+    "bathroom|stair": 0.02,
+    "bedroom|kitchen": 0.713,
+    "bedroom|living": 0.984,
+    "kitchen|living": 0.997
+   },
+   "front_door_to": {
+    "living": 0.999
+   },
+   "room_door_prob": {
+    "bathroom": {
+     "balcony": 0.052,
+     "bedroom": 0.126,
+     "kitchen": 0.019,
+     "living": 0.861,
+     "stair": 0.015
+    },
+    "kitchen": {
+     "bathroom": 0.026,
+     "bedroom": 0.04,
+     "living": 1.0
+    }
+   }
+  },
+  "1bhk|all": {
+   "n": 1656,
+   "rooms": {
+    "living": {
+     "area": [
+      20.86,
+      26.73,
+      63.44
+     ],
+     "short": [
+      4.62,
+      6.16
+     ],
+     "aspect": [
+      1.23,
+      1.79
+     ],
+     "share": [
+      0.435
+     ],
+     "present": 1.0,
+     "count_mean": 1.01,
+     "rect_frac": 0.016,
+     "core_share": [
+      0.41,
+      0.467,
+      0.54
+     ]
+    },
+    "bedroom": {
+     "area": [
+      12.51,
+      16.1,
+      32.02
+     ],
+     "short": [
+      3.27,
+      3.78
+     ],
+     "aspect": [
+      1.14,
+      1.4
+     ],
+     "share": [
+      0.254
+     ],
+     "present": 1.0,
+     "count_mean": 1.0,
+     "rect_frac": 0.743,
+     "core_share": [
+      0.226,
+      0.274,
+      0.313
+     ]
+    },
+    "bathroom": {
+     "area": [
+      1.79,
+      3.2,
+      6.0
+     ],
+     "short": [
+      1.16,
+      1.5
+     ],
+     "aspect": [
+      1.38,
+      1.83
+     ],
+     "share": [
+      0.093
+     ],
+     "present": 1.0,
+     "count_mean": 1.98,
+     "rect_frac": 0.946,
+     "core_share": [
+      0.082,
+      0.101,
+      0.139
+     ]
+    },
+    "kitchen": {
+     "area": [
+      5.91,
+      9.1,
+      16.94
+     ],
+     "short": [
+      2.12,
+      2.81
+     ],
+     "aspect": [
+      1.21,
+      1.57
+     ],
+     "share": [
+      0.142
+     ],
+     "present": 0.995,
+     "count_mean": 1.0,
+     "rect_frac": 0.779,
+     "core_share": [
+      0.111,
+      0.153,
+      0.194
+     ]
+    },
+    "balcony": {
+     "area": [
+      2.49,
+      4.19,
+      9.7
+     ],
+     "short": [
+      0.81,
+      1.23
+     ],
+     "aspect": [
+      2.77,
+      4.41
+     ],
+     "share": [
+      0.098
+     ],
+     "present": 0.568,
+     "count_mean": 0.8,
+     "rect_frac": 0.918
+    },
+    "storage": {
+     "area": [
+      2.33,
+      7.82,
+      12.55
+     ],
+     "short": [
+      0.92,
+      2.36
+     ],
+     "aspect": [
+      1.25,
+      2.52
+     ],
+     "share": [
+      0.031
+     ],
+     "present": 0.03,
+     "count_mean": 0.03,
+     "rect_frac": 0.902
+    },
+    "stair": {
+     "area": [
+      1.53,
+      7.45,
+      25.42
+     ],
+     "short": [
+      1.02,
+      2.41
+     ],
+     "aspect": [
+      1.59,
+      2.54
+     ],
+     "share": [
+      0.047
+     ],
+     "present": 0.117,
+     "count_mean": 0.13,
+     "rect_frac": 0.41
+    }
+   },
+   "door_prob": {
+    "balcony|bedroom": 0.389,
+    "balcony|living": 0.345,
+    "bathroom|bedroom": 0.321,
+    "bathroom|kitchen": 0.031,
+    "bathroom|living": 0.953,
+    "bedroom|kitchen": 0.036,
+    "bedroom|living": 0.984,
+    "kitchen|living": 0.103,
+    "living|stair": 0.014,
+    "living|storage": 0.013
+   },
+   "open_prob": {
+    "balcony|balcony": 0.039,
+    "balcony|bathroom": 0.071,
+    "balcony|stair": 0.012,
+    "bathroom|stair": 0.023,
+    "kitchen|living": 0.89,
+    "living|stair": 0.081,
+    "living|storage": 0.015
+   },
+   "wall_prob": {
+    "balcony|balcony": 0.04,
+    "balcony|bathroom": 0.14,
+    "balcony|bedroom": 0.434,
+    "balcony|living": 0.356,
+    "balcony|stair": 0.013,
+    "bathroom|bathroom": 0.628,
+    "bathroom|bedroom": 0.832,
+    "bathroom|kitchen": 0.328,
+    "bathroom|living": 0.989,
+    "bathroom|stair": 0.056,
+    "bedroom|kitchen": 0.654,
+    "bedroom|living": 0.984,
+    "bedroom|stair": 0.042,
+    "kitchen|living": 0.995,
+    "kitchen|stair": 0.026,
+    "kitchen|storage": 0.01,
+    "living|stair": 0.1,
+    "living|storage": 0.028
+   },
+   "front_door_to": {
+    "living": 0.999,
+    "stair": 0.019
+   },
+   "room_door_prob": {
+    "bathroom": {
+     "balcony": 0.048,
+     "bedroom": 0.176,
+     "kitchen": 0.023,
+     "living": 0.807,
+     "stair": 0.017
+    },
+    "kitchen": {
+     "bathroom": 0.033,
+     "bedroom": 0.038,
+     "living": 0.998
+    }
+   }
+  },
+  "2bhk|50-80": {
+   "n": 1392,
+   "rooms": {
+    "living": {
+     "area": [
+      18.76,
+      25.03,
+      30.5
+     ],
+     "short": [
+      3.92,
+      5.59
+     ],
+     "aspect": [
+      1.37,
+      2.03
+     ],
+     "share": [
+      0.343
+     ],
+     "present": 1.0,
+     "count_mean": 1.0,
+     "rect_frac": 0.031,
+     "core_share": [
+      0.3,
+      0.36,
+      0.427
+     ]
+    },
+    "bedroom": {
+     "area": [
+      11.61,
+      14.54,
+      17.56
+     ],
+     "short": [
+      3.15,
+      3.57
+     ],
+     "aspect": [
+      1.15,
+      1.41
+     ],
+     "share": [
+      0.404
+     ],
+     "present": 1.0,
+     "count_mean": 2.0,
+     "rect_frac": 0.688,
+     "core_share": [
+      0.372,
+      0.419,
+      0.488
+     ]
+    },
+    "bathroom": {
+     "area": [
+      2.44,
+      3.55,
+      4.71
+     ],
+     "short": [
+      1.23,
+      1.48
+     ],
+     "aspect": [
+      1.58,
+      2.03
+     ],
+     "share": [
+      0.1
+     ],
+     "present": 1.0,
+     "count_mean": 2.03,
+     "rect_frac": 0.955,
+     "core_share": [
+      0.084,
+      0.105,
+      0.129
+     ]
+    },
+    "kitchen": {
+     "area": [
+      4.81,
+      7.3,
+      10.06
+     ],
+     "short": [
+      1.8,
+      2.36
+     ],
+     "aspect": [
+      1.33,
+      1.81
+     ],
+     "share": [
+      0.101
+     ],
+     "present": 0.995,
+     "count_mean": 0.99,
+     "rect_frac": 0.758,
+     "core_share": [
+      0.075,
+      0.107,
+      0.141
+     ]
+    },
+    "balcony": {
+     "area": [
+      2.07,
+      3.68,
+      6.76
+     ],
+     "short": [
+      0.84,
+      1.21
+     ],
+     "aspect": [
+      2.64,
+      4.49
+     ],
+     "share": [
+      0.061
+     ],
+     "present": 0.636,
+     "count_mean": 0.81,
+     "rect_frac": 0.887
+    }
+   },
+   "door_prob": {
+    "balcony|bedroom": 0.504,
+    "balcony|living": 0.199,
+    "bathroom|bedroom": 0.894,
+    "bathroom|living": 0.902,
+    "bedroom|kitchen": 0.016,
+    "bedroom|living": 1.0,
+    "kitchen|living": 0.157
+   },
+   "open_prob": {
+    "balcony|balcony": 0.026,
+    "balcony|bathroom": 0.095,
+    "balcony|bedroom": 0.048,
+    "bathroom|bedroom": 0.01,
+    "kitchen|living": 0.837,
+    "living|storage": 0.012
+   },
+   "wall_prob": {
+    "balcony|balcony": 0.027,
+    "balcony|bathroom": 0.277,
+    "balcony|bedroom": 0.584,
+    "balcony|living": 0.21,
+    "bathroom|bathroom": 0.344,
+    "bathroom|bedroom": 0.986,
+    "bathroom|kitchen": 0.433,
+    "bathroom|living": 0.968,
+    "bathroom|stair": 0.011,
+    "bedroom|bedroom": 0.471,
+    "bedroom|kitchen": 0.57,
+    "bedroom|living": 1.0,
+    "bedroom|stair": 0.013,
+    "bedroom|storage": 0.013,
+    "kitchen|living": 0.995,
+    "living|stair": 0.011,
+    "living|storage": 0.019
+   },
+   "front_door_to": {
+    "living": 1.0
+   },
+   "room_door_prob": {
+    "bathroom": {
+     "balcony": 0.055,
+     "bedroom": 0.494,
+     "living": 0.507
+    },
+    "kitchen": {
+     "bedroom": 0.016,
+     "living": 0.999
+    }
+   }
+  },
+  "2bhk|80-120": {
+   "n": 5404,
+   "rooms": {
+    "living": {
+     "area": [
+      29.41,
+      37.9,
+      47.12
+     ],
+     "short": [
+      5.29,
+      7.0
+     ],
+     "aspect": [
+      1.31,
+      2.0
+     ],
+     "share": [
+      0.376
+     ],
+     "present": 1.0,
+     "count_mean": 1.01,
+     "rect_frac": 0.019,
+     "core_share": [
+      0.342,
+      0.401,
+      0.456
+     ]
+    },
+    "bedroom": {
+     "area": [
+      15.03,
+      18.38,
+      22.58
+     ],
+     "short": [
+      3.61,
+      3.98
+     ],
+     "aspect": [
+      1.18,
+      1.43
+     ],
+     "share": [
+      0.364
+     ],
+     "present": 1.0,
+     "count_mean": 2.0,
+     "rect_frac": 0.669,
+     "core_share": [
+      0.348,
+      0.39,
+      0.441
+     ]
+    },
+    "bathroom": {
+     "area": [
+      3.62,
+      4.71,
+      6.0
+     ],
+     "short": [
+      1.45,
+      1.71
+     ],
+     "aspect": [
+      1.61,
+      2.0
+     ],
+     "share": [
+      0.093
+     ],
+     "present": 1.0,
+     "count_mean": 2.01,
+     "rect_frac": 0.95,
+     "core_share": [
+      0.082,
+      0.1,
+      0.122
+     ]
+    },
+    "kitchen": {
+     "area": [
+      7.21,
+      9.95,
+      13.22
+     ],
+     "short": [
+      2.23,
+      2.84
+     ],
+     "aspect": [
+      1.28,
+      1.7
+     ],
+     "share": [
+      0.098
+     ],
+     "present": 0.996,
+     "count_mean": 1.0,
+     "rect_frac": 0.779,
+     "core_share": [
+      0.08,
+      0.105,
+      0.135
+     ]
+    },
+    "balcony": {
+     "area": [
+      2.81,
+      4.97,
+      9.05
+     ],
+     "short": [
+      0.99,
+      1.51
+     ],
+     "aspect": [
+      2.31,
+      3.95
+     ],
+     "share": [
+      0.066
+     ],
+     "present": 0.766,
+     "count_mean": 1.15,
+     "rect_frac": 0.901
+    },
+    "storage": {
+     "area": [
+      1.07,
+      2.95,
+      9.99
+     ],
+     "short": [
+      0.81,
+      1.43
+     ],
+     "aspect": [
+      1.35,
+      2.08
+     ],
+     "share": [
+      0.028
+     ],
+     "present": 0.08,
+     "count_mean": 0.08,
+     "rect_frac": 0.903
+    },
+    "stair": {
+     "area": [
+      1.5,
+      2.99,
+      8.62
+     ],
+     "short": [
+      0.91,
+      1.4
+     ],
+     "aspect": [
+      1.52,
+      2.33
+     ],
+     "share": [
+      0.029
+     ],
+     "present": 0.015,
+     "count_mean": 0.02,
+     "rect_frac": 0.682
+    }
+   },
+   "door_prob": {
+    "balcony|bedroom": 0.572,
+    "balcony|living": 0.385,
+    "bathroom|bedroom": 0.969,
+    "bathroom|living": 0.872,
+    "bedroom|kitchen": 0.011,
+    "bedroom|living": 1.0,
+    "kitchen|living": 0.214,
+    "living|storage": 0.04
+   },
+   "open_prob": {
+    "balcony|balcony": 0.047,
+    "balcony|bathroom": 0.078,
+    "balcony|bedroom": 0.026,
+    "balcony|living": 0.014,
+    "kitchen|living": 0.781,
+    "living|storage": 0.034
+   },
+   "wall_prob": {
+    "balcony|balcony": 0.048,
+    "balcony|bathroom": 0.262,
+    "balcony|bedroom": 0.68,
+    "balcony|living": 0.418,
+    "balcony|storage": 0.013,
+    "bathroom|bathroom": 0.314,
+    "bathroom|bedroom": 0.996,
+    "bathroom|kitchen": 0.403,
+    "bathroom|living": 0.976,
+    "bathroom|storage": 0.023,
+    "bedroom|bedroom": 0.441,
+    "bedroom|kitchen": 0.443,
+    "bedroom|living": 1.0,
+    "bedroom|storage": 0.031,
+    "kitchen|living": 0.996,
+    "kitchen|storage": 0.032,
+    "living|stair": 0.01,
+    "living|storage": 0.076
+   },
+   "front_door_to": {
+    "living": 1.0
+   },
+   "room_door_prob": {
+    "bathroom": {
+     "balcony": 0.047,
+     "bedroom": 0.547,
+     "living": 0.456
+    },
+    "kitchen": {
+     "bedroom": 0.011,
+     "living": 0.999
+    }
+   }
+  },
+  "2bhk|>120": {
+   "n": 768,
+   "rooms": {
+    "living": {
+     "area": [
+      39.21,
+      52.16,
+      91.81
+     ],
+     "short": [
+      5.59,
+      8.34
+     ],
+     "aspect": [
+      1.28,
+      1.9
+     ],
+     "share": [
+      0.387
+     ],
+     "present": 0.997,
+     "count_mean": 1.05,
+     "rect_frac": 0.063,
+     "core_share": [
+      0.353,
+      0.421,
+      0.495
+     ]
+    },
+    "bedroom": {
+     "area": [
+      18.38,
+      23.35,
+      38.34
+     ],
+     "short": [
+      3.92,
+      4.46
+     ],
+     "aspect": [
+      1.2,
+      1.52
+     ],
+     "share": [
+      0.336
+     ],
+     "present": 1.0,
+     "count_mean": 2.0,
+     "rect_frac": 0.613,
+     "core_share": [
+      0.309,
+      0.369,
+      0.431
+     ]
+    },
+    "bathroom": {
+     "area": [
+      4.63,
+      6.15,
+      11.74
+     ],
+     "short": [
+      1.67,
+      2.0
+     ],
+     "aspect": [
+      1.57,
+      1.98
+     ],
+     "share": [
+      0.089
+     ],
+     "present": 1.0,
+     "count_mean": 2.12,
+     "rect_frac": 0.87,
+     "core_share": [
+      0.079,
+      0.099,
+      0.144
+     ]
+    },
+    "kitchen": {
+     "area": [
+      9.78,
+      12.84,
+      24.85
+     ],
+     "short": [
+      2.66,
+      3.25
+     ],
+     "aspect": [
+      1.29,
+      1.73
+     ],
+     "share": [
+      0.092
+     ],
+     "present": 0.956,
+     "count_mean": 0.96,
+     "rect_frac": 0.753,
+     "core_share": [
+      0.08,
+      0.102,
+      0.137
+     ]
+    },
+    "balcony": {
+     "area": [
+      3.6,
+      6.82,
+      15.68
+     ],
+     "short": [
+      1.23,
+      1.82
+     ],
+     "aspect": [
+      2.12,
+      3.63
+     ],
+     "share": [
+      0.087
+     ],
+     "present": 0.77,
+     "count_mean": 1.36,
+     "rect_frac": 0.82
+    },
+    "storage": {
+     "area": [
+      2.46,
+      9.14,
+      13.12
+     ],
+     "short": [
+      1.39,
+      2.7
+     ],
+     "aspect": [
+      1.26,
+      1.75
+     ],
+     "share": [
+      0.065
+     ],
+     "present": 0.165,
+     "count_mean": 0.17,
+     "rect_frac": 0.874
+    },
+    "stair": {
+     "area": [
+      1.7,
+      7.84,
+      22.46
+     ],
+     "short": [
+      1.14,
+      2.42
+     ],
+     "aspect": [
+      1.56,
+      2.31
+     ],
+     "share": [
+      0.039
+     ],
+     "present": 0.185,
+     "count_mean": 0.21,
+     "rect_frac": 0.453
+    }
+   },
+   "door_prob": {
+    "balcony|bedroom": 0.603,
+    "balcony|living": 0.493,
+    "bathroom|bedroom": 0.982,
+    "bathroom|living": 0.803,
+    "bedroom|kitchen": 0.034,
+    "bedroom|living": 0.993,
+    "kitchen|living": 0.259,
+    "living|stair": 0.026,
+    "living|storage": 0.117
+   },
+   "open_prob": {
+    "balcony|balcony": 0.064,
+    "balcony|bathroom": 0.096,
+    "balcony|bedroom": 0.047,
+    "balcony|living": 0.039,
+    "balcony|stair": 0.021,
+    "bathroom|bedroom": 0.025,
+    "kitchen|living": 0.694,
+    "kitchen|stair": 0.01,
+    "living|stair": 0.15,
+    "living|storage": 0.044
+   },
+   "wall_prob": {
+    "balcony|balcony": 0.068,
+    "balcony|bathroom": 0.29,
+    "balcony|bedroom": 0.699,
+    "balcony|living": 0.534,
+    "balcony|stair": 0.025,
+    "balcony|storage": 0.023,
+    "bathroom|bathroom": 0.296,
+    "bathroom|bedroom": 0.999,
+    "bathroom|kitchen": 0.341,
+    "bathroom|living": 0.954,
+    "bathroom|stair": 0.064,
+    "bathroom|storage": 0.047,
+    "bedroom|bedroom": 0.457,
+    "bedroom|kitchen": 0.346,
+    "bedroom|living": 0.993,
+    "bedroom|stair": 0.069,
+    "bedroom|storage": 0.061,
+    "kitchen|living": 0.953,
+    "kitchen|stair": 0.049,
+    "kitchen|storage": 0.07,
+    "living|stair": 0.177,
+    "living|storage": 0.161
+   },
+   "front_door_to": {
+    "balcony": 0.01,
+    "living": 0.996,
+    "stair": 0.03
+   },
+   "room_door_prob": {
+    "bathroom": {
+     "balcony": 0.055,
+     "bedroom": 0.605,
+     "living": 0.401
+    },
+    "kitchen": {
+     "bedroom": 0.037,
+     "living": 0.997,
+     "stair": 0.016
+    }
+   }
+  },
+  "2bhk|all": {
+   "n": 7595,
+   "rooms": {
+    "living": {
+     "area": [
+      24.18,
+      36.48,
+      49.63
+     ],
+     "short": [
+      4.83,
+      6.83
+     ],
+     "aspect": [
+      1.32,
+      2.0
+     ],
+     "share": [
+      0.371
+     ],
+     "present": 1.0,
+     "count_mean": 1.01,
+     "rect_frac": 0.026,
+     "core_share": [
+      0.329,
+      0.396,
+      0.457
+     ]
+    },
+    "bedroom": {
+     "area": [
+      13.79,
+      17.99,
+      23.29
+     ],
+     "short": [
+      3.45,
+      3.94
+     ],
+     "aspect": [
+      1.17,
+      1.44
+     ],
+     "share": [
+      0.368
+     ],
+     "present": 1.0,
+     "count_mean": 2.0,
+     "rect_frac": 0.667,
+     "core_share": [
+      0.347,
+      0.393,
+      0.453
+     ]
+    },
+    "bathroom": {
+     "area": [
+      3.27,
+      4.61,
+      6.28
+     ],
+     "short": [
+      1.4,
+      1.69
+     ],
+     "aspect": [
+      1.6,
+      2.0
+     ],
+     "share": [
+      0.094
+     ],
+     "present": 1.0,
+     "count_mean": 2.03,
+     "rect_frac": 0.943,
+     "core_share": [
+      0.082,
+      0.101,
+      0.125
+     ]
+    },
+    "kitchen": {
+     "area": [
+      6.42,
+      9.72,
+      13.63
+     ],
+     "short": [
+      2.1,
+      2.8
+     ],
+     "aspect": [
+      1.29,
+      1.73
+     ],
+     "share": [
+      0.098
+     ],
+     "present": 0.991,
+     "count_mean": 0.99,
+     "rect_frac": 0.773,
+     "core_share": [
+      0.079,
+      0.105,
+      0.137
+     ]
+    },
+    "balcony": {
+     "area": [
+      2.71,
+      4.95,
+      9.47
+     ],
+     "short": [
+      0.96,
+      1.49
+     ],
+     "aspect": [
+      2.32,
+      4.02
+     ],
+     "share": [
+      0.067
+     ],
+     "present": 0.743,
+     "count_mean": 1.11,
+     "rect_frac": 0.888
+    },
+    "storage": {
+     "area": [
+      1.14,
+      3.53,
+      10.98
+     ],
+     "short": [
+      0.84,
+      1.51
+     ],
+     "aspect": [
+      1.33,
+      2.0
+     ],
+     "share": [
+      0.032
+     ],
+     "present": 0.077,
+     "count_mean": 0.08,
+     "rect_frac": 0.898
+    },
+    "stair": {
+     "area": [
+      1.59,
+      5.53,
+      16.25
+     ],
+     "short": [
+      0.96,
+      1.98
+     ],
+     "aspect": [
+      1.55,
+      2.34
+     ],
+     "share": [
+      0.037
+     ],
+     "present": 0.033,
+     "count_mean": 0.04,
+     "rect_frac": 0.551
+    }
+   },
+   "door_prob": {
+    "balcony|bedroom": 0.563,
+    "balcony|living": 0.361,
+    "bathroom|bedroom": 0.956,
+    "bathroom|living": 0.871,
+    "bedroom|kitchen": 0.014,
+    "bedroom|living": 0.999,
+    "kitchen|living": 0.208,
+    "living|storage": 0.041
+   },
+   "open_prob": {
+    "balcony|balcony": 0.045,
+    "balcony|bathroom": 0.083,
+    "balcony|bedroom": 0.033,
+    "balcony|living": 0.015,
+    "kitchen|living": 0.783,
+    "living|stair": 0.018,
+    "living|storage": 0.031
+   },
+   "wall_prob": {
+    "balcony|balcony": 0.046,
+    "balcony|bathroom": 0.269,
+    "balcony|bedroom": 0.664,
+    "balcony|living": 0.39,
+    "balcony|storage": 0.012,
+    "bathroom|bathroom": 0.317,
+    "bathroom|bedroom": 0.995,
+    "bathroom|kitchen": 0.402,
+    "bathroom|living": 0.973,
+    "bathroom|stair": 0.015,
+    "bathroom|storage": 0.023,
+    "bedroom|bedroom": 0.448,
+    "bedroom|kitchen": 0.458,
+    "bedroom|living": 0.999,
+    "bedroom|stair": 0.016,
+    "bedroom|storage": 0.03,
+    "kitchen|living": 0.991,
+    "kitchen|storage": 0.031,
+    "living|stair": 0.027,
+    "living|storage": 0.074
+   },
+   "front_door_to": {
+    "living": 0.999
+   },
+   "room_door_prob": {
+    "bathroom": {
+     "balcony": 0.05,
+     "bedroom": 0.543,
+     "living": 0.46
+    },
+    "kitchen": {
+     "bedroom": 0.015,
+     "living": 0.999
+    }
+   }
+  },
+  "3bhk|80-120": {
+   "n": 1202,
+   "rooms": {
+    "living": {
+     "area": [
+      27.16,
+      35.4,
+      43.23
+     ],
+     "short": [
+      5.09,
+      6.77
+     ],
+     "aspect": [
+      1.35,
+      2.02
+     ],
+     "share": [
+      0.328
+     ],
+     "present": 1.0,
+     "count_mean": 1.0,
+     "rect_frac": 0.011,
+     "core_share": [
+      0.291,
+      0.345,
+      0.403
+     ]
+    },
+    "bedroom": {
+     "area": [
+      12.81,
+      16.12,
+      19.72
+     ],
+     "short": [
+      3.29,
+      3.73
+     ],
+     "aspect": [
+      1.18,
+      1.43
+     ],
+     "share": [
+      0.454
+     ],
+     "present": 1.0,
+     "count_mean": 3.0,
+     "rect_frac": 0.653,
+     "core_share": [
+      0.423,
+      0.476,
+      0.53
+     ]
+    },
+    "bathroom": {
+     "area": [
+      3.12,
+      4.19,
+      5.51
+     ],
+     "short": [
+      1.35,
+      1.6
+     ],
+     "aspect": [
+      1.62,
+      2.1
+     ],
+     "share": [
+      0.085
+     ],
+     "present": 1.0,
+     "count_mean": 2.22,
+     "rect_frac": 0.947,
+     "core_share": [
+      0.071,
+      0.089,
+      0.12
+     ]
+    },
+    "kitchen": {
+     "area": [
+      6.08,
+      8.33,
+      11.37
+     ],
+     "short": [
+      1.99,
+      2.51
+     ],
+     "aspect": [
+      1.35,
+      1.83
+     ],
+     "share": [
+      0.077
+     ],
+     "present": 0.995,
+     "count_mean": 1.0,
+     "rect_frac": 0.797,
+     "core_share": [
+      0.063,
+      0.081,
+      0.109
+     ]
+    },
+    "balcony": {
+     "area": [
+      2.51,
+      4.32,
+      7.85
+     ],
+     "short": [
+      0.92,
+      1.34
+     ],
+     "aspect": [
+      2.57,
+      4.34
+     ],
+     "share": [
+      0.052
+     ],
+     "present": 0.763,
+     "count_mean": 1.1,
+     "rect_frac": 0.887
+    },
+    "storage": {
+     "area": [
+      1.17,
+      2.07,
+      4.95
+     ],
+     "short": [
+      0.81,
+      1.32
+     ],
+     "aspect": [
+      1.42,
+      2.05
+     ],
+     "share": [
+      0.019
+     ],
+     "present": 0.047,
+     "count_mean": 0.05,
+     "rect_frac": 0.93
+    }
+   },
+   "door_prob": {
+    "balcony|bedroom": 0.55,
+    "balcony|living": 0.36,
+    "bathroom|bedroom": 0.963,
+    "bathroom|living": 0.893,
+    "bedroom|kitchen": 0.02,
+    "bedroom|living": 1.0,
+    "kitchen|living": 0.29,
+    "living|storage": 0.013
+   },
+   "open_prob": {
+    "balcony|balcony": 0.024,
+    "balcony|bathroom": 0.106,
+    "balcony|bedroom": 0.066,
+    "kitchen|living": 0.705,
+    "living|storage": 0.028
+   },
+   "wall_prob": {
+    "balcony|balcony": 0.024,
+    "balcony|bathroom": 0.287,
+    "balcony|bedroom": 0.708,
+    "balcony|living": 0.388,
+    "bathroom|bathroom": 0.295,
+    "bathroom|bedroom": 0.998,
+    "bathroom|kitchen": 0.372,
+    "bathroom|living": 0.981,
+    "bathroom|storage": 0.014,
+    "bedroom|bedroom": 0.681,
+    "bedroom|kitchen": 0.619,
+    "bedroom|living": 1.0,
+    "bedroom|storage": 0.03,
+    "kitchen|living": 0.995,
+    "kitchen|storage": 0.015,
+    "living|stair": 0.012,
+    "living|storage": 0.042
+   },
+   "front_door_to": {
+    "living": 0.999
+   },
+   "room_door_prob": {
+    "bathroom": {
+     "balcony": 0.056,
+     "bedroom": 0.577,
+     "living": 0.428
+    },
+    "kitchen": {
+     "bedroom": 0.02,
+     "living": 0.999
+    }
+   }
+  },
+  "3bhk|>120": {
+   "n": 4494,
+   "rooms": {
+    "living": {
+     "area": [
+      40.11,
+      51.07,
+      68.53
+     ],
+     "short": [
+      6.23,
+      8.26
+     ],
+     "aspect": [
+      1.34,
+      2.07
+     ],
+     "share": [
+      0.341
+     ],
+     "present": 1.0,
+     "count_mean": 1.02,
+     "rect_frac": 0.02,
+     "core_share": [
+      0.316,
+      0.366,
+      0.421
+     ]
+    },
+    "bedroom": {
+     "area": [
+      16.31,
+      20.5,
+      26.89
+     ],
+     "short": [
+      3.7,
+      4.18
+     ],
+     "aspect": [
+      1.2,
+      1.48
+     ],
+     "share": [
+      0.407
+     ],
+     "present": 1.0,
+     "count_mean": 3.0,
+     "rect_frac": 0.614,
+     "core_share": [
+      0.391,
+      0.437,
+      0.49
+     ]
+    },
+    "bathroom": {
+     "area": [
+      4.07,
+      5.41,
+      7.66
+     ],
+     "short": [
+      1.53,
+      1.85
+     ],
+     "aspect": [
+      1.6,
+      2.09
+     ],
+     "share": [
+      0.099
+     ],
+     "present": 1.0,
+     "count_mean": 2.77,
+     "rect_frac": 0.913,
+     "core_share": [
+      0.079,
+      0.107,
+      0.138
+     ]
+    },
+    "kitchen": {
+     "area": [
+      8.83,
+      11.94,
+      16.76
+     ],
+     "short": [
+      2.48,
+      3.08
+     ],
+     "aspect": [
+      1.3,
+      1.72
+     ],
+     "share": [
+      0.078
+     ],
+     "present": 0.994,
+     "count_mean": 0.99,
+     "rect_frac": 0.748,
+     "core_share": [
+      0.066,
+      0.084,
+      0.108
+     ]
+    },
+    "balcony": {
+     "area": [
+      3.21,
+      5.92,
+      11.83
+     ],
+     "short": [
+      1.15,
+      1.65
+     ],
+     "aspect": [
+      2.31,
+      3.94
+     ],
+     "share": [
+      0.07
+     ],
+     "present": 0.865,
+     "count_mean": 1.61,
+     "rect_frac": 0.847
+    },
+    "storage": {
+     "area": [
+      1.69,
+      3.2,
+      7.64
+     ],
+     "short": [
+      1.03,
+      1.51
+     ],
+     "aspect": [
+      1.36,
+      2.0
+     ],
+     "share": [
+      0.018
+     ],
+     "present": 0.174,
+     "count_mean": 0.18,
+     "rect_frac": 0.898
+    },
+    "stair": {
+     "area": [
+      1.99,
+      5.55,
+      20.09
+     ],
+     "short": [
+      1.06,
+      2.05
+     ],
+     "aspect": [
+      1.48,
+      2.47
+     ],
+     "share": [
+      0.033
+     ],
+     "present": 0.023,
+     "count_mean": 0.02,
+     "rect_frac": 0.58
+    }
+   },
+   "door_prob": {
+    "balcony|bedroom": 0.673,
+    "balcony|living": 0.549,
+    "bathroom|bedroom": 0.992,
+    "bathroom|living": 0.828,
+    "bedroom|living": 1.0,
+    "kitchen|living": 0.278,
+    "living|storage": 0.067
+   },
+   "open_prob": {
+    "balcony|balcony": 0.047,
+    "balcony|bathroom": 0.126,
+    "balcony|bedroom": 0.068,
+    "balcony|living": 0.03,
+    "bathroom|bedroom": 0.013,
+    "kitchen|living": 0.716,
+    "living|stair": 0.01,
+    "living|storage": 0.094
+   },
+   "wall_prob": {
+    "balcony|balcony": 0.049,
+    "balcony|bathroom": 0.395,
+    "balcony|bedroom": 0.802,
+    "balcony|living": 0.591,
+    "balcony|storage": 0.021,
+    "bathroom|bathroom": 0.423,
+    "bathroom|bedroom": 1.0,
+    "bathroom|kitchen": 0.408,
+    "bathroom|living": 0.981,
+    "bathroom|stair": 0.014,
+    "bathroom|storage": 0.054,
+    "bedroom|bedroom": 0.665,
+    "bedroom|kitchen": 0.426,
+    "bedroom|living": 1.0,
+    "bedroom|stair": 0.013,
+    "bedroom|storage": 0.088,
+    "kitchen|living": 0.994,
+    "kitchen|storage": 0.072,
+    "living|stair": 0.018,
+    "living|storage": 0.167
+   },
+   "front_door_to": {
+    "living": 1.0
+   },
+   "room_door_prob": {
+    "bathroom": {
+     "balcony": 0.059,
+     "bedroom": 0.683,
+     "living": 0.316
+    },
+    "kitchen": {
+     "living": 0.999,
+     "storage": 0.013
+    }
+   }
+  },
+  "3bhk|all": {
+   "n": 5785,
+   "rooms": {
+    "living": {
+     "area": [
+      32.7,
+      47.85,
+      65.92
+     ],
+     "short": [
+      5.67,
+      7.88
+     ],
+     "aspect": [
+      1.34,
+      2.06
+     ],
+     "share": [
+      0.337
+     ],
+     "present": 1.0,
+     "count_mean": 1.01,
+     "rect_frac": 0.018,
+     "core_share": [
+      0.307,
+      0.362,
+      0.419
+     ]
+    },
+    "bedroom": {
+     "area": [
+      14.65,
+      19.43,
+      25.92
+     ],
+     "short": [
+      3.55,
+      4.08
+     ],
+     "aspect": [
+      1.19,
+      1.47
+     ],
+     "share": [
+      0.416
+     ],
+     "present": 1.0,
+     "count_mean": 3.0,
+     "rect_frac": 0.624,
+     "core_share": [
+      0.395,
+      0.445,
+      0.505
+     ]
+    },
+    "bathroom": {
+     "area": [
+      3.69,
+      5.2,
+      7.26
+     ],
+     "short": [
+      1.46,
+      1.81
+     ],
+     "aspect": [
+      1.6,
+      2.09
+     ],
+     "share": [
+      0.096
+     ],
+     "present": 1.0,
+     "count_mean": 2.64,
+     "rect_frac": 0.917,
+     "core_share": [
+      0.076,
+      0.103,
+      0.134
+     ]
+    },
+    "kitchen": {
+     "area": [
+      7.41,
+      11.23,
+      16.07
+     ],
+     "short": [
+      2.24,
+      2.97
+     ],
+     "aspect": [
+      1.31,
+      1.74
+     ],
+     "share": [
+      0.078
+     ],
+     "present": 0.995,
+     "count_mean": 0.99,
+     "rect_frac": 0.759,
+     "core_share": [
+      0.065,
+      0.084,
+      0.108
+     ]
+    },
+    "balcony": {
+     "area": [
+      3.01,
+      5.63,
+      11.27
+     ],
+     "short": [
+      1.08,
+      1.6
+     ],
+     "aspect": [
+      2.35,
+      4.0
+     ],
+     "share": [
+      0.065
+     ],
+     "present": 0.84,
+     "count_mean": 1.49,
+     "rect_frac": 0.851
+    },
+    "storage": {
+     "area": [
+      1.55,
+      3.12,
+      7.54
+     ],
+     "short": [
+      0.98,
+      1.49
+     ],
+     "aspect": [
+      1.36,
+      2.0
+     ],
+     "share": [
+      0.019
+     ],
+     "present": 0.145,
+     "count_mean": 0.15,
+     "rect_frac": 0.9
+    },
+    "stair": {
+     "area": [
+      1.75,
+      5.45,
+      19.83
+     ],
+     "short": [
+      1.02,
+      2.04
+     ],
+     "aspect": [
+      1.5,
+      2.38
+     ],
+     "share": [
+      0.034
+     ],
+     "present": 0.022,
+     "count_mean": 0.02,
+     "rect_frac": 0.607
+    }
+   },
+   "door_prob": {
+    "balcony|bedroom": 0.646,
+    "balcony|living": 0.502,
+    "bathroom|bedroom": 0.985,
+    "bathroom|living": 0.844,
+    "bedroom|kitchen": 0.012,
+    "bedroom|living": 1.0,
+    "kitchen|living": 0.279,
+    "living|storage": 0.055
+   },
+   "open_prob": {
+    "balcony|balcony": 0.041,
+    "balcony|bathroom": 0.125,
+    "balcony|bedroom": 0.071,
+    "balcony|living": 0.026,
+    "bathroom|bedroom": 0.012,
+    "kitchen|living": 0.715,
+    "living|storage": 0.079
+   },
+   "wall_prob": {
+    "balcony|balcony": 0.043,
+    "balcony|bathroom": 0.373,
+    "balcony|bedroom": 0.779,
+    "balcony|living": 0.541,
+    "balcony|storage": 0.018,
+    "bathroom|bathroom": 0.392,
+    "bathroom|bedroom": 0.999,
+    "bathroom|kitchen": 0.399,
+    "bathroom|living": 0.981,
+    "bathroom|stair": 0.013,
+    "bathroom|storage": 0.045,
+    "bedroom|bedroom": 0.671,
+    "bedroom|kitchen": 0.473,
+    "bedroom|living": 1.0,
+    "bedroom|stair": 0.012,
+    "bedroom|storage": 0.075,
+    "kitchen|living": 0.994,
+    "kitchen|storage": 0.059,
+    "living|stair": 0.017,
+    "living|storage": 0.138
+   },
+   "front_door_to": {
+    "living": 1.0
+   },
+   "room_door_prob": {
+    "bathroom": {
+     "balcony": 0.06,
+     "bedroom": 0.663,
+     "living": 0.338
+    },
+    "kitchen": {
+     "bedroom": 0.013,
+     "living": 0.999,
+     "storage": 0.01
+    }
+   }
+  },
+  "4bhk+|>120": {
+   "n": 987,
+   "rooms": {
+    "living": {
+     "area": [
+      45.96,
+      65.13,
+      98.79
+     ],
+     "short": [
+      6.69,
+      9.31
+     ],
+     "aspect": [
+      1.35,
+      2.06
+     ],
+     "share": [
+      0.307
+     ],
+     "present": 1.0,
+     "count_mean": 1.03,
+     "rect_frac": 0.025,
+     "core_share": [
+      0.291,
+      0.34,
+      0.403
+     ]
+    },
+    "bedroom": {
+     "area": [
+      8.56,
+      21.96,
+      30.54
+     ],
+     "short": [
+      2.66,
+      4.3
+     ],
+     "aspect": [
+      1.25,
+      1.56
+     ],
+     "share": [
+      0.411
+     ],
+     "present": 1.0,
+     "count_mean": 4.24,
+     "rect_frac": 0.512,
+     "core_share": [
+      0.395,
+      0.454,
+      0.508
+     ]
+    },
+    "bathroom": {
+     "area": [
+      2.93,
+      5.84,
+      11.04
+     ],
+     "short": [
+      1.43,
+      1.95
+     ],
+     "aspect": [
+      1.54,
+      2.12
+     ],
+     "share": [
+      0.117
+     ],
+     "present": 1.0,
+     "count_mean": 4.12,
+     "rect_frac": 0.846,
+     "core_share": [
+      0.098,
+      0.13,
+      0.165
+     ]
+    },
+    "kitchen": {
+     "area": [
+      10.04,
+      13.81,
+      20.66
+     ],
+     "short": [
+      2.66,
+      3.28
+     ],
+     "aspect": [
+      1.33,
+      1.71
+     ],
+     "share": [
+      0.064
+     ],
+     "present": 0.995,
+     "count_mean": 0.99,
+     "rect_frac": 0.719,
+     "core_share": [
+      0.058,
+      0.071,
+      0.091
+     ]
+    },
+    "balcony": {
+     "area": [
+      3.39,
+      7.25,
+      17.66
+     ],
+     "short": [
+      1.23,
+      1.82
+     ],
+     "aspect": [
+      2.26,
+      4.57
+     ],
+     "share": [
+      0.091
+     ],
+     "present": 0.917,
+     "count_mean": 2.19,
+     "rect_frac": 0.766
+    },
+    "storage": {
+     "area": [
+      2.43,
+      3.88,
+      9.28
+     ],
+     "short": [
+      1.26,
+      1.72
+     ],
+     "aspect": [
+      1.34,
+      1.96
+     ],
+     "share": [
+      0.015
+     ],
+     "present": 0.199,
+     "count_mean": 0.2,
+     "rect_frac": 0.905
+    },
+    "stair": {
+     "area": [
+      2.37,
+      4.53,
+      24.22
+     ],
+     "short": [
+      1.23,
+      1.86
+     ],
+     "aspect": [
+      1.47,
+      2.78
+     ],
+     "share": [
+      0.023
+     ],
+     "present": 0.033,
+     "count_mean": 0.04,
+     "rect_frac": 0.658
+    }
+   },
+   "door_prob": {
+    "balcony|bedroom": 0.784,
+    "balcony|living": 0.621,
+    "bathroom|bedroom": 0.998,
+    "bathroom|kitchen": 0.033,
+    "bathroom|living": 0.881,
+    "bedroom|kitchen": 0.153,
+    "bedroom|living": 1.0,
+    "bedroom|storage": 0.012,
+    "kitchen|living": 0.368,
+    "living|storage": 0.069
+   },
+   "open_prob": {
+    "balcony|balcony": 0.036,
+    "balcony|bathroom": 0.228,
+    "balcony|bedroom": 0.184,
+    "balcony|living": 0.129,
+    "bathroom|bedroom": 0.168,
+    "bathroom|stair": 0.011,
+    "bedroom|storage": 0.01,
+    "kitchen|living": 0.626,
+    "living|storage": 0.106
+   },
+   "wall_prob": {
+    "balcony|balcony": 0.042,
+    "balcony|bathroom": 0.547,
+    "balcony|bedroom": 0.87,
+    "balcony|living": 0.749,
+    "balcony|storage": 0.015,
+    "bathroom|bathroom": 0.572,
+    "bathroom|bedroom": 1.0,
+    "bathroom|kitchen": 0.381,
+    "bathroom|living": 0.986,
+    "bathroom|stair": 0.018,
+    "bathroom|storage": 0.085,
+    "bedroom|bedroom": 0.831,
+    "bedroom|kitchen": 0.697,
+    "bedroom|living": 1.0,
+    "bedroom|stair": 0.022,
+    "bedroom|storage": 0.131,
+    "kitchen|living": 0.995,
+    "kitchen|storage": 0.077,
+    "living|stair": 0.024,
+    "living|storage": 0.189
+   },
+   "front_door_to": {
+    "living": 0.999
+   },
+   "room_door_prob": {
+    "bathroom": {
+     "balcony": 0.074,
+     "bedroom": 0.767,
+     "living": 0.265
+    },
+    "kitchen": {
+     "bathroom": 0.035,
+     "bedroom": 0.156,
+     "living": 0.999,
+     "storage": 0.01
+    }
+   }
+  },
+  "4bhk+|all": {
+   "n": 1001,
+   "rooms": {
+    "living": {
+     "area": [
+      44.81,
+      64.59,
+      98.55
+     ],
+     "short": [
+      6.64,
+      9.29
+     ],
+     "aspect": [
+      1.35,
+      2.07
+     ],
+     "share": [
+      0.307
+     ],
+     "present": 1.0,
+     "count_mean": 1.03,
+     "rect_frac": 0.024,
+     "core_share": [
+      0.291,
+      0.34,
+      0.403
+     ]
+    },
+    "bedroom": {
+     "area": [
+      8.41,
+      21.88,
+      30.52
+     ],
+     "short": [
+      2.62,
+      4.29
+     ],
+     "aspect": [
+      1.25,
+      1.57
+     ],
+     "share": [
+      0.412
+     ],
+     "present": 1.0,
+     "count_mean": 4.24,
+     "rect_frac": 0.512,
+     "core_share": [
+      0.394,
+      0.454,
+      0.509
+     ]
+    },
+    "bathroom": {
+     "area": [
+      2.92,
+      5.82,
+      11.01
+     ],
+     "short": [
+      1.43,
+      1.95
+     ],
+     "aspect": [
+      1.54,
+      2.12
+     ],
+     "share": [
+      0.117
+     ],
+     "present": 1.0,
+     "count_mean": 4.1,
+     "rect_frac": 0.846,
+     "core_share": [
+      0.097,
+      0.13,
+      0.165
+     ]
+    },
+    "kitchen": {
+     "area": [
+      9.9,
+      13.73,
+      20.58
+     ],
+     "short": [
+      2.64,
+      3.27
+     ],
+     "aspect": [
+      1.33,
+      1.71
+     ],
+     "share": [
+      0.064
+     ],
+     "present": 0.995,
+     "count_mean": 1.0,
+     "rect_frac": 0.718,
+     "core_share": [
+      0.058,
+      0.071,
+      0.092
+     ]
+    },
+    "balcony": {
+     "area": [
+      3.33,
+      7.23,
+      17.63
+     ],
+     "short": [
+      1.21,
+      1.81
+     ],
+     "aspect": [
+      2.27,
+      4.56
+     ],
+     "share": [
+      0.09
+     ],
+     "present": 0.912,
+     "count_mean": 2.17,
+     "rect_frac": 0.768
+    },
+    "storage": {
+     "area": [
+      2.43,
+      3.89,
+      9.27
+     ],
+     "short": [
+      1.26,
+      1.72
+     ],
+     "aspect": [
+      1.34,
+      1.96
+     ],
+     "share": [
+      0.015
+     ],
+     "present": 0.197,
+     "count_mean": 0.2,
+     "rect_frac": 0.905
+    },
+    "stair": {
+     "area": [
+      2.37,
+      4.53,
+      24.22
+     ],
+     "short": [
+      1.23,
+      1.86
+     ],
+     "aspect": [
+      1.47,
+      2.78
+     ],
+     "share": [
+      0.023
+     ],
+     "present": 0.033,
+     "count_mean": 0.04,
+     "rect_frac": 0.658
+    }
+   },
+   "door_prob": {
+    "balcony|bedroom": 0.781,
+    "balcony|living": 0.616,
+    "bathroom|bedroom": 0.995,
+    "bathroom|kitchen": 0.033,
+    "bathroom|living": 0.883,
+    "bedroom|kitchen": 0.157,
+    "bedroom|living": 1.0,
+    "bedroom|storage": 0.012,
+    "kitchen|living": 0.369,
+    "living|storage": 0.069
+   },
+   "open_prob": {
+    "balcony|balcony": 0.036,
+    "balcony|bathroom": 0.226,
+    "balcony|bedroom": 0.182,
+    "balcony|living": 0.127,
+    "bathroom|bedroom": 0.168,
+    "bathroom|stair": 0.011,
+    "kitchen|living": 0.625,
+    "living|storage": 0.105
+   },
+   "wall_prob": {
+    "balcony|balcony": 0.041,
+    "balcony|bathroom": 0.541,
+    "balcony|bedroom": 0.866,
+    "balcony|living": 0.744,
+    "balcony|storage": 0.016,
+    "bathroom|bathroom": 0.571,
+    "bathroom|bedroom": 0.998,
+    "bathroom|kitchen": 0.38,
+    "bathroom|living": 0.986,
+    "bathroom|stair": 0.018,
+    "bathroom|storage": 0.085,
+    "bedroom|bedroom": 0.831,
+    "bedroom|kitchen": 0.699,
+    "bedroom|living": 1.0,
+    "bedroom|stair": 0.022,
+    "bedroom|storage": 0.129,
+    "kitchen|living": 0.995,
+    "kitchen|storage": 0.076,
+    "living|stair": 0.024,
+    "living|storage": 0.188
+   },
+   "front_door_to": {
+    "living": 0.999
+   },
+   "room_door_prob": {
+    "bathroom": {
+     "balcony": 0.074,
+     "bedroom": 0.765,
+     "living": 0.267
+    },
+    "kitchen": {
+     "bathroom": 0.034,
+     "bedroom": 0.161,
+     "living": 0.999,
+     "storage": 0.01
+    }
+   }
+  },
+  "all": {
+   "n": 16037,
+   "rooms": {
+    "living": {
+     "area": [
+      24.75,
+      40.72,
+      63.43
+     ],
+     "short": [
+      5.08,
+      7.22
+     ],
+     "aspect": [
+      1.32,
+      2.01
+     ],
+     "share": [
+      0.358
+     ],
+     "present": 1.0,
+     "count_mean": 1.01,
+     "rect_frac": 0.022,
+     "core_share": [
+      0.317,
+      0.384,
+      0.463
+     ]
+    },
+    "bedroom": {
+     "area": [
+      13.91,
+      18.82,
+      25.7
+     ],
+     "short": [
+      3.46,
+      4.02
+     ],
+     "aspect": [
+      1.19,
+      1.47
+     ],
+     "share": [
+      0.383
+     ],
+     "present": 1.0,
+     "count_mean": 2.4,
+     "rect_frac": 0.634,
+     "core_share": [
+      0.309,
+      0.411,
+      0.486
+     ]
+    },
+    "bathroom": {
+     "area": [
+      3.1,
+      4.86,
+      7.16
+     ],
+     "short": [
+      1.39,
+      1.76
+     ],
+     "aspect": [
+      1.58,
+      2.03
+     ],
+     "share": [
+      0.096
+     ],
+     "present": 1.0,
+     "count_mean": 2.37,
+     "rect_frac": 0.922,
+     "core_share": [
+      0.08,
+      0.103,
+      0.135
+     ]
+    },
+    "kitchen": {
+     "area": [
+      6.78,
+      10.36,
+      15.5
+     ],
+     "short": [
+      2.17,
+      2.89
+     ],
+     "aspect": [
+      1.29,
+      1.72
+     ],
+     "share": [
+      0.089
+     ],
+     "present": 0.993,
+     "count_mean": 0.99,
+     "rect_frac": 0.765,
+     "core_share": [
+      0.069,
+      0.096,
+      0.144
+     ]
+    },
+    "balcony": {
+     "area": [
+      2.85,
+      5.37,
+      11.14
+     ],
+     "short": [
+      0.99,
+      1.57
+     ],
+     "aspect": [
+      2.35,
+      4.09
+     ],
+     "share": [
+      0.07
+     ],
+     "present": 0.77,
+     "count_mean": 1.28,
+     "rect_frac": 0.862
+    },
+    "storage": {
+     "area": [
+      1.47,
+      3.39,
+      10.12
+     ],
+     "short": [
+      0.96,
+      1.53
+     ],
+     "aspect": [
+      1.35,
+      2.0
+     ],
+     "share": [
+      0.021
+     ],
+     "present": 0.104,
+     "count_mean": 0.11,
+     "rect_frac": 0.9
+    },
+    "stair": {
+     "area": [
+      1.64,
+      5.75,
+      21.84
+     ],
+     "short": [
+      1.0,
+      2.05
+     ],
+     "aspect": [
+      1.56,
+      2.47
+     ],
+     "share": [
+      0.04
+     ],
+     "present": 0.038,
+     "count_mean": 0.04,
+     "rect_frac": 0.523
+    }
+   },
+   "door_prob": {
+    "balcony|bedroom": 0.589,
+    "balcony|living": 0.426,
+    "bathroom|bedroom": 0.904,
+    "bathroom|living": 0.87,
+    "bedroom|kitchen": 0.025,
+    "bedroom|living": 0.998,
+    "kitchen|living": 0.233,
+    "living|storage": 0.045
+   },
+   "open_prob": {
+    "balcony|balcony": 0.042,
+    "balcony|bathroom": 0.106,
+    "balcony|bedroom": 0.053,
+    "balcony|living": 0.025,
+    "bathroom|bedroom": 0.019,
+    "kitchen|living": 0.76,
+    "living|stair": 0.021,
+    "living|storage": 0.051
+   },
+   "wall_prob": {
+    "balcony|balcony": 0.044,
+    "balcony|bathroom": 0.31,
+    "balcony|bedroom": 0.694,
+    "balcony|living": 0.463,
+    "balcony|storage": 0.013,
+    "bathroom|bathroom": 0.392,
+    "bathroom|bedroom": 0.98,
+    "bathroom|kitchen": 0.392,
+    "bathroom|living": 0.978,
+    "bathroom|stair": 0.019,
+    "bathroom|storage": 0.033,
+    "bedroom|bedroom": 0.506,
+    "bedroom|kitchen": 0.498,
+    "bedroom|living": 0.998,
+    "bedroom|stair": 0.017,
+    "bedroom|storage": 0.05,
+    "kitchen|living": 0.993,
+    "kitchen|storage": 0.042,
+    "living|stair": 0.031,
+    "living|storage": 0.1
+   },
+   "front_door_to": {
+    "living": 1.0
+   },
+   "room_door_prob": {
+    "bathroom": {
+     "balcony": 0.056,
+     "bedroom": 0.583,
+     "living": 0.42
+    },
+    "kitchen": {
+     "bathroom": 0.01,
+     "bedroom": 0.025,
+     "living": 0.999
+    }
+   }
+  }
+ }
+}

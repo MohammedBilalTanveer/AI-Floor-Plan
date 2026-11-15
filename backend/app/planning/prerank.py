@@ -22,12 +22,37 @@ from __future__ import annotations
 from app.domain.catalog import CATALOG
 from app.domain.geometry import Rect
 from app.domain.orientation import Direction, LocalFrame, zone_area_shares_in, zone_rects_in
+from app.domain.priors import band_for, door_prob
 from app.planning.tree import Leaf, Node, Split, leaves, potential_adjacencies
 from app.rules.vastu import door_spot, grading, load_profile, room_credit, rule_targets
 from app.schemas.requirements import RoomInstance
 
 CENTRE_BLOCKED_PENALTY = 0.5  # credit lost when a wet room / stair / kitchen sits mostly in the centre
 ENTRANCE_HUBS = ("living", "lobby", "dining", "family_lounge")  # same order as the door planner
+
+
+# Door-pair prior (ResPlan aggregates): room pairs that may share a door and do so in real homes (door_prob >= LIKELY)
+# earn credit, pairs that almost never do (<= UNLIKELY, for example kitchen next to bedroom) cost it
+ADJ_LIKELY, ADJ_UNLIKELY = 0.3, 0.05
+
+
+def adjacency_prior(tree: Node, rooms: dict[str, RoomInstance]) -> float:
+    """-1..1: (likely pairs - unlikely pairs) / pairs, over the room pairs the arrangement could put side by side
+    whose types ResPlan knows. A tie-breaker between arrangements, never a rule: access is decided by the solver."""
+    n_bed = sum(1 for r in rooms.values() if r.type == "bedroom")
+    _, band = band_for(n_bed)
+    like = unlike = known = 0
+    for p in potential_adjacencies(tree):
+        a, b = rooms.get(p.a), rooms.get(p.b)
+        if a is None or b is None:
+            continue
+        prob = door_prob(band, a.type, b.type)
+        if prob is None:
+            continue
+        known += 1
+        like += prob >= ADJ_LIKELY
+        unlike += prob <= ADJ_UNLIKELY
+    return (like - unlike) / known if known else 0.0
 
 
 WASTED_PASSAGE_RANK = 0.5  # rank lost per passage that can only ever lead to one room (a Vastu estimate spans -1..1)
