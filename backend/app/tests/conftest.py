@@ -29,7 +29,8 @@ def make_input(**over) -> RequirementsInput:
 def settings(**kw) -> Settings:
     # tests never read the developer's .env (real keys, production values such as COOKIE_SECURE=true)
     base = {"database_url": "sqlite:///:memory:", "llm_provider": "rules", "generation_workers": 2, "openai_api_key": None,
-            "auth_store": "memory", "jwt_secret": "test-secret-" + "x" * 40, "google_client_id": None}
+            "auth_store": "memory", "jwt_secret": "test-secret-" + "x" * 40, "google_client_id": None,
+            "ceiling_check": False}
     return Settings(_env_file=None, **{**base, **kw})
 
 

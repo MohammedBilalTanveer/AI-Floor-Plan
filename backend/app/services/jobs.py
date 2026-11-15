@@ -16,6 +16,7 @@ from app.core.errors import AppError, ErrorCode
 from app.core.logging import get_logger
 from app.core.memory import collect, over_budget, rss_mb
 from app.persistence.store import Store
+from app.planning.ceiling import ceiling_note
 from app.planning.generator import GenerationCancelled, LayoutGenerator
 from app.schemas.requirements import RequirementsInput
 from app.services.alternatives import VASTU_ALT_BELOW, find_better_vastu, find_working
@@ -98,6 +99,29 @@ class JobManager:
             return False
         ev.set()
         return True
+
+    def _waiting(self) -> bool:
+        with self._lock:
+            return self._active > self._running
+
+    def _ceiling_note(self, job_id: str, norm, shown, stages: list[dict], cancel: threading.Event) -> None:
+        """After the plans are saved and shown: is the first option the best Vastu arrangement of the plot? A note on the
+        job's result (planning/ceiling.py). Never delays anyone: it does not start while another job waits for a slot,
+        stops when one arrives, and any failure only means no note."""
+        if self._waiting():
+            return
+        try:
+            note = ceiling_note(norm, self._job_settings(), shown, self.s.ceiling_time_limit_seconds,
+                                lambda: cancel.is_set() or self._waiting())
+            if note is None:
+                return
+            job = self.store.get_job(job_id) or {}
+            self.store.update_job(job_id, state="completed", stages=stages,
+                                  result={**(job.get("result") or {}), "vastu_ceiling": note})
+        except GenerationCancelled:  # another job needs the slot: no note
+            return
+        except Exception:  # noqa: BLE001 - the plans are already there (and a finished job stays finished); the note is a bonus
+            log.warning("job %s: vastu ceiling check failed: %s", job_id, traceback.format_exc())
 
     # ------------------------------------------------------------------ worker
     def _run_guarded(self, job_id: str, inp: RequirementsInput, project_id: str | None, owner_id: str | None) -> None:
@@ -203,6 +227,9 @@ class JobManager:
                     "best_score": best.score.total, "candidates": len(outcome.candidates), "last_job_id": job_id})
             log.info("job %s completed: %d candidates, stats=%s", job_id, len(summaries),
                      {k: v_["valid_floor_layouts"] for k, v_ in outcome.stats["floors"].items()})
+            # (last: the project and the job are final by now)
+            if self.s.ceiling_check and best_v.enabled and best_v.violations:
+                self._ceiling_note(job_id, norm, outcome.candidates[0], stages, cancel)
         except GenerationCancelled:
             finish_stage()
             self.store.update_job(job_id, state="cancelled", stages=stages)

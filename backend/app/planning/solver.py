@@ -67,6 +67,7 @@ class SizingResult:
     rects: dict[str, tuple[int, int, int, int]] = field(default_factory=dict)  # x, y, w, h in grid units
     objective: float | None = None
     wall_time: float = 0.0
+    core: list[tuple[str, str]] = field(default_factory=list)  # explain mode, INFEASIBLE: (family, room) that clash
 
 
 def side_insets_mm(tree: Node, rooms: dict[str, RoomInstance], wall: WallSpec,
@@ -139,24 +140,61 @@ def solve_tree(
     contain: dict[str, tuple[int, int, int, int]] | None = None,
     zones: dict[str, tuple[int, int, int, int, int]] | None = None,
     stairs_any_way: bool = False,
+    explain: bool = False,
 ) -> SizingResult:
-    """``contain``: rooms that must enclose a rectangle (grid units), e.g. basement parking round a car lift.
+    """``explain``: guard each constraint family of each room with a literal assumed true, and on INFEASIBLE report the
+    (family, room) pairs that clash in ``core`` (families: min_short, min_long, min_area, aspect, access, caps, pinned).
+    The sizing itself is the same model; only used to word why a floor has no layout.
+    ``contain``: rooms that must enclose a rectangle (grid units), e.g. basement parking round a car lift.
     ``zones``: Vastu targets, room -> (x0, y0, x1, y1, cost per grid unit of the room outside that zone)."""
     t0 = time.perf_counter()
     m = cp_model.CpModel()
+    lits: dict[tuple[str, str], cp_model.IntVar] | None = {} if explain else None
     built = _model_tree(m, tree, rooms, access, fp_w_units, fp_d_units, grid_mm, wall, snap_units, fixed, caps, sides,
-                        contain, zones, stairs_any_way)
+                        contain, zones, stairs_any_way, lits)
     if built is None:
         return SizingResult("PRUNED", wall_time=time.perf_counter() - t0)
     leaf_vars, objective_terms = built
     m.Minimize(sum(objective_terms))
+    if lits:
+        m.AddAssumptions(list(lits.values()))
     solver = _solver(deterministic_time, max_time, seed)
     status = solver.Solve(m)
     res = SizingResult(solver.StatusName(status), wall_time=time.perf_counter() - t0)
+    if lits and status == cp_model.INFEASIBLE:
+        by_index = {v.Index(): k for k, v in lits.items()}
+        core = [by_index[i] for i in solver.SufficientAssumptionsForInfeasibility() if i in by_index]
+        res.core = _minimal_core(m, lits, core, seed)
     if status in (cp_model.OPTIMAL, cp_model.FEASIBLE):
         res.objective = solver.ObjectiveValue()
         res.rects = {rid: tuple(solver.Value(v) for v in xywh) for rid, xywh in leaf_vars.items()}  # type: ignore[misc]
     return res
+
+
+CORE_DROP_ORDER = {"aspect": 0, "caps": 1, "access": 2, "min_long": 3, "min_area": 4, "pinned": 5, "min_short": 6}
+
+
+def _minimal_core(m: cp_model.CpModel, lits: dict[tuple[str, str], cp_model.IntVar], core: list[tuple[str, str]],
+                  seed: int, budget_s: float = 1.0) -> list[tuple[str, str]]:
+    """The solver's core is sufficient but far from minimal (nearly every constraint of the floor). Dropping one literal at
+    a time and keeping it only when the rest turn feasible leaves a core where every member matters. The least telling
+    families are tried for dropping first, so the width and area limits are what remains. Feasibility solves, no objective;
+    a solve that cannot decide in time keeps its literal."""
+    end = time.perf_counter() + budget_s
+    m.ClearObjective()
+    keep = sorted(core, key=lambda k: (CORE_DROP_ORDER.get(k[0], 9), k[1]))
+    for key in list(keep):
+        if time.perf_counter() > end:
+            break
+        rest = [k for k in keep if k != key]
+        m.ClearAssumptions()
+        m.AddAssumptions([lits[k] for k in rest])
+        solver = _solver(0.2, min(0.2, max(0.01, end - time.perf_counter())), seed)
+        if solver.Solve(m) == cp_model.INFEASIBLE:
+            by_index = {lits[k].Index(): k for k in rest}
+            smaller = [by_index[i] for i in solver.SufficientAssumptionsForInfeasibility() if i in by_index]
+            keep = [k for k in keep if k in smaller] if smaller else rest
+    return keep
 
 
 @dataclass
@@ -279,9 +317,23 @@ def _model_tree(m: cp_model.CpModel, tree: Node, rooms: dict[str, RoomInstance],
                 sides: Mapping[str, str] | None = None,
                 contain: dict[str, tuple[int, int, int, int]] | None = None,
                 zones: dict[str, tuple[int, int, int, int, int]] | None = None,
-                stairs_any_way: bool = False):
+                stairs_any_way: bool = False,
+                fam_lits: dict[tuple[str, str], cp_model.IntVar] | None = None):
     """Add one floor's sizing model to ``m``. Returns (leaf variables x/y/w/h per room, objective terms),
-    or None when the arrangement can never work (a room has no possible door partner, a pinned room is absent)."""
+    or None when the arrangement can never work (a room has no possible door partner, a pinned room is absent).
+    ``fam_lits`` (explain mode): filled with one literal per (constraint family, room); the guarded constraints only hold
+    while their literal is true. Left None, the model is exactly the plain one."""
+    def guard(constraint, family: str, rid: str, *also):
+        """Explain mode: make ``constraint`` hold only while the (family, room) literal does (and ``also``)."""
+        if fam_lits is not None:
+            lit = fam_lits.get((family, rid))
+            if lit is None:
+                lit = fam_lits[(family, rid)] = m.NewBoolVar(f"{family}:{rid}")
+            constraint.OnlyEnforceIf([lit, *also])
+        elif also:
+            constraint.OnlyEnforceIf(list(also))
+        return constraint
+
     nodes: dict[int, tuple] = {}
 
     def mk(n: Node):
@@ -372,29 +424,29 @@ def _model_tree(m: cp_model.CpModel, tree: Node, rooms: dict[str, RoomInstance],
         m.Add(ch == h - in_h_i)
         ms = math.ceil(r.spec.min_short_mm / grid_mm - 1e-9)
         ml = math.ceil(r.spec.min_long_mm / grid_mm - 1e-9)
-        m.Add(cw >= ms)
-        m.Add(ch >= ms)
+        guard(m.Add(cw >= ms), "min_short", rid)
+        guard(m.Add(ch >= ms), "min_short", rid)
         if rid in shallow_lobbies:
-            m.Add(ch <= max(ms, int(math.floor(lobby_depth / grid_mm))))
+            guard(m.Add(ch <= max(ms, int(math.floor(lobby_depth / grid_mm)))), "caps", rid)
         if rid in runs_back:
             # a staircase behind its core lobby runs away from it: the lobby meets the short end, where the
             # flights start and arrive, and is the floor landing on every storey
-            m.Add(ch >= ml)
-            m.Add(ch >= cw)
+            guard(m.Add(ch >= ml), "min_long", rid)
+            guard(m.Add(ch >= cw), "min_long", rid)
         elif rid in runs_along:
             # beside its lobby along the road: the flights run along the road, the lobby at their short end
-            m.Add(cw >= ml)
-            m.Add(cw >= ch)
+            guard(m.Add(cw >= ml), "min_long", rid)
+            guard(m.Add(cw >= ch), "min_long", rid)
         elif ml > ms:
             o = m.NewBoolVar("")
-            m.Add(cw >= ml).OnlyEnforceIf(o)
-            m.Add(ch >= ml).OnlyEnforceIf(o.Not())
+            guard(m.Add(cw >= ml), "min_long", rid, o)
+            guard(m.Add(ch >= ml), "min_long", rid, o.Not())
         num = int(round(r.spec.max_aspect * 100))
-        m.Add(100 * cw <= num * ch)
-        m.Add(100 * ch <= num * cw)
+        guard(m.Add(100 * cw <= num * ch), "aspect", rid)
+        guard(m.Add(100 * ch <= num * cw), "aspect", rid)
         area = m.NewIntVar(0, W * D, f"a_{rid}")
         m.AddMultiplicationEquality(area, [cw, ch])
-        m.Add(area >= math.ceil(r.spec.min_area_m2 * 1e6 / g2 - 1e-9))
+        guard(m.Add(area >= math.ceil(r.spec.min_area_m2 * 1e6 / g2 - 1e-9)), "min_area", rid)
         soft = (caps or {}).get(STAIR_SOFT_WIDTH)
         if soft and r.type == "staircase":
             xs = max(ms, int(math.floor(soft[1] / grid_mm)))
@@ -424,17 +476,17 @@ def _model_tree(m: cp_model.CpModel, tree: Node, rooms: dict[str, RoomInstance],
         growth = (caps or {}).get(ROOM_GROWTH_CAP)
         if growth and (cat.category in ("habitable", "service", "wet") or r.type == "parking"):
             factor = growth[0] if r.type in GROWTH_HALLS else growth[1]
-            m.Add(area <= max(math.ceil(r.spec.min_area_m2 * 1e6 / g2),
-                              int(math.floor(factor * r.spec.target_area_m2 * 1e6 / g2))))
+            guard(m.Add(area <= max(math.ceil(r.spec.min_area_m2 * 1e6 / g2),
+                                    int(math.floor(factor * r.spec.target_area_m2 * 1e6 / g2)))), "caps", rid)
         if caps and r.type in caps:  # upper bounds for circulation (max clear area, max short side)
             max_area, max_short = caps[r.type]
             if max_area is not None:
-                m.Add(area <= max(1, int(math.floor(max_area * 1e6 / g2))))
+                guard(m.Add(area <= max(1, int(math.floor(max_area * 1e6 / g2)))), "caps", rid)
             if max_short is not None:
                 xs = max(ms, int(math.floor(max_short / grid_mm)))
                 narrow_w = m.NewBoolVar("")
-                m.Add(cw <= xs).OnlyEnforceIf(narrow_w)
-                m.Add(ch <= xs).OnlyEnforceIf(narrow_w.Not())
+                guard(m.Add(cw <= xs), "caps", rid, narrow_w)
+                guard(m.Add(ch <= xs), "caps", rid, narrow_w.Not())
         target = max(1, int(round(r.spec.target_area_m2 * 1e6 / g2)))
         # piecewise-linear deviation: small deviations are cheap, large ones get steep,
         # so surplus area spreads over several rooms instead of piling into one.
@@ -505,24 +557,24 @@ def _model_tree(m: cp_model.CpModel, tree: Node, rooms: dict[str, RoomInstance],
             lits.append(b)
         if not lits:
             return None
-        m.AddBoolOr(lits)
+        guard(m.AddBoolOr(lits), "access", req.room)
 
     for rid, (fx, fy, fw, fh) in (fixed or {}).items():
         if rid not in leaf_nodes:
             return None
         x, y, w, h = nodes[id(leaf_nodes[rid])]
-        m.Add(x == fx)
-        m.Add(y == fy)
-        m.Add(w == fw)
-        m.Add(h == fh)
+        guard(m.Add(x == fx), "pinned", rid)
+        guard(m.Add(y == fy), "pinned", rid)
+        guard(m.Add(w == fw), "pinned", rid)
+        guard(m.Add(h == fh), "pinned", rid)
     for rid, (cx, cy, cw, ch) in (contain or {}).items():
         if rid not in leaf_nodes:
             return None
         x, y, w, h = nodes[id(leaf_nodes[rid])]
-        m.Add(x <= cx)
-        m.Add(y <= cy)
-        m.Add(x + w >= cx + cw)
-        m.Add(y + h >= cy + ch)
+        guard(m.Add(x <= cx), "pinned", rid)
+        guard(m.Add(y <= cy), "pinned", rid)
+        guard(m.Add(x + w >= cx + cw), "pinned", rid)
+        guard(m.Add(y + h >= cy + ch), "pinned", rid)
 
     # Vastu: each room is pulled towards its target zone (a fixed rectangle): the length of the room outside the zone, along
     # each axis, costs (overlap may go negative when the room stands clear of the zone, so the pull reaches it there too)

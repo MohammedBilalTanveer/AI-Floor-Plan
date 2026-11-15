@@ -17,97 +17,19 @@ the ceiling is for the ground floor only).
 from __future__ import annotations
 
 import argparse
-import itertools
 import logging
 import time
 
 import app.planning.generator as G
 import app.planning.topology as T
+from app.planning.ceiling import TREE_CAP, Budget, two_band, two_column  # (the arrangement searches live there)
 from app.planning.prerank import VastuEstimator
-from app.planning.tree import Leaf, canonical_signature, signature, split
+from app.planning.tree import signature
 from app.rules.vastu import evaluate_vastu
 from app.schemas.requirements import RequirementsInput, RoomInstance
 from app.services.requirements import validate_requirements
 from app.tests.conftest import settings
 from scripts import vastu_bench as VB
-
-TREE_CAP = 20000  # generated arrangements, both searches together
-
-
-def forms(g):
-    """The ways a room group can be drawn: bedroom/bath in either order, side by side or stacked."""
-    if g.kind == "bed":
-        b, t = Leaf(g.ids[0]), Leaf(g.ids[1])
-        return [split("u", [b, t]), split("u", [t, b]), split("v", [b, t]), split("v", [t, b])]
-    return [T._group_node(g, False)]
-
-
-class Budget:
-    def __init__(self, cap: int):
-        self.cap, self.n, self.hit = cap, 0, False
-
-    def take(self) -> bool:
-        if self.n >= self.cap:
-            self.hit = True
-            return False
-        self.n += 1
-        return True
-
-
-def two_band(hubs, groups, entry, passage, budget):
-    items = [[Leaf(h.id)] for h in hubs] + [forms(g) for g in groups]
-    ids = [h.id for h in hubs] + [g.ids[0] for g in groups]
-    seen, out = set(), []
-    for with_pass in (False, True):
-        for mask in range(1 << len(items)):
-            front = [i for i in range(len(items)) if mask >> i & 1]
-            rear = [i for i in range(len(items)) if not mask >> i & 1]
-            if not front or not rear or ids.index(entry.id) not in front:
-                continue
-            for fp in itertools.permutations(front):
-                for rp in itertools.permutations(rear):
-                    for choice in itertools.product(*[items[i] for i in fp + rp]):
-                        fn = split("u", list(choice[:len(fp)]))
-                        rn = split("u", list(choice[len(fp):]))
-                        bands = [fn, Leaf(passage.id), rn] if with_pass else [fn, rn]
-                        tree = split("v", bands)
-                        sig = canonical_signature(tree)
-                        if sig in seen:
-                            continue
-                        if not budget.take():
-                            return out
-                        seen.add(sig)
-                        out.append((tree, [passage] if with_pass else []))
-    return out
-
-
-def two_column(hubs, groups, foyer, budget):
-    living = next((r for r in hubs if r.type == "living"), None)
-    if living is None:
-        return []
-    others = [[Leaf(h.id)] for h in hubs if h is not living] + [forms(g) for g in groups]
-    seen, out = set(), []
-    for mask in range(1 << len(others)):
-        a_items = [i for i in range(len(others)) if mask >> i & 1]
-        b_items = [i for i in range(len(others)) if not mask >> i & 1]
-        if not b_items:
-            continue
-        for ap in itertools.permutations(a_items + ["L"]):
-            for bp in itertools.permutations(b_items):
-                a_choices = [[Leaf(living.id)] if i == "L" else others[i] for i in ap]
-                for ac in itertools.product(*a_choices):
-                    for bc in itertools.product(*[others[i] for i in bp]):
-                        col_a = split("v", [Leaf(foyer.id)] + list(ac))
-                        col_b = split("v", list(bc))
-                        for tree in (split("u", [col_a, col_b]), split("u", [col_b, col_a])):
-                            sig = canonical_signature(tree)
-                            if sig in seen:
-                                continue
-                            if not budget.take():
-                                return out
-                            seen.add(sig)
-                            out.append((tree, [foyer]))
-    return out
 
 
 def main() -> None:

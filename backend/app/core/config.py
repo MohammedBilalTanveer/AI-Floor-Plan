@@ -41,6 +41,8 @@ class Settings(BaseSettings):
     memory_budget_mb: int = 0  # resident memory the process may use (0 = no limit): new jobs are turned away above it
     job_memory_headroom_mb: int = 80  # what a starting job is expected to need on top of what is resident
     suggest_alternatives: bool = True  # when nothing fits, test likely changes and offer the ones that work
+    ceiling_check: bool = True  # after the plans are saved: is this the best Vastu arrangement of the plot? (a note)
+    ceiling_time_limit_seconds: float = 60.0  # ... for at most this long, and never while other jobs wait
 
     max_prompt_chars: int = 4000
 

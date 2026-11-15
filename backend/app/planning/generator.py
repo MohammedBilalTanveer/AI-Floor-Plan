@@ -29,7 +29,8 @@ from app.domain.geometry import Rect
 from app.domain.footprint import COMMON, HOME, VERTICAL_TYPES, Entrance, FootprintSpec, unit_of
 from app.domain.orientation import LocalFrame, zone_area_shares_in
 from app.domain.plan import BuildingPlan, FloorPlan, GeneratorInfo, PlotGeometry
-from app.domain.units import floor_units, format_area, format_length, snap_step_units, solver_grid_mm
+from app.domain.units import (floor_units, format_area, format_length, format_length_with_unit, snap_step_units,
+                              solver_grid_mm)
 from app.planning.around_core import around_core
 from app.planning.assemble import build_floor, stair_min_long_mm
 from app.planning.halls import merge_strip_passages, name_wide_halls
@@ -101,6 +102,9 @@ LEAD_STAIR_POSITIONS = 16
 LEAD_ENOUGH = 60
 # arrangements are solved in batches of this size; early stopping is only checked between batches
 SOLVE_BATCH = 8
+EXPLAIN_TREES = 5  # a floor with no layout: its best-ranked arrangements are re-solved to find what clashes
+EXPLAIN_TREE_S = 2.0  # ... each for at most this long
+EXPLAIN_BUDGET_S = 8.0  # ... and the whole explanation for at most this long
 # last-resort joint solve (ground + one upper floor sharing one staircase): pairs tried, solver time each
 # a dog-leg staircase and a house lift never need more than this: a bigger cell is wasted floor (on a stilt
 # floor the parking takes the rest; elsewhere the halls and rooms do)
@@ -198,6 +202,9 @@ class FloorStats:
     seconds: float = 0.0
     pulled: int = 0  # strict Vastu: arrangements also sized with the rooms pulled towards their zones
     swaps: int = 0  # Vastu: layouts tried again with two rooms swapped
+    # the last call that gave this floor no layout: (job, fixed, caps, contain, sides) of its best-ranked arrangements,
+    # kept so the report can say what clashed (``_explain``)
+    top_jobs: list = field(default_factory=list)
 
 
 VASTU_GRADE = {"met": 2, "partially_met": 1, "partly_met": 1}
@@ -334,6 +341,10 @@ def _solved(floor_report: dict) -> bool:
 def _floors_solved(rep: dict | None) -> int:
     """How far a failed attempt got: the floors that had a layout."""
     return sum(1 for f in (rep or {}).get("per_floor", []) if _solved(f))
+
+
+def _join_plain(items: list[str]) -> str:
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
 
 
 def _join(names: list[str]) -> str:
@@ -799,20 +810,22 @@ class LayoutGenerator:
                     fixed: dict[str, tuple[int, int, int, int]] | None = None,
                     enough: int | None = None, ground_room_caps: bool | str = True,
                     contain: dict[str, tuple[int, int, int, int]] | None = None,
-                    ground_core: bool = False) -> list[FloorCandidate]:
+                    ground_core: bool = False, only: list[LayoutVariant] | None = None) -> list[FloorCandidate]:
         """Size every candidate topology of one floor. With ``enough``, stop solving new topologies once
         that many valid floor layouts exist (arrangements are interleaved across families, so the
-        early ones are already diverse)."""
+        early ones are already diverse). ``only``: these arrangements instead of the enumerated ones
+        (the Vastu ceiling check, planning/ceiling.py)."""
         t0 = time.perf_counter()
         st = self.stats.setdefault(level, FloorStats(level))
         # without mirroring after solving, both orientations are searched as separate arrangements
         explicit = bool(fixed) or not self.mirror_free
-        variants = enumerate_layouts(rooms, level, self.wfp, self.dfp, self.wall, self.s.max_layout_trees,
-                                     include_mirrors=explicit, rank=self._ranker(level, n_floors, rooms, explicit),
-                                     vastu=self.req.preferences.vastu_enabled, use=self.floor_use.get(level, "home"),
-                                     seeds=(self.frame.world_direction("front"), self.frame.world_direction("left"),
-                                            self.req.preferences.vastu_profile), n_floors=n_floors,
-                                     zone_family=self.req.preferences.vastu_strength == "high" and n_floors == 1)
+        variants = list(only) if only is not None else enumerate_layouts(
+            rooms, level, self.wfp, self.dfp, self.wall, self.s.max_layout_trees,
+            include_mirrors=explicit, rank=self._ranker(level, n_floors, rooms, explicit),
+            vastu=self.req.preferences.vastu_enabled, use=self.floor_use.get(level, "home"),
+            seeds=(self.frame.world_direction("front"), self.frame.world_direction("left"),
+                   self.req.preferences.vastu_profile), n_floors=n_floors,
+            zone_family=self.req.preferences.vastu_strength == "high" and n_floors == 1)
         if self.cuts:
             variants = self._wing_variants(level, rooms, explicit) + self._shaped(variants)
             fixed = {**(fixed or {}), **self.cut_pins}
@@ -914,6 +927,9 @@ class LayoutGenerator:
                 st.swaps += len(swaps)
                 self._accept(list(pool.map(run, swaps)), level, n_floors, fixed, st, out, found)
         st.seconds += time.perf_counter() - t0
+        if not out and jobs:
+            st.top_jobs = [(j, fixed, caps, contain, self.local_sides if level >= 0 else self.below_sides)
+                           for j in jobs[:EXPLAIN_TREES]]
         if (not out and ground_room_caps and caps != self._caps(level, False) and not self.cancel()
                 and time.monotonic() < self.deadline):
             # no ground floor keeps its bathrooms and passages within bounds: the rooms allowed to grow further, then
@@ -1160,6 +1176,20 @@ class LayoutGenerator:
 
     # ------------------------------------------------------------------ main
     def run(self) -> GenerationOutcome:
+        out = self._run()
+        if not out.candidates and self._fallbacks and out.infeasibility is not None and not out.infeasibility.get("explained"):
+            # nothing plans, even after the retries: what clashes in the brief as asked, said first (only now, so a brief
+            # that plans after a retry never pays for it)
+            try:
+                explained = self._explain({f.level: list(f.rooms) for f in self.req.floors})
+            except Exception:  # noqa: BLE001 - the report stands without it
+                explained = []
+            if explained:
+                out.infeasibility["explained"] = explained
+                out.infeasibility["suggestions"] = list(dict.fromkeys(explained + list(out.infeasibility.get("suggestions") or [])))
+        return out
+
+    def _run(self) -> GenerationOutcome:
         # a plot far larger than the rooms need: the house sized to them first, the rest of the plot left open
         tried: set[tuple] = set()
         limit = self.s.generation_timeout_seconds
@@ -1932,6 +1962,106 @@ class LayoutGenerator:
             "message": "No layout satisfied every hard constraint for this plot and room program.",
             "footprint": {"width_mm": round(self.wfp), "depth_mm": round(self.dfp), "area_m2": round(fp_m2, 1)},
             "per_floor": per_floor,
+            "explained": [],  # (what clashed, once every retry has failed too: ``run``)
             "suggestions": list(dict.fromkeys(suggestions)),
         }
+
+    def _explain(self, floors_req: dict[int, list[RoomInstance]]) -> list[str]:
+        """What clashes on each floor that had no layout, in words: the best-ranked arrangements of the floor are sized
+        again with every constraint family of every room behind an assumption, and what the solver names as the cause of
+        the infeasibility in most of them is the reason (a plain sentence per floor). Only runs for a brief that failed."""
+        out: list[str] = []
+        end = time.monotonic() + EXPLAIN_BUDGET_S
+        for lvl, rooms in sorted(floors_req.items()):
+            st = self.stats.get(lvl)
+            if st is None or st.valid or not st.top_jobs:
+                continue
+            known = {x.id: x for x in rooms}
+            for job, *_ in st.top_jobs:
+                known.update({x.id: x for x in job[1]})
+            counts: Counter = Counter()
+            seen: dict[tuple[str, str], list[str]] = {}
+            infeasible = 0
+            for job, fixed, caps, contain, sides in st.top_jobs[:EXPLAIN_TREES]:
+                left = end - time.monotonic()
+                if left <= 0.05 or self.cancel():
+                    break
+                v, all_rooms, access = job
+                try:
+                    r = solve_tree(v.tree, {x.id: x for x in all_rooms}, access, self.W, self.D, self.grid, self.wall,
+                                   fixed=fixed, contain=contain, caps=caps, deterministic_time=EXPLAIN_TREE_S,
+                                   max_time=min(EXPLAIN_TREE_S, left), sides=sides,
+                                   stairs_any_way=v.family in (STILT_PORCH, REAR_CORE), explain=True)
+                except Exception:  # noqa: BLE001 - the explanation is a bonus; the report stands without it
+                    continue
+                if r.status == "INFEASIBLE" and r.core:
+                    infeasible += 1
+                    # (the bedrooms and baths of a floor are interchangeable: one tree's core names Bedroom 2 where
+                    # another's names Bedroom 3, so a clash is counted per kind of room)
+                    keys = {(fam, known[rid].type) for fam, rid in r.core if rid in known}
+                    counts.update(keys)
+                    for fam, rid in r.core:
+                        if rid in known:
+                            seen.setdefault((fam, known[rid].type), []).append(rid)
+            if not infeasible or not counts:
+                continue
+            need = min(3, infeasible)
+            blocking = [k for k, n in counts.items() if n >= need]
+            if not blocking:  # (the trees disagree: what most of them name)
+                top = max(counts.values())
+                blocking = [k for k, n in counts.items() if n == top] if top >= 2 or infeasible == 1 else []
+            picked: list[tuple[str, str]] = []  # (family, the room of that kind whose limit is the strictest)
+            for fam, typ in blocking:
+                cands = [known[rid] for rid in set(seen[(fam, typ)])]
+                strict = max(cands, key=lambda x: (x.spec.min_short_mm, x.spec.min_area_m2, x.id))
+                picked.append((fam, strict.id))
+            sentence = self._core_sentence(lvl, known, picked, infeasible)
+            if sentence:
+                out.append(sentence)
+        return out
+
+    def _core_sentence(self, lvl: int, rooms: dict[str, RoomInstance], blocking: list[tuple[str, str]],
+                       trees: int) -> str | None:
+        """The clash the solver named, as a sentence about this floor's rooms, their sizes and the footprint."""
+        unit = self.unit
+        order = {"min_short": 0, "min_area": 1, "min_long": 2, "aspect": 3, "caps": 4, "pinned": 5, "access": 6}
+        limits: dict[str, list[str]] = {}  # room -> its limits that clash
+        doors: list[str] = []
+        stair_fixed = False
+        for fam, rid in sorted(blocking, key=lambda k: (order.get(k[0], 9), k[1])):
+            r = rooms.get(rid)
+            if r is None:
+                continue
+            name = f"the {r.name}"
+            if fam == "min_short":
+                limits.setdefault(name, []).append(f"{format_length_with_unit(r.spec.min_short_mm, unit)} clear width at least")
+            elif fam == "min_area":
+                limits.setdefault(name, []).append(f"{format_area(r.spec.min_area_m2, unit)} at least")
+            elif fam == "min_long":
+                limits.setdefault(name, []).append(f"{format_length_with_unit(r.spec.min_long_mm, unit)} long at least")
+            elif fam == "aspect":
+                limits.setdefault(name, []).append(f"not longer than {r.spec.max_aspect:g} times its width")
+            elif fam == "caps":
+                limits.setdefault(name, []).append("its size limit")
+            elif fam == "pinned":
+                if r.type == "staircase":
+                    stair_fixed = True
+                else:
+                    limits.setdefault(name, []).append("fixed where it is")
+            elif fam == "access":
+                doors.append(name)
+        size = [f"{name} ({', '.join(what)})" for name, what in limits.items()]
+        if stair_fixed:
+            size.append("the staircase where the floor below puts it")
+        floor = floor_name(lvl)
+        fp = f"{format_length_with_unit(self.wfp, unit)} × {format_length_with_unit(self.dfp, unit)}"
+        parts: list[str] = []
+        if size:
+            shown = size[:5] + ([f"{len(size) - 5} more"] if len(size) > 5 else [])
+            tried = f"any of the {trees} best arrangements tried" if trees > 1 else "the best arrangement tried"
+            what = (" cannot be met alongside the other rooms in " if len(shown) == 1 else " cannot all be met together in ")
+            parts.append(f"{floor}: on this {fp} footprint, " + _join_plain(shown) + what + tried + ".")
+        if doors:
+            parts.append(f"{floor}: " + _join_plain(doors) + " cannot get a door from a hall in any arrangement tried.")
+        return " ".join(parts) or None
 
