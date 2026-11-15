@@ -171,14 +171,14 @@ def main() -> None:
     seed = next((s for s in load_seeds(a.dir, unapproved=True) if s.id == a.seed), None)
     if seed is None:
         raise SystemExit(f"no seed {a.seed!r} in {a.dir}")
-    setbacks = tuple(float(x) for x in a.setbacks.split(",")) if a.setbacks else None
+    setbacks = tuple(float(x) for x in a.setbacks.split(",")) if a.setbacks else seed.nominal_setbacks_ft
     data = brief_for(seed, a.front_ft, a.depth_ft, setbacks, a.strength, {x for x in a.drop.split(",") if x}, a.floors or max(seed.floors))
     norm = _normalize(data)
     out_dir = Path(a.out)
     out_dir.mkdir(parents=True, exist_ok=True)
     lines = [f"seed {seed.id}: {seed.title}",
              f"approved_by: {seed.approved_by or '(not approved)'}",
-             f"plot {a.front_ft:g} x {a.depth_ft:g} ft, road {seed.road}, setbacks {a.setbacks or 'none (footprint = plot)'}, "
+             f"plot {a.front_ft:g} x {a.depth_ft:g} ft, road {seed.road}, setbacks {setbacks or 'none (footprint = plot)'}, "
              f"footprint {_ft(norm.frontage_mm - (norm.setbacks_mm or {}).get('left', 0) - (norm.setbacks_mm or {}).get('right', 0))}"
              f" x {_ft(norm.depth_mm - (norm.setbacks_mm or {}).get('front', 0) - (norm.setbacks_mm or {}).get('rear', 0))} ft",
              f"seed range: front {_ft(seed.min_front_mm)}-{_ft(seed.max_front_mm)} ft, depth {_ft(seed.min_depth_mm)}-"

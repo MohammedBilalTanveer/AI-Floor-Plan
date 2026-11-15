@@ -51,6 +51,8 @@ class Seed:
     approved_by: str = ""
     approved_on: str = ""
     nominal_ft: tuple[float, float] | None = None  # (front, depth) of the plot it was drawn for, for the preview
+    nominal_setbacks_ft: tuple[float, float, float, float] | None = None  # (front, rear, left, right) of that plot, when the
+    # seed was drawn on a footprint smaller than the plot (its size range is then in footprint terms)
 
     @property
     def approved(self) -> bool:
@@ -90,7 +92,8 @@ def parse_seed(data: dict[str, Any], source: str = "") -> Seed:
             upper_program=dict(data.get("upper_program", {})), upper_tree=data.get("upper_tree"),
             mirror_ok=bool(data.get("mirror_ok", False)), notes=str(data.get("notes", "")),
             approved_by=str(data.get("approved_by", "") or ""), approved_on=str(data.get("approved_on", "") or ""),
-            nominal_ft=tuple(data["nominal_ft"]) if data.get("nominal_ft") else None)  # type: ignore[arg-type]
+            nominal_ft=tuple(data["nominal_ft"]) if data.get("nominal_ft") else None,  # type: ignore[arg-type]
+            nominal_setbacks_ft=tuple(data["nominal_setbacks_ft"]) if data.get("nominal_setbacks_ft") else None)  # type: ignore[arg-type]
     except KeyError as e:
         raise SeedError(f"{source}: missing field {e}") from e
     if seed.road not in ROADS:

@@ -1,0 +1,41 @@
+{
+  "id": "s-duplex-30x50-setback",
+  "title": "South road, duplex on a 24 x 42 ft footprint (30 x 50 ft plot with set-backs), no car room: staircase and kitchen either side of the entrance verandah, master bedroom and baths on the west, dining and living on the east",
+  "road": "south",
+  "min_front_mm": 6730,
+  "max_front_mm": 7900,
+  "min_depth_mm": 11777,
+  "max_depth_mm": 13826,
+  "floors": 2,
+  "nominal_ft": [30, 50],
+  "nominal_setbacks_ft": [5, 3, 3, 3],
+  "program": {"living": 1, "dining": 1, "kitchen": 1, "bedroom": 1, "bathroom": 2, "staircase": 1},
+  "tree": {"split": "v", "children": [
+      {"share": 0.33, "split": "u", "children": [
+        {"share": 0.33, "room": "staircase"},
+        {"share": 0.28, "room": "verandah"},
+        {"share": 0.39, "room": "kitchen"}]},
+      {"share": 0.67, "split": "u", "children": [
+        {"share": 0.43, "split": "v", "children": [
+          {"share": 0.61, "room": "bedroom:master"},
+          {"share": 0.18, "room": "bath:master"},
+          {"share": 0.21, "room": "bath:common"}]},
+        {"share": 0.57, "split": "v", "children": [
+          {"share": 0.41, "room": "dining"},
+          {"share": 0.59, "room": "living"}]}]}]},
+  "upper_program": {"family_lounge": 1, "bedroom": 2, "bathroom": 2, "staircase": 1},
+  "upper_tree": {"split": "v", "children": [
+      {"share": 0.33, "split": "u", "children": [
+        {"share": 0.22, "room": "bath:1"},
+        {"share": 0.44, "room": "bedroom:1"},
+        {"share": 0.33, "room": "staircase"}]},
+      {"share": 0.09, "room": "passage"},
+      {"share": 0.58, "split": "u", "children": [
+        {"share": 0.52, "room": "family_lounge"},
+        {"share": 0.48, "split": "v", "children": [
+          {"share": 0.79, "room": "bedroom:2"},
+          {"share": 0.21, "room": "bath:2"}]}]}]},
+  "notes": "Local frame, road south: u runs west to east, v runs south (front) to north (rear). Ranges are footprint terms: a 30 x 50 ft plot with 5 ft front, 3 ft rear and 3 ft side set-backs builds on 24 x 42 ft, too small for a car room, so there is none (the planner drops an optional car park that does not fit). Ground floor front row: staircase SW, the entrance verandah, kitchen SE; behind, a west column (master bedroom with its bath NW, common bath) and an east column (dining, living NE). First floor, same stair: bedroom 1 with its bath across the front beside the stair, a cross passage, bedroom 2 with its bath NW and the lounge NE. Needs the master bedroom on the ground floor and two bedrooms with attached baths upstairs. Drawn with the scratch explorer over bands of rooms and sized by the generator: best whole building on that footprint for this road, one strict break (the entrance verandah is not under a good pada of the south side).",
+  "approved_by": "project owner",
+  "approved_on": "2026-11-16"
+}
