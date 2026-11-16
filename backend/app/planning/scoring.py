@@ -8,6 +8,7 @@ from app.domain.plan import BuildingPlan
 from app.domain.priors import CORE, band_for, resplan_type, share_distance
 from app.planning.egress import MAX_DEAD_END_M, MAX_TRAVEL_M, analyse_egress
 from app.planning.metrics import analyse
+from app.planning.structure import SPAN_MAX_MM, analyse_structure
 from app.planning.sun import DEFAULT_LATITUDE, SUN_ROOMS, room_sun
 from app.schemas.requirements import Preferences
 from app.validation.validator import wall_alignment_ratio
@@ -28,6 +29,7 @@ REALISM_WEIGHT = 0.0
 # above 0 puts the component in the total; the search's own floor scoring never includes them (``analyses=False``).
 SUN_WEIGHT = 0.05
 EGRESS_WEIGHT = 0.04
+STRUCTURE_WEIGHT = 0.04
 
 
 _INFO = "For information, not part of the total. "
@@ -289,6 +291,27 @@ def egress_score(plan: BuildingPlan) -> tuple[float, str] | None:
     return score, text
 
 
+def structure_score(plan: BuildingPlan) -> tuple[float, str] | None:
+    """An indicative structural grid (planning/structure.py): the share of wall spans of 4.5 m or less and, on upper
+    floors, the share of columns that stand over a column below (half each; a single storey is judged on spans
+    alone). None when the plan has no walls."""
+    rep = analyse_structure(plan)
+    if rep.spans == 0:
+        return None
+    span_share = rep.spans_ok / rep.spans
+    parts = [span_share]
+    stack_text = ""
+    if rep.stack_checked:
+        stack_share = rep.stacked / rep.stack_checked
+        parts.append(stack_share)
+        stack_text = f" On the upper floors {rep.stacked} of {rep.stack_checked} columns stand over a column below."
+    text = (f"{rep.columns} columns indicated at wall crossings and ends ({rep.added} more along long walls so that no span "
+            f"is over {SPAN_MAX_MM / 1000:.1f} m); {rep.spans_ok} of {rep.spans} wall spans are within it (longest "
+            f"{rep.longest_span_mm / 1000:.1f} m).{stack_text} Indicative only, not a structural design: an engineer must "
+            f"design the frame.")
+    return 100 * sum(parts) / len(parts), text
+
+
 def score_candidate(plan: BuildingPlan, report: ValidationReport, vastu: VastuReport, prefs: Preferences,
                     metrics: LayoutMetrics | None = None, analyses: bool = True) -> CandidateScore:
     """Two stages. Functional quality (how well the building works) is a weighted mean of its components; user
@@ -332,6 +355,10 @@ def score_candidate(plan: BuildingPlan, report: ValidationReport, vastu: VastuRe
         eg = egress_score(plan)
         if eg is not None:
             add("egress", "Escape routes", (eg[0], eg[1] if EGRESS_WEIGHT > 0 else _INFO + eg[1]), EGRESS_WEIGHT)
+        st = structure_score(plan)
+        if st is not None:
+            add("structure", "Structural grid (indicative)", (st[0], st[1] if STRUCTURE_WEIGHT > 0 else _INFO + st[1]),
+                STRUCTURE_WEIGHT)
     wsum = sum(c.weight for c in comps)
     functional = sum(c.score * c.weight for c in comps) / wsum if wsum else 0.0
     total, preference = functional, None

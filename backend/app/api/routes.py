@@ -209,18 +209,20 @@ def get_plan(plan_id: str, version: int | None = Query(None, ge=1), store: Store
             "summary": candidate_summary(cand, plan_id, row["version"], with_previews=False)}
 
 
-def _opts(dimensions: bool, labels: bool, north_arrow: bool, setbacks: bool, zones: bool = False) -> DrawOptions:
-    return DrawOptions(dimensions=dimensions, labels=labels, north_arrow=north_arrow, setbacks=setbacks, zone_grid=zones)
+def _opts(dimensions: bool, labels: bool, north_arrow: bool, setbacks: bool, zones: bool = False,
+          structure: bool = False) -> DrawOptions:
+    return DrawOptions(dimensions=dimensions, labels=labels, north_arrow=north_arrow, setbacks=setbacks, zone_grid=zones,
+                       structure=structure)
 
 
 @router.get("/plans/{plan_id}/svg", tags=["plans"])
 def plan_svg(plan_id: str, level: int = 0, version: int | None = Query(None, ge=1), dimensions: bool = True,
              labels: bool = True, north_arrow: bool = True, setbacks: bool = True, zones: bool = False,
-             store: Store = Depends(get_store), user: UserPublic = Depends(current_user)) -> Response:
+             structure: bool = False, store: Store = Depends(get_store), user: UserPublic = Depends(current_user)) -> Response:
     _row, cand = _load(store, plan_id, version, user)
     if cand.plan.floor(level) is None:
         raise AppError(ErrorCode.NOT_FOUND, "Floor not found.", 404)
-    svg = render_floor_svg(cand.plan, level, _opts(dimensions, labels, north_arrow, setbacks, zones))
+    svg = render_floor_svg(cand.plan, level, _opts(dimensions, labels, north_arrow, setbacks, zones, structure))
     return Response(svg, media_type="image/svg+xml", headers={"Cache-Control": "no-store"})
 
 

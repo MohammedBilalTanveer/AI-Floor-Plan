@@ -23,7 +23,7 @@ from app.drawing.primitives import (
 
 LAYER_COLORS = {"PLOT": 8, "SETBACK": 9, "ROOMS": 254, "OPEN_PARKING": 8, "OPEN_TERRACE": 4, "FURNITURE": 8, "WALL_EXT": 7,
                 "WALL_INT": 7, "DOOR": 2, "WINDOW": 5, "STAIR": 3, "ROOM_LABEL": 7, "DIMENSION": 1, "ENTRANCE": 30,
-                "ANNOTATION": 8}
+                "ANNOTATION": 8, "STRUCTURE": 6}
 
 
 def render_dxf(plan, levels: list[int] | None = None, opts: DrawOptions | None = None) -> bytes:

@@ -22,7 +22,7 @@ Point = tuple[float, float]
 Anchor = Literal["start", "middle", "end"]
 
 LAYERS = ("PLOT", "SETBACK", "ROOMS", "OPEN_PARKING", "OPEN_TERRACE", "FURNITURE", "WALL_EXT", "WALL_INT", "DOOR",
-          "WINDOW", "STAIR", "ROOM_LABEL", "DIMENSION", "ENTRANCE", "ANNOTATION")
+          "WINDOW", "STAIR", "ROOM_LABEL", "DIMENSION", "ENTRANCE", "ANNOTATION", "STRUCTURE")
 ZONE_NAMES = (("SW", "S", "SE"), ("W", "C", "E"), ("NW", "N", "NE"))  # rows south -> north, cols west -> east
 # outward unit vector of an exterior wall facing each direction (world frame: x east, y north)
 OUTWARD = {"south": (0.0, -1.0), "north": (0.0, 1.0), "east": (1.0, 0.0), "west": (-1.0, 0.0)}
@@ -99,6 +99,7 @@ class DrawOptions:
     room_fills: bool = True
     zone_grid: bool = False
     furniture: bool = True  # indicative furniture in each room (drawing only)
+    structure: bool = False  # the indicative column grid (layer STRUCTURE, planning/structure.py); off unless asked for
 
 
 @dataclass
@@ -382,6 +383,15 @@ def build_drawing(plan: BuildingPlan, floor: FloorPlan, opts: DrawOptions | None
     # ---------------------------------------------------------------- dimensions
     if opts.dimensions:
         _dimension_prims(P, plan, floor, base)
+
+    # ---------------------------------------------------------------- indicative columns (off by default)
+    if opts.structure:
+        from app.planning.structure import COLUMN_MM, floor_structure
+
+        for c in floor_structure(floor).columns:
+            h = COLUMN_MM / 2
+            P.append(PolygonP("STRUCTURE", [[(c.x - h, c.y - h), (c.x + h, c.y - h), (c.x + h, c.y + h), (c.x - h, c.y + h)]],
+                              "column_added" if c.added else "column"))
 
     # ---------------------------------------------------------------- compass (N, E, S, W)
     extra = 2.6 * base + 1500
