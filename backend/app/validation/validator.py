@@ -20,6 +20,7 @@ from app.domain.findings import Finding, ValidationReport
 from app.domain.footprint import COMMON, HOME, front_door_rank, landing_entry, may_enter, unit_of
 from app.domain.plan import BuildingPlan, FloorPlan, Opening, WallSegment
 from app.domain.units import TOL_MM, format_area, format_length_with_unit
+from app.planning.egress import MAX_DEAD_END_M, MAX_TRAVEL_M, analyse_egress
 
 VALIDATOR_VERSION = "1.0.0"
 OVERLAP_TOL_MM2 = 100.0
@@ -144,6 +145,18 @@ def validate_plan(plan: BuildingPlan, required_rooms: dict[int, list[str]] | Non
             f.append(Finding(code="WALL_ALIGNMENT", severity="info", category="multi_floor", level=upper.level,
                              message=(f"{ratio * 100:.0f}% of {upper.name} interior wall length sits on walls below. "
                                       "Visual alignment is not proof of structural adequacy.")))
+
+    # ------------------------------------------------------------ escape routes (a warning, never a fail)
+    eg = analyse_egress(plan)
+    for r in eg.flagged:
+        f.append(Finding(code="LONG_EGRESS", severity="warning", category="circulation", level=r.level, object_ids=[r.room_id],
+                         message=f"{r.name} is {r.travel_m:.1f} m from the way out with only one way out "
+                                 f"(guide: {MAX_TRAVEL_M:.0f} m).",
+                         suggestion="Shorten the route, add a second way out, or have an architect review the escape routes."))
+    for d in eg.dead_ends:
+        f.append(Finding(code="LONG_EGRESS", severity="warning", category="circulation", level=d.level, object_ids=[d.room_id],
+                         message=f"{d.name} is a dead-end passage {d.length_m:.1f} m long (guide: {MAX_DEAD_END_M:.0f} m).",
+                         suggestion="Shorten the passage or give it a second way out."))
 
     # ------------------------------------------------------------ professional
     for code, msg in (

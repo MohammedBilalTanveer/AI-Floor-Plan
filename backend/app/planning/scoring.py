@@ -6,6 +6,7 @@ from app.domain.findings import CandidateScore, ScoreComponent, ValidationReport
 from app.domain.metrics import LayoutMetrics
 from app.domain.plan import BuildingPlan
 from app.domain.priors import CORE, band_for, resplan_type, share_distance
+from app.planning.egress import MAX_DEAD_END_M, MAX_TRAVEL_M, analyse_egress
 from app.planning.metrics import analyse
 from app.planning.sun import DEFAULT_LATITUDE, SUN_ROOMS, room_sun
 from app.schemas.requirements import Preferences
@@ -26,6 +27,7 @@ REALISM_WEIGHT = 0.0
 # Professional analyses (planning/sun.py, ...): computed for the finished candidates and listed with the score. A weight
 # above 0 puts the component in the total; the search's own floor scoring never includes them (``analyses=False``).
 SUN_WEIGHT = 0.05
+EGRESS_WEIGHT = 0.04
 
 
 _INFO = "For information, not part of the total. "
@@ -261,6 +263,32 @@ def sun_path(plan: BuildingPlan) -> tuple[float, str] | None:
     return mean, text
 
 
+def egress_score(plan: BuildingPlan) -> tuple[float, str] | None:
+    """Escape routes (planning/egress.py): 100 when no room with only one way out is more than 15 m from the exit;
+    otherwise less by how far beyond 15 m those rooms are (a room 30 m away loses its whole share), and 15 points per
+    dead-end passage longer than 6 m. None when no floor has a door graph to measure."""
+    rep = analyse_egress(plan)
+    if not rep.rooms:
+        return None
+    several = len(plan.floors) > 1
+    label = lambda name, level: name + (f" (floor {level})" if several else "")  # noqa: E731
+    over = [min(1.0, max(0.0, r.travel_m - MAX_TRAVEL_M) / MAX_TRAVEL_M) if r.single_exit else 0.0 for r in rep.rooms]
+    score = _clamp(100 - 100 * sum(over) / len(rep.rooms) - 15 * len(rep.dead_ends))
+    far = max(rep.rooms, key=lambda r: r.travel_m)
+    text = (f"Longest route to the exit: {label(far.name, far.level)}, {far.travel_m:.1f} m through {far.doors} door(s)"
+            f"{', one way out' if far.single_exit else ', more than one way out'}.")
+    flagged = rep.flagged
+    if flagged:
+        text += (f" Over {MAX_TRAVEL_M:.0f} m with one way out: "
+                 + ", ".join(f"{label(r.name, r.level)} ({r.travel_m:.0f} m)" for r in flagged[:3]) + ".")
+    if rep.dead_ends:
+        text += (f" Dead-end passage over {MAX_DEAD_END_M:.0f} m: "
+                 + ", ".join(f"{label(d.name, d.level)} ({d.length_m:.1f} m)" for d in rep.dead_ends[:3]) + ".")
+    text += (f" Metres from the room's centre, door to door, to the main door (ground floor) or the staircase (upper floors); "
+             f"indicative, not a fire-code check.")
+    return score, text
+
+
 def score_candidate(plan: BuildingPlan, report: ValidationReport, vastu: VastuReport, prefs: Preferences,
                     metrics: LayoutMetrics | None = None, analyses: bool = True) -> CandidateScore:
     """Two stages. Functional quality (how well the building works) is a weighted mean of its components; user
@@ -301,6 +329,9 @@ def score_candidate(plan: BuildingPlan, report: ValidationReport, vastu: VastuRe
         sp = sun_path(plan)
         if sp is not None:
             add("sun", "Sun path", (sp[0], sp[1] if SUN_WEIGHT > 0 else _INFO + sp[1]), SUN_WEIGHT)
+        eg = egress_score(plan)
+        if eg is not None:
+            add("egress", "Escape routes", (eg[0], eg[1] if EGRESS_WEIGHT > 0 else _INFO + eg[1]), EGRESS_WEIGHT)
     wsum = sum(c.weight for c in comps)
     functional = sum(c.score * c.weight for c in comps) / wsum if wsum else 0.0
     total, preference = functional, None

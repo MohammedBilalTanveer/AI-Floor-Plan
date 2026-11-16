@@ -96,6 +96,7 @@ def test_with_a_zero_weight_the_component_is_information_only(monkeypatch):
     c = out.candidates[0]
     prefs = make_input().preferences
     monkeypatch.setattr(scoring, "SUN_WEIGHT", 0.0)
+    monkeypatch.setattr(scoring, "EGRESS_WEIGHT", 0.0)
     off = scoring.score_candidate(c.plan, c.validation, c.vastu, prefs)
     comp = next(x for x in off.components if x.key == "sun")
     assert comp.weight == 0 and comp.explanation.startswith("For information, not part of the total.")
