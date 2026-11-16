@@ -27,6 +27,7 @@ from app.services.serialize import candidate_summary
 log = get_logger("jobs")
 
 FREE_PLACE_MODE = "free_place"  # ``result["mode"]`` of a free-placement job
+FREE_PLACE_MAX_EXTRA_FLOORS = 2  # (free placement plans a ground floor and up to two floors above it)
 NO_FREE_PLACE_MESSAGE = "No valid free-placement layout found for this brief."
 FREE_PLACE_NOTE = ("Experimental: rooms were placed freely on a coarse grid, then sized and checked like every other plan. "
                    "The Vastu and score figures are the real graded numbers; they are not claimed to be better.")
@@ -154,7 +155,8 @@ class JobManager:
     def _run_free_place(self, job_id: str, inp: RequirementsInput, project_id: str | None,
                         owner_id: str | None = None) -> None:
         """The opt-in "free placement" run (planning/free_place.py): the same requirements, only the free-placement
-        proposer for the ground floor, a hard time limit (``free_place_time_limit_seconds``), no alternatives search and
+        proposer for every floor (up to a ground floor and two above), a hard time limit (``free_place_time_limit_seconds``
+        plus ``free_place_extra_floor_seconds`` for each floor above the ground), no alternatives search and
         no ceiling note. Plans pass the same validator as every plan. Finding nothing is a normal ending, not a failure:
         the job completes with no options and a plain-language message. The project's own best plan is never replaced."""
         cancel = self.cancel_flags[job_id]
@@ -173,8 +175,10 @@ class JobManager:
                     **mark, "validation": v.model_dump(mode="json")})
                 return
             norm = v.normalized
+            floors_above = max(0, sum(1 for f in norm.floors if f.level >= 0) - 1)
             settings = self._job_settings().model_copy(update={
-                "generation_timeout_seconds": self.s.free_place_time_limit_seconds})
+                "generation_timeout_seconds": self.s.free_place_time_limit_seconds
+                + self.s.free_place_extra_floor_seconds * min(floors_above, FREE_PLACE_MAX_EXTRA_FLOORS)})
             stages.append({"name": "generating_candidates", "status": "running", "info": {"free_placement": True}})
             self.store.update_job(job_id, state="generating_candidates", stages=stages, result=mark)
             gen = LayoutGenerator(norm, settings, cancel=cancel.is_set, free_place=True,

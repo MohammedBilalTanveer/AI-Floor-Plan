@@ -1,8 +1,10 @@
-"""Coarse free-placement proposer (spox-style): a CP-SAT model places the rooms of a home's ground floor anywhere on a
-coarse grid with ``AddNoOverlap2D`` and full coverage (the rooms tile the footprint exactly), with doors only between
-rooms that may open into each other, every room reachable from the entrance and the entrance on the road. Its
-solutions are turned into slicing trees (a solution that cannot be cut with full-width and full-depth lines, a
-pinwheel, is dropped) which the generator then sizes, validates and grades like any other arrangement.
+"""Coarse free-placement proposer (spox-style): a CP-SAT model places the rooms of one floor anywhere on a coarse grid
+with ``AddNoOverlap2D`` and full coverage (the rooms tile the footprint exactly), with doors only between rooms that may
+open into each other and every room reachable from the root (the entrance on the road for the ground floor, the
+staircase upstairs). On the floors above the ground the staircase stands in the cells the ground floor gave it (a fixed
+rectangle the other rooms are placed around). Its solutions are turned into slicing trees (a solution that cannot be cut
+with full-width and full-depth lines, a pinwheel, is dropped) which the generator then sizes, validates and grades like
+any other arrangement.
 
 Opt-in only: nothing in the default search calls this module (``LayoutGenerator(..., free_place=True)``).
 
@@ -31,6 +33,11 @@ SOLVES = 12  # solutions asked for in all (each differs from the ones before in 
 SOLVE_DET_TIME = 2.0  # deterministic solver time per solution
 SOLVE_WALL_TIME = 3.0  # safety stop per solution, seconds
 MAX_VARIANTS = 12  # slicing trees returned
+GROUND_SOLVES = {1: SOLVES, 2: 8, 3: 6}  # ... for a ground floor with this many floors in all (each solution is a staircase position the floors above are then placed round)
+UPPER_SOLVES = 3  # solutions asked for on a floor above the ground, per staircase position
+UPPER_DET_TIME = 0.4
+UPPER_WALL_TIME = 1.6
+MAX_FLOORS = 3  # ground floor + two upper floors
 AREA_SAFETY = 1.1  # minimum areas on the grid are a little generous: the sizer takes the walls off the cells
 BATH_CAP_CELLS = 24  # a bathroom never needs more than this (8 m2 at 0.6 m cells)
 PASSAGE_MAX_SHORT = 3  # cells
@@ -40,6 +47,8 @@ DOOR_COST = 5  # per parent link used
 CENTRE_COST = 150
 PASSAGE_COST = 60  # a passage takes floor area: only when the rooms need it
 FREE_PLACE_SHARE = 0.7  # of the time left, the most the proposer may take (the sizing of its trees needs the rest)
+GROUND_SHARE = {1: FREE_PLACE_SHARE, 2: 0.5, 3: 0.4}  # ... for a ground floor with this many floors in all (the floors above need the rest)
+UPPER_SHARE = 0.4  # of the time left, the most one floor above the ground, at one staircase position, may take
 PRIORITY = {"high": 1.6, "medium": 1.0, "low": 0.6}
 
 
@@ -101,8 +110,9 @@ def slicing_tree(cells: dict[str, tuple[int, int, int, int]], W: int, D: int) ->
     return rec(sorted(cells), 0, 0, W, D)
 
 
-def _allowed(r: RoomInstance, rooms: list[RoomInstance]) -> set[str]:
-    """The rooms ``r`` may be entered from (the rule ``topology.access_requirements`` applies on the ground floor)."""
+def _allowed(r: RoomInstance, rooms: list[RoomInstance], level: int = 0) -> set[str]:
+    """The rooms ``r`` may be entered from (the rule ``topology.access_requirements`` applies: upstairs the halls also
+    open off the staircase)."""
     kitchen_ids = {x.id for x in rooms if x.type == "kitchen"}
     if r.attached_to:
         allowed = {r.attached_to}
@@ -110,6 +120,8 @@ def _allowed(r: RoomInstance, rooms: list[RoomInstance]) -> set[str]:
         allowed = kitchen_ids | {x.id for x in rooms if x.type in ("passage", "dining")}
     elif r.type in HUB_TYPES:
         allowed = {x.id for x in rooms if x.type in HUB_TYPES and x.id != r.id}
+        if level != 0:
+            allowed |= {x.id for x in rooms if x.type == "staircase"}
     else:
         types = set(access_from(r.type, r.id))
         allowed = {x.id for x in rooms if x.type in types and x.id != r.id}
@@ -124,20 +136,26 @@ def supported(rooms: list[RoomInstance]) -> bool:
 
 def propose(rooms: list[RoomInstance], entrance: RoomInstance | None, passage: RoomInstance, fp_w_mm: float,
             fp_d_mm: float, wall: WallSpec, zs, rules: dict, deadline: float | None = None,
-            solves: int | None = None, det_time: float | None = None) -> Report:
+            solves: int | None = None, det_time: float | None = None, level: int = 0,
+            fixed: dict[str, tuple[int, int, int, int]] | None = None, wall_time: float | None = None) -> Report:
     """Place ``rooms`` (plus the planner's optional ``passage``) on the footprint; up to ``solves`` distinct solutions,
-    best first. ``zs``: ``topology.ZoneSeeds`` (world zones of the grid thirds); ``rules``: ``{"rule_of": f(room) ->
+    best first. ``entrance``: the room everything is entered through (the ground floor's way in, on the road; upstairs
+    the staircase). ``fixed``: rooms already in their cells, ``{room id: (x, y, w, h)}`` (the staircase upstairs). ``zs``: ``topology.ZoneSeeds`` (world zones of the grid thirds); ``rules``: ``{"rule_of": f(room) ->
     rule | None, "entrance": rule | None, "centre": rule | None}`` from the Vastu profile. Deterministic: one worker,
     fixed seeds, deterministic solver time (the wall time per solution is only a safety stop)."""
     t0 = time.monotonic()
     solves = SOLVES if solves is None else solves
     det_time = SOLVE_DET_TIME if det_time is None else det_time
+    wall_time = SOLVE_WALL_TIME if wall_time is None else wall_time
     rep = Report()
+    fixed = fixed or {}
     if entrance is None or not supported(rooms):
         return rep
     c = _cell_mm(fp_w_mm, fp_d_mm)
     W, D = max(1, round(fp_w_mm / c)), max(1, round(fp_d_mm / c))
     rep.grid = (W, D, c)
+    if any(i not in {r.id for r in rooms} for i in fixed):
+        return rep
     items = list(rooms) + [passage]
     n = len(items)
     pidx = n - 1
@@ -159,6 +177,9 @@ def propose(rooms: list[RoomInstance], entrance: RoomInstance | None, passage: R
         amin = max(smin * smin, int(math.ceil(s.min_area_m2 * 1e6 * AREA_SAFETY / c ** 2)))
         x, y = m.NewIntVar(0, W, f"x{i}"), m.NewIntVar(0, D, f"y{i}")
         w, h = m.NewIntVar(0, W, f"w{i}"), m.NewIntVar(0, D, f"h{i}")
+        if r.id in fixed:
+            for var, val in zip((x, y, w, h), fixed[r.id]):
+                m.Add(var == val)
         a = m.NewIntVar(0, W * D, f"a{i}")
         m.AddMultiplicationEquality(a, [w, h])
         ex, ey = m.NewIntVar(0, W, f"ex{i}"), m.NewIntVar(0, D, f"ey{i}")
@@ -179,10 +200,13 @@ def propose(rooms: list[RoomInstance], entrance: RoomInstance | None, passage: R
             ivy.append(m.NewOptionalIntervalVar(y, h, ey, on, f"iy{i}"))
         else:
             enf = []
-            m.Add(w >= smin)
-            m.Add(h >= smin)
             ivx.append(m.NewIntervalVar(x, w, ex, f"ix{i}"))
             ivy.append(m.NewIntervalVar(y, h, ey, f"iy{i}"))
+            if r.id in fixed:  # (the cells the ground floor's staircase has: whatever size they are)
+                X.append(x), Y.append(y), Wd.append(w), Hd.append(h), A.append(a)
+                continue
+            m.Add(w >= smin)
+            m.Add(h >= smin)
             lng = m.NewIntVar(0, max(W, D), f"long{i}")
             m.AddMaxEquality(lng, [w, h])
             m.Add(lng >= lmin)
@@ -205,7 +229,7 @@ def propose(rooms: list[RoomInstance], entrance: RoomInstance | None, passage: R
                 m.Add(expr == val).OnlyEnforceIf(b)
                 sides.append(b)
             m.AddBoolOr(sides)
-        if r.type == "parking" or r.id == entrance.id:
+        if r.type == "parking" or (r.id == entrance.id and level == 0):
             m.Add(Y[i] == 0)
 
     # doors: a link between two rooms is a shared boundary of at least L cells; every room but the entrance picks one
@@ -216,7 +240,7 @@ def propose(rooms: list[RoomInstance], entrance: RoomInstance | None, passage: R
     for i, r in enumerate(items):
         if r.id == entrance.id or (r.type == "parking"):
             continue
-        for j_id in sorted(_allowed(r, items)):
+        for j_id in sorted(_allowed(r, items, level)):
             j = index[j_id]
             key = (min(i, j), max(i, j))
             need = max(2, int(round(door_overlap_mm(r.type, wall) / c)))
@@ -249,7 +273,7 @@ def propose(rooms: list[RoomInstance], entrance: RoomInstance | None, passage: R
         if r.id == entrance.id or r.type == "parking":
             continue
         opts = []
-        for j_id in sorted(_allowed(r, items)):
+        for j_id in sorted(_allowed(r, items, level)):
             j = index[j_id]
             par = m.NewBoolVar(f"par{i}_{j}")
             if j == pidx:
@@ -306,7 +330,7 @@ def propose(rooms: list[RoomInstance], entrance: RoomInstance | None, passage: R
                     k = int(round(V_SCALE * rule["weight"] * zs.fit(rule, zs.zone(sides[a], poss[b]))))
                     if k:
                         terms.append(k * zv[i][a, b])
-        if r.id == entrance.id and rules.get("entrance"):
+        if r.id == entrance.id and level == 0 and rules.get("entrance"):
             ent = rules["entrance"]
             for a in range(3):
                 k = int(round(V_SCALE * ent["weight"] * zs.fit(ent, zs.zone(sides[a], "front"))))
@@ -341,7 +365,7 @@ def propose(rooms: list[RoomInstance], entrance: RoomInstance | None, passage: R
         s.parameters.num_workers = 1
         s.parameters.random_seed = 1 + k
         s.parameters.max_deterministic_time = det_time
-        left = SOLVE_WALL_TIME if deadline is None else min(SOLVE_WALL_TIME, max(0.2, deadline - time.monotonic()))
+        left = wall_time if deadline is None else min(wall_time, max(0.2, deadline - time.monotonic()))
         left = max(left, 0.2)
         s.parameters.max_time_in_seconds = left
         t1 = time.monotonic()
@@ -379,14 +403,34 @@ def _over_weight(r: RoomInstance) -> float:
     return CATALOG[r.type].over_weight if r.type in CATALOG else 1.0
 
 
+def fixed_cells(gen, fixed: dict[str, tuple[int, int, int, int]], c: int, W: int, D: int) -> dict[str, tuple[int, int, int, int]]:
+    """The generator's pinned rectangles (grid units of its sizer, final frame) on the proposer's cells: a rectangle
+    that touches a footprint side keeps touching it, one that does not stays off it (the sizer's ``_pinned_mismatch``
+    asks for exactly the same contact)."""
+    g = gen.grid
+    out = {}
+    for rid, (x, y, w, h) in fixed.items():
+        cell = []
+        for lo, size, total_g, total_c in ((x, w, gen.W, W), (y, h, gen.D, D)):
+            a = 0 if lo == 0 else max(1, round(lo * g / c))
+            b = total_c if lo + size == total_g else min(total_c - 1, round((lo + size) * g / c))
+            b = max(b, a + 1)
+            cell += [a, b - a]
+        out[rid] = (cell[0], cell[2], cell[1], cell[3])
+    return out
+
+
 def free_place_variants(gen, rooms: list[RoomInstance], level: int, deadline: float | None = None,
-                        solves: int | None = None) -> tuple[list, Report]:
-    """The slicing trees of the proposer's solutions for the ground floor ``rooms`` of ``gen`` (a ``LayoutGenerator``) as
-    ``LayoutVariant`` (family ``free-place``, ``alternative=True``), best first, with the report of the call."""
+                        solves: int | None = None, fixed: dict[str, tuple[int, int, int, int]] | None = None,
+                        det_time: float | None = None, wall_time: float | None = None) -> tuple[list, Report]:
+    """The slicing trees of the proposer's solutions for the floor ``rooms`` of ``gen`` (a ``LayoutGenerator``) as
+    ``LayoutVariant`` (family ``free-place``, ``alternative=True``), best first, with the report of the call. The ground
+    floor is entered from the road; a floor above it (``level`` > 0) from its staircase, which stands where ``fixed`` puts
+    it (the generator's pinned rectangle, grid units of its sizer)."""
     from app.planning import topology as T
     from app.rules.vastu import load_profile, rule_targets
 
-    if level != 0 or gen.entry_side != "front":
+    if gen.entry_side != "front" or (level != 0 and not fixed):
         return [], Report()
     prefs = gen.req.preferences
     prof = load_profile(prefs.vastu_profile if prefs.vastu_enabled else "vastu-common")
@@ -401,7 +445,13 @@ def free_place_variants(gen, rooms: list[RoomInstance], level: int, deadline: fl
              "entrance": next((r for r in prof["rules"] if r["applies_to"] == "main_entrance"), None) if use_vastu else None,
              "centre": next((r for r in prof["rules"] if r["applies_to"] == "centre"), None) if use_vastu else None}
     passage = T.auto_room(level, "passage", "Passage", T.floor_unit(rooms))
-    rep = propose(rooms, T.entrance_room(rooms), passage, gen.wfp, gen.dfp, gen.wall, zs, rules, deadline, solves)
+    root = T.entrance_room(rooms) if level == 0 else next((r for r in rooms if r.type == "staircase"), None)
+    cells = None
+    if fixed:
+        cmm = _cell_mm(gen.wfp, gen.dfp)
+        cells = fixed_cells(gen, fixed, cmm, max(1, round(gen.wfp / cmm)), max(1, round(gen.dfp / cmm)))
+    rep = propose(rooms, root, passage, gen.wfp, gen.dfp, gen.wall, zs, rules, deadline, solves, det_time, level, cells,
+                  wall_time)
     out, seen = [], set()
     for p in sorted(rep.proposals, key=lambda p: -p.objective):
         if p.tree is None:
@@ -417,18 +467,26 @@ def free_place_variants(gen, rooms: list[RoomInstance], level: int, deadline: fl
 
 
 def free_place_unsupported(gen) -> str | None:
-    """Why free placement cannot plan this brief (None when it can): one home on a plain rectangular footprint, a home
-    floor on the ground, the main door on the road."""
-    from app.planning.generator import separate_homes
-
+    """Why free placement cannot plan this brief (None when it can): a home, or separate homes one to a floor, on a plain
+    rectangular plot, up to a ground floor and two floors above it, a home floor on the ground, the main door on the road."""
     req = gen.req
-    if separate_homes(req):
-        return "Free placement plans one home on a plain rectangular plot; this brief has a separate home (a kitchen) on more than one floor."
     if req.house_type == "twin" or req.apartment is not None or gen.cuts or gen.wings:
-        return "Free placement plans one home on a plain rectangular plot; this brief is a different kind of building."
-    if gen.lowest < 0 or gen.floor_use.get(0, "home") != "home" or gen.entry_side != "front":
-        return "Free placement plans a home with its ground floor on the plot; this brief has a basement or a stilt floor."
-    ground = next((f.rooms for f in req.floors if f.level == 0), [])
-    if not supported(list(ground)) or any(r.type == "staircase" and r.unit == "common" for r in ground):
-        return "Free placement does not handle this room list (a lift, a stair core, an open terrace or too many rooms)."
+        return "Free placement plans a house on a plain rectangular plot; this brief is a different kind of building."
+    if gen.lowest < 0 or any(f.use != "home" for f in req.floors) or gen.entry_side != "front":
+        return "Free placement plans a house with its ground floor on the plot; this brief has a basement or a stilt floor."
+    floors = [f for f in req.floors if f.level >= 0]
+    if len(floors) > MAX_FLOORS:
+        return (f"Free placement plans a ground floor and up to {MAX_FLOORS - 1} floors above it; this brief has "
+                f"{len(floors) - 1}.")
+    if gen.has_lift:
+        return "Free placement does not handle a lift."
+    for f in floors:
+        rooms = list(f.rooms)
+        if not supported(rooms):
+            return "Free placement does not handle this room list (an open terrace, a double-height room or too many rooms)."
+        if len(floors) > 1 and sum(1 for r in rooms if r.type == "staircase") != 1:
+            return "Free placement needs one staircase on every floor."
+        if any(r.type == "staircase" and r.unit == "common" for r in rooms) and not any(
+                r.type == "lobby" and r.unit == "common" for r in rooms):
+            return "Free placement does not handle homes that open straight off the stair landing."
     return None

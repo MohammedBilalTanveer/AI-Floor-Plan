@@ -848,8 +848,8 @@ class LayoutGenerator:
         st = self.stats.setdefault(level, FloorStats(level))
         # without mirroring after solving, both orientations are searched as separate arrangements
         explicit = bool(fixed) or not self.mirror_free
-        if only is None and self.free_place and level == 0:
-            only = self._free_variants(rooms, level)
+        if only is None and self.free_place and (level == 0 or fixed):
+            only = self._free_variants(rooms, level, n_floors, fixed)
         variants = list(only) if only is not None else enumerate_layouts(
             rooms, level, self.wfp, self.dfp, self.wall, self.s.max_layout_trees,
             include_mirrors=explicit, rank=self._ranker(level, n_floors, rooms, explicit),
@@ -860,7 +860,7 @@ class LayoutGenerator:
         if self.cuts:
             variants = self._wing_variants(level, rooms, explicit) + self._shaped(variants)
             fixed = {**(fixed or {}), **self.cut_pins}
-        elif fixed and (level > 0 or ground_core) and self.floor_use.get(level, "home") == "home":
+        elif fixed and (level > 0 or ground_core) and self.floor_use.get(level, "home") == "home" and not self.free_place:
             # an upper floor round the staircase the ground floor fixed: the floor cut round the stair's own cell
             # (planning/around_core.py), the most promising few tried on top of the usual arrangements
             stair_cell = next((c for rid, c in fixed.items() if any(r.id == rid and r.type == "staircase" for r in rooms)),
@@ -975,15 +975,29 @@ class LayoutGenerator:
         out.sort(key=lambda c: (-c.score, c.objective, signature(c.variant.tree), c.mirrored))
         return out
 
-    def _free_variants(self, rooms: list[RoomInstance], level: int) -> list[LayoutVariant]:
-        """Free-placement mode: the proposer's slicing trees for the ground floor (kept per room set: the relaxed-cap and
-        retry passes ask again and must not repeat the solve)."""
-        key = (tuple(sorted(r.id for r in rooms)), self.W, self.D)
+    def _free_variants(self, rooms: list[RoomInstance], level: int, n_floors: int = 1,
+                       fixed: dict[str, tuple[int, int, int, int]] | None = None) -> list[LayoutVariant]:
+        """Free-placement mode: the proposer's slicing trees for a floor (kept per room set and staircase cells: the
+        relaxed-cap and retry passes ask again and must not repeat the solve). The ground floor takes its share of the
+        time limit (the floors above need the rest, each staircase position a floor is placed round included); a floor
+        above it is placed with the staircase where the ground floor put it."""
+        key = (tuple(sorted(r.id for r in rooms)), self.W, self.D, tuple(sorted((fixed or {}).items())))
         if key not in self._free_cache:
-            from app.planning.free_place import FREE_PLACE_SHARE, free_place_variants
+            from app.planning import free_place as FP
 
             now = time.monotonic()
-            variants, report = free_place_variants(self, rooms, level, now + FREE_PLACE_SHARE * max(0.0, self.deadline - now))
+            left = max(0.0, self.deadline - now)
+            if level == 0:
+                # floors with the same rooms copy the layout below (``_repeat``): they cost no search of their own, so
+                # the ground floor of such a house gets all the time a single floor would
+                above = [f for f in self.req.floors if f.level >= 0]
+                alike = len(above) > 1 and all(program(f.rooms) == program(rooms) for f in above)
+                k = 1 if alike else n_floors
+                variants, report = FP.free_place_variants(self, rooms, level, now + FP.GROUND_SHARE.get(k, FP.FREE_PLACE_SHARE) * left,
+                                                          FP.GROUND_SOLVES.get(k, FP.SOLVES))
+            else:
+                variants, report = FP.free_place_variants(self, rooms, level, now + FP.UPPER_SHARE * left, FP.UPPER_SOLVES,
+                                                          fixed, FP.UPPER_DET_TIME, FP.UPPER_WALL_TIME)
             self.free_reports.append(report)
             self._free_cache[key] = variants
         return list(self._free_cache[key])

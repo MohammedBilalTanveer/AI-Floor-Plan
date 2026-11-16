@@ -43,7 +43,8 @@ class Settings(BaseSettings):
     suggest_alternatives: bool = True  # when nothing fits, test likely changes and offer the ones that work
     ceiling_check: bool = True  # after the plans are saved: is this the best Vastu arrangement of the plot? (a note)
     ceiling_time_limit_seconds: float = 60.0  # ... for at most this long, and never while other jobs wait
-    free_place_time_limit_seconds: float = 30.0  # the opt-in "free placement" run (planning/free_place.py): at most this long
+    free_place_time_limit_seconds: float = 30.0  # the opt-in "free placement" run (planning/free_place.py): at most this long ...
+    free_place_extra_floor_seconds: float = 15.0  # ... plus this for each floor above the ground (60 s for a ground floor and two floors)
 
     max_prompt_chars: int = 4000
 

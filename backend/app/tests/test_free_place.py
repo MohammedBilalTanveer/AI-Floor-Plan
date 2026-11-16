@@ -112,7 +112,7 @@ def test_free_placement_is_not_offered_for_other_kinds_of_building():
     inp = make_input(plot={"width": 40, "length": 60, "unit": "ft", "facing": "east", "road_sides": ["east"]},
                      building={"house_type": "twin", "floors": 1, "parking": False})
     out = LayoutGenerator(norm_of(inp), settings(), free_place=True).run()
-    assert not out.candidates and "one home" in out.infeasibility["message"]
+    assert not out.candidates and "different kind of building" in out.infeasibility["message"]
 
 
 # ---------------------------------------------------------------- jobs and API
