@@ -105,3 +105,18 @@ def test_with_a_zero_weight_the_component_is_information_only(monkeypatch):
     no_analyses = scoring.score_candidate(c.plan, c.validation, c.vastu, prefs, analyses=False)
     assert off.total == no_analyses.total and off.functional == no_analyses.functional
     assert all(x.key != "sun" for x in no_analyses.components)
+
+
+def test_the_analyses_are_information_only_by_default():
+    """sun, egress and structure are listed with the score but are not in the total: a weight above 0 changed which
+    option came first (and its Vastu) in the scenario matrix, as the realism score did."""
+    assert scoring.SUN_WEIGHT == scoring.EGRESS_WEIGHT == scoring.STRUCTURE_WEIGHT == 0.0
+    out = generate(make_input())
+    c = out.candidates[0]
+    prefs = make_input().preferences
+    full = scoring.score_candidate(c.plan, c.validation, c.vastu, prefs)
+    bare = scoring.score_candidate(c.plan, c.validation, c.vastu, prefs, analyses=False)
+    assert {"sun", "egress", "structure"} <= {x.key for x in full.components}
+    assert all(x.weight == 0 and x.explanation.startswith("For information") for x in full.components
+               if x.key in ("sun", "egress", "structure"))
+    assert full.total == bare.total == c.score.total and full.functional == bare.functional

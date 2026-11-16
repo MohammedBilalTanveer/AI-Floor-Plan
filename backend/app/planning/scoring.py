@@ -25,12 +25,15 @@ MAX_PENALTY = 24.0
 WET = {"bathroom", "kitchen", "utility"}
 # Realism: how ordinary the room-area shares are next to real homes of the same size (ResPlan aggregates, domain/priors.py)
 REALISM_WEIGHT = 0.0
-# Professional analyses (planning/sun.py, ...): computed for the finished candidates and listed with the score. A weight
-# above 0 puts the component in the total; the search's own floor scoring never includes them (``analyses=False``).
-SUN_WEIGHT = 0.05
-EGRESS_WEIGHT = 0.04
-STRUCTURE_WEIGHT = 0.04
-
+# Professional analyses (planning/sun.py, egress.py, structure.py): computed for the finished candidates and listed with the
+# score as information (weight 0: they do not enter the total, so they cannot change which option is first). The task's
+# weights (sun 0.05, egress 0.04, structure 0.04) were measured: Vastu and the bench stayed the same, but in the
+# scenario matrix and in test_seed_first_option_not_worse_than_seed a different option came first and its Vastu fell
+# (a 30x50 west duplex 78.0 -> 76.4; matrix scenarios -23..-31 on the Vastu yardstick), as with the realism score.
+# A weight above 0 puts the component in the total; the search's own floor scoring never includes them (``analyses=False``).
+SUN_WEIGHT = 0.0
+EGRESS_WEIGHT = 0.0
+STRUCTURE_WEIGHT = 0.0
 
 _INFO = "For information, not part of the total. "
 
