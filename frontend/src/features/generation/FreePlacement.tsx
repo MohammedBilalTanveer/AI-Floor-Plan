@@ -47,7 +47,7 @@ export function FreePlacementButton({ jobId }: { jobId: string }) {
       <h3 className="flex items-center gap-2 text-sm font-medium"><FlaskConical className="h-4 w-4 text-warn" /> {FREE_PLACEMENT_LABEL}</h3>
       <p className="mt-1 max-w-2xl text-xs text-muted">
         Want arrangements the usual search does not draw? This places the rooms freely on a coarse grid (it takes up to
-        about half a minute) and shows the layouts it finds as extra options. They are checked like every other plan; the
+        about half a minute for one floor and up to a minute for a house of several floors) and shows the layouts it finds as extra options. They are checked like every other plan; the
         Vastu and score shown are the real numbers, and they may be lower than the options above.
       </p>
       <Button className="mt-3" size="sm" variant="secondary" loading={busy} onClick={start} title={FREE_PLACEMENT_HELP}>
@@ -63,7 +63,7 @@ export function FreePlacementNotice({ running, found, seconds, note }: { running
   return (
     <Alert tone="warn" title={FREE_PLACEMENT_LABEL}>
       {running
-        ? <span className="flex items-center gap-2"><Loader2 className="h-4 w-4 animate-spin" /> Placing the rooms freely; this takes up to about half a minute.</span>
+        ? <span className="flex items-center gap-2"><Loader2 className="h-4 w-4 animate-spin" /> Placing the rooms freely; this takes up to about half a minute for one floor, up to a minute for several.</span>
         : <>
             {found ? `${found} layout${found === 1 ? "" : "s"} found${seconds != null ? ` in ${seconds.toFixed(0)} s` : ""}. ` : ""}
             {note ?? FREE_PLACEMENT_HELP}
