@@ -147,6 +147,8 @@ def plan_metrics(cand) -> dict:
         **layout,
         "score": cand.score.total,
         "area_fit": comps.get("area_fit"),
+        "plumbing": comps.get("plumbing"),
+        "low_glazing": sum(1 for f in cand.validation.findings if f.code == "LOW_GLAZING"),
         "vastu_engine": cand.vastu.score if cand.vastu.enabled else None,
         # a whole-footprint yardstick means nothing for a building of many flats (each is graded on its own)
         "vastu_yardstick": None if plan.house_type == "apartment" else yardstick(plan)["score"],

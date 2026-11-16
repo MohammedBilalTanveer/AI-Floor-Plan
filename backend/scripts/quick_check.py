@@ -63,7 +63,9 @@ def run(profile: str = "") -> list[dict]:
         unasked = sorted({r.type for fl in c.plan.floors for r in fl.rooms} - asked - CIRCULATION_OR_AUTO)
         halls = sorted({r.name for fl in c.plan.floors for r in fl.rooms if r.type == "passage" and r.name != "Passage"})
         row = {"name": name, "options": len(out.candidates), "score": round(c.score.total, 1), "vastu": c.vastu.score,
-               "breaks": len(c.vastu.violations), "valid": c.validation.valid, "unasked": unasked, "seconds": secs}
+               "breaks": len(c.vastu.violations), "valid": c.validation.valid, "unasked": unasked, "seconds": secs,
+               "plumbing": next((x.score for x in c.score.components if x.key == "plumbing"), None),
+               "low_glazing": sum(1 for f in c.validation.findings if f.code == "LOW_GLAZING")}
         if profile:
             from app.rules.vastu import evaluate_vastu
             from scripts.vastu_bench import rule_outcomes
@@ -71,7 +73,7 @@ def run(profile: str = "") -> list[dict]:
             row["rules"] = rule_outcomes(c.vastu.outcomes)
         rows.append(row)
         print(f"{name:30s} {row['options']} opts  score {row['score']:5.1f}  vastu {row['vastu']:5.1f}  "
-              f"breaks {row['breaks']}  valid {row['valid']}  unasked {unasked or '-'}  halls {halls or '-'}  {secs}s"
+              f"breaks {row['breaks']}  plumb {row['plumbing']}  lowglaze {row['low_glazing']}  valid {row['valid']}  unasked {unasked or '-'}  halls {halls or '-'}  {secs}s"
               + (f"  common {row['common']}" if profile else ""))
     return rows
 
