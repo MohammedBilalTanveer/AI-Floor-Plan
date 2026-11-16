@@ -76,6 +76,8 @@ def run_one(key: tuple[str, str, str]) -> dict:
     return {**res, "score": rep.score, "breaks": len(rep.violations), "misses": misses,
             "total": round(c.score.total, 1), "plumbing": next((x.score for x in c.score.components if x.key == "plumbing"), None),
             "low_glazing": sum(1 for f in c.validation.findings if f.code == "LOW_GLAZING"),
+            "analyses": {k: next((x.score for x in c.score.components if x.key == k), None)
+                         for k in ("sun", "egress", "structure")},
             "best_breaks": min(len(x.vastu.violations) for x in out.candidates),
             "best_score": max(x.vastu.score or 0 for x in out.candidates), **extra}
 

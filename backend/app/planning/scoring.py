@@ -7,6 +7,7 @@ from app.domain.metrics import LayoutMetrics
 from app.domain.plan import BuildingPlan
 from app.domain.priors import CORE, band_for, resplan_type, share_distance
 from app.planning.metrics import analyse
+from app.planning.sun import DEFAULT_LATITUDE, SUN_ROOMS, room_sun
 from app.schemas.requirements import Preferences
 from app.validation.validator import wall_alignment_ratio
 
@@ -22,6 +23,12 @@ MAX_PENALTY = 24.0
 WET = {"bathroom", "kitchen", "utility"}
 # Realism: how ordinary the room-area shares are next to real homes of the same size (ResPlan aggregates, domain/priors.py)
 REALISM_WEIGHT = 0.0
+# Professional analyses (planning/sun.py, ...): computed for the finished candidates and listed with the score. A weight
+# above 0 puts the component in the total; the search's own floor scoring never includes them (``analyses=False``).
+SUN_WEIGHT = 0.05
+
+
+_INFO = "For information, not part of the total. "
 
 
 def _clamp(v: float) -> float:
@@ -225,12 +232,42 @@ def realism(plan: BuildingPlan) -> tuple[float, str] | None:
     return _clamp(100 * (1 - dist / weight)), "Room sizes compared with typical homes of this size" + detail + "."
 
 
+def sun_path(plan: BuildingPlan) -> tuple[float, str] | None:
+    """How the windows of the bedrooms, kitchen and living rooms meet the sun (planning/sun.py): morning sun in bedrooms
+    and kitchens, some sun hours in the other rooms, a loss for the June afternoon sun on a west window. Mean over the
+    rooms that have a window on an outside wall; None when there is none."""
+    rated: list[tuple[float, str, str]] = []
+    several = len(plan.floors) > 1
+    for fl in plan.floors:
+        walls = {w.id: w for w in fl.walls}
+        dirs: dict[str, list[str]] = {}
+        for o in fl.openings:
+            w = walls.get(o.wall_id)
+            if o.kind == "window" and w is not None and w.exterior_direction and o.rooms:
+                dirs.setdefault(o.rooms[0], []).append(w.exterior_direction)
+        for r in fl.rooms:
+            if r.type in SUN_ROOMS and r.unit != "common" and dirs.get(r.id):
+                sc, how = room_sun(r.type, dirs[r.id])
+                rated.append((sc, f"{r.name}{f' ({fl.name})' if several else ''}", how))
+    if not rated:
+        return None
+    mean = sum(x[0] for x in rated) / len(rated)
+    rated.sort(key=lambda x: -x[0])
+    best = rated[:2]
+    worst = [x for x in rated[-2:] if x not in best][::-1]
+    fmt = lambda xs: "; ".join(f"{n} {sc:.0f} ({how})" for sc, n, how in xs)  # noqa: E731
+    text = (f"Sun by IST at {DEFAULT_LATITUDE} N (the brief gives no location, so central India is assumed), 21 Mar, 21 Jun "
+            f"and 21 Dec, no shading. Best: {fmt(best)}." + (f" Weakest: {fmt(worst)}." if worst else ""))
+    return mean, text
+
+
 def score_candidate(plan: BuildingPlan, report: ValidationReport, vastu: VastuReport, prefs: Preferences,
-                    metrics: LayoutMetrics | None = None) -> CandidateScore:
+                    metrics: LayoutMetrics | None = None, analyses: bool = True) -> CandidateScore:
     """Two stages. Functional quality (how well the building works) is a weighted mean of its components; user
     preferences (Vastu) then take their share on top. A major deficiency subtracts a fixed penalty from the result,
     so a good Vastu score or a big living room can never pay for an unusable layout. ``metrics``: the plan's
-    measurements, when the caller already has them."""
+    measurements, when the caller already has them. ``analyses``: add the professional analyses (sun path, ...);
+    the generator's search turns them off when it only ranks floors."""
     if not report.valid:
         raise ValueError("Only valid candidates may be scored")
     m = metrics or analyse(plan, sum(1 for f in report.findings if f.code == "DOOR_BLOCKS_WAY"))
@@ -260,6 +297,10 @@ def score_candidate(plan: BuildingPlan, report: ValidationReport, vastu: VastuRe
         ratios = [wall_alignment_ratio(a, b) for a, b in zip(plan.floors, plan.floors[1:])]
         add("stacking", "Wall stacking between floors", (100 * sum(ratios) / len(ratios),
                                                           "Share of upper-floor interior walls sitting on walls below."), 0.08)
+    if analyses:
+        sp = sun_path(plan)
+        if sp is not None:
+            add("sun", "Sun path", (sp[0], sp[1] if SUN_WEIGHT > 0 else _INFO + sp[1]), SUN_WEIGHT)
     wsum = sum(c.weight for c in comps)
     functional = sum(c.score * c.weight for c in comps) / wsum if wsum else 0.0
     total, preference = functional, None

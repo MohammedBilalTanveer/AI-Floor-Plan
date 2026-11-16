@@ -610,7 +610,7 @@ class LayoutGenerator:
         # does for that profile; the extra rules steer it through the estimate and grade the finished plans)
         vastu = evaluate_vastu(tmp, prefs.vastu_enabled, parent_profile_id(prefs.vastu_profile) or prefs.vastu_profile,
                                prefs.vastu_strength)
-        sc = score_candidate(tmp, rep, vastu, prefs)
+        sc = score_candidate(tmp, rep, vastu, prefs, analyses=False)
         fc.functional = sc.functional if sc.functional is not None else sc.total
         breaks = violations(vastu.outcomes) if vastu.enabled and vastu.strict else []
         fc.stair_breaks = sum(1 for o in breaks if o.rule_id == STAIR_RULE)

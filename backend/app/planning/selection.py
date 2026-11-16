@@ -312,13 +312,13 @@ def ranking_reasons(c: Candidate, picked: list[Candidate]) -> list[str]:
 def _diffs(a: Candidate, b: Candidate) -> list[str]:
     """Labels of the components where ``a`` beats ``b`` by a material margin, biggest first."""
     other = {x.key: x.score for x in b.score.components}
-    gaps = [(x.score - other[x.key], x.label.lower()) for x in a.score.components if x.key in other]
+    gaps = [(x.score - other[x.key], x.label.lower()) for x in a.score.components if x.key in other and x.weight > 0]
     return [f"{label} (+{g:.0f})" for g, label in sorted(gaps, reverse=True) if g >= MATERIAL_GAP][:2]
 
 
 def highlights(plan: BuildingPlan, vastu: VastuReport, score, metrics: LayoutMetrics | None = None) -> list[str]:
     out = []
-    best = sorted(score.components, key=lambda c: -c.score)[:2]
+    best = sorted((c for c in score.components if c.weight > 0), key=lambda c: -c.score)[:2]  # information-only ones excluded
     for c in best:
         out.append(f"{c.label}: {c.score:.0f}/100")
     if metrics is not None and metrics.total.net_m2:
