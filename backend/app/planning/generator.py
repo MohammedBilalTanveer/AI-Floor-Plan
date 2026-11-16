@@ -33,6 +33,7 @@ from app.domain.units import (floor_units, format_area, format_length, format_le
                               solver_grid_mm)
 from app.planning.around_core import around_core
 from app.planning.assemble import build_floor, stair_min_long_mm
+from app.planning.free_place import free_place_unsupported
 from app.planning.halls import merge_strip_passages, name_wide_halls
 from app.planning.trace import Explored, explain, passage_m2
 from app.planning.prerank import (
@@ -127,6 +128,7 @@ STAIR_OVERSIZED_MM = STAIR_MAX_SHORT_MM + 600.0
 ROOM_GROWTH = (2.0, 1.6)
 SIZED_TIME_SHARE = 0.35  # of the time limit, for each try of a house sized to its rooms ...
 SIZING_BUDGET_SHARE = 0.5  # ... and for all of them together
+FREE_SIZED_SHARE = 0.6  # a free-placement run's one try of a house sized to its rooms (its time limit is hard)
 MIN_SIZING_TRY_S = 10.0
 ROOM_GROWTH_LOOSE = (3.0, 2.5)  # ... and when a ground floor finds no layout within that
 # with a lift beside the stair lobby, the staircase behind them is as wide as both (about 3.1 m by 3.8 m and more):
@@ -467,7 +469,7 @@ class LayoutGenerator:
     def __init__(self, req: NormalizedRequirements, settings: Settings,
                  cancel: Callable[[], bool] | None = None,
                  progress: Callable[[str, dict], None] | None = None,
-                 context: FootprintSpec | None = None, fallbacks: bool = True) -> None:
+                 context: FootprintSpec | None = None, fallbacks: bool = True, free_place: bool = False) -> None:
         # the plans answer the request as it was asked, whatever the planner adapts below
         self.fingerprint = req.fingerprint()
         if context is None:
@@ -478,6 +480,12 @@ class LayoutGenerator:
         # the retries (house sized to its rooms, compact stair, compact rooms ...) run once, from the first generator:
         # a retry's own search never starts the chain again (that repeated work and multiplied the time)
         self._fallbacks = fallbacks
+        # opt-in "free placement" mode: the ground floor comes only from the coarse CP-SAT proposer (planning/free_place.py),
+        # upper floors from the usual search round the pinned stair, and none of the fallback chains runs. Off by default:
+        # every default code path below is unchanged.
+        self.free_place = free_place
+        self.free_reports: list = []
+        self._free_cache: dict[tuple, list[LayoutVariant]] = {}
         self.cancel = cancel or (lambda: False)
         self.progress = progress or (lambda stage, info: None)
         self.wall = req.wall_spec
@@ -840,6 +848,8 @@ class LayoutGenerator:
         st = self.stats.setdefault(level, FloorStats(level))
         # without mirroring after solving, both orientations are searched as separate arrangements
         explicit = bool(fixed) or not self.mirror_free
+        if only is None and self.free_place and level == 0:
+            only = self._free_variants(rooms, level)
         variants = list(only) if only is not None else enumerate_layouts(
             rooms, level, self.wfp, self.dfp, self.wall, self.s.max_layout_trees,
             include_mirrors=explicit, rank=self._ranker(level, n_floors, rooms, explicit),
@@ -964,6 +974,19 @@ class LayoutGenerator:
             out = trim
         out.sort(key=lambda c: (-c.score, c.objective, signature(c.variant.tree), c.mirrored))
         return out
+
+    def _free_variants(self, rooms: list[RoomInstance], level: int) -> list[LayoutVariant]:
+        """Free-placement mode: the proposer's slicing trees for the ground floor (kept per room set: the relaxed-cap and
+        retry passes ask again and must not repeat the solve)."""
+        key = (tuple(sorted(r.id for r in rooms)), self.W, self.D)
+        if key not in self._free_cache:
+            from app.planning.free_place import FREE_PLACE_SHARE, free_place_variants
+
+            now = time.monotonic()
+            variants, report = free_place_variants(self, rooms, level, now + FREE_PLACE_SHARE * max(0.0, self.deadline - now))
+            self.free_reports.append(report)
+            self._free_cache[key] = variants
+        return list(self._free_cache[key])
 
     def _accept(self, results, level: int, n_floors: int, fixed, st: FloorStats, out: list, found: list) -> None:
         """Turn solved cells into validated, scored floor candidates (both mirror images when unpinned)."""
@@ -1200,7 +1223,8 @@ class LayoutGenerator:
     # ------------------------------------------------------------------ main
     def run(self) -> GenerationOutcome:
         out = self._run()
-        if not out.candidates and self._fallbacks and out.infeasibility is not None and not out.infeasibility.get("explained"):
+        if (not out.candidates and self._fallbacks and not self.free_place and out.infeasibility is not None
+                and not out.infeasibility.get("explained")):
             # nothing plans, even after the retries: what clashes in the brief as asked, said first (only now, so a brief
             # that plans after a retry never pays for it)
             try:
@@ -1213,11 +1237,16 @@ class LayoutGenerator:
         return out
 
     def _run(self) -> GenerationOutcome:
+        if self.free_place:
+            why = free_place_unsupported(self)
+            if why:
+                return GenerationOutcome([], {"code": "NO_FEASIBLE_LAYOUT", "message": why, "suggestions": [], "explained": []},
+                                         {}, [])
         # a plot far larger than the rooms need: the house sized to them first, the rest of the plot left open
         tried: set[tuple] = set()
         limit = self.s.generation_timeout_seconds
         sizing_until = time.monotonic() + SIZING_BUDGET_SHARE * limit
-        for factor in (SIZED_HOUSE_FACTORS if self._fallbacks else ()):
+        for factor in ((SIZED_HOUSE_FACTORS[:1] if self.free_place else SIZED_HOUSE_FACTORS) if self._fallbacks else ()):
             sized = sized_footprint(self.req, self._own_context, factor)
             if sized is None or tuple(sorted(sized.setbacks_mm.items())) in tried:
                 continue
@@ -1227,10 +1256,10 @@ class LayoutGenerator:
             tried.add(tuple(sorted(sized.setbacks_mm.items())))
             self.progress("generating_candidates", {"retry": "house sized to its rooms"})
             # (a nicety: the tries share part of the time, and the whole plot keeps its full search below)
-            alt = self._retry(sized, min(SIZED_TIME_SHARE, left / limit))
+            alt = self._retry(sized, min(FREE_SIZED_SHARE if self.free_place else SIZED_TIME_SHARE, left / limit))
             if alt.candidates:
                 return alt
-        if tried:
+        if tried and not self.free_place:  # (a free-placement run keeps its one time limit, the sized try included)
             self.deadline = time.monotonic() + limit  # the whole plot's own search: its full time, after the tries
         if self.req.house_type == "twin":
             return self._run_twin()
@@ -1241,7 +1270,7 @@ class LayoutGenerator:
         out = self._run_house()
         for c in out.candidates:
             c.trace = explain(c, self.explored)
-        if out.candidates or not self._fallbacks:
+        if out.candidates or not self._fallbacks or self.free_place:
             return out
         # an irregular plot whose shape no arrangement could follow: the house in the largest rectangle, as before
         rect = rect_footprint(self.req)
@@ -1310,7 +1339,9 @@ class LayoutGenerator:
         """One retry of the chain: its own search only (never the chain again), with ``share`` of the time limit."""
         s = self.s if share >= 1.0 else self.s.model_copy(
             update={"generation_timeout_seconds": self.s.generation_timeout_seconds * share})
-        alt = LayoutGenerator(req, s, self.cancel, self.progress, fallbacks=False).run()
+        sub = LayoutGenerator(req, s, self.cancel, self.progress, fallbacks=False, free_place=self.free_place)
+        alt = sub.run()
+        self.free_reports += sub.free_reports
         for c in alt.candidates:
             c.plan.requirements_fingerprint = self.fingerprint
         return alt
@@ -1435,7 +1466,7 @@ class LayoutGenerator:
             extra = 0
             # an open stilt behind the plot gate: the parking floor fits round any staircase at the back, so the home
             # floors choose where it stands (as an architect plans the typical floor first), not the parking
-            home_led = any(a.id == GATED_STILT_NOTE_ID for a in self.req.assumptions)
+            home_led = any(a.id == GATED_STILT_NOTE_ID for a in self.req.assumptions) and not self.free_place
             if home_led:
                 combos = self._upper_led(floors_req, n_floors, want, behind_car=True)
             for g in walk:
@@ -1460,11 +1491,11 @@ class LayoutGenerator:
                     if strict:
                         b = self._house_breaks(chain)
                         best = b if best is None else min(best, b)
-            if not combos and not home_led and time.monotonic() < self.deadline:
+            if not combos and not home_led and not self.free_place and time.monotonic() < self.deadline:
                 combos = self._upper_led(floors_req, n_floors, want)
-            if not combos and time.monotonic() < self.deadline:
+            if not combos and not self.free_place and time.monotonic() < self.deadline:
                 combos = self._joint(floors_req, n_floors, want, ground)
-            if (self._stair_first_ok(floors_req, below, home_led) and self._stair_unplaced(combos)
+            if (not self.free_place and self._stair_first_ok(floors_req, below, home_led) and self._stair_unplaced(combos)
                     and time.monotonic() < self.deadline):
                 combos += self._stair_first(floors_req, n_floors, stack)
         if self._strict_vastu() and combos:
