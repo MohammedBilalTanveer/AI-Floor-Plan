@@ -163,6 +163,8 @@ def delete_project(project_id: str, store: Store = Depends(get_store), user: Use
 class GenerateRequest(BaseModel):
     project_id: str | None = None
     requirements: RequirementsInput
+    # opt-in "free placement" run: only the coarse free-placement proposer plans the ground floor (experimental, labelled)
+    free_place: bool = False
 
 
 @router.post("/plans/generate", tags=["plans"], status_code=202, dependencies=[Depends(rate_limit)])
@@ -172,8 +174,26 @@ def generate(body: GenerateRequest, idempotency_key: str | None = Header(None, m
         raise AppError(ErrorCode.NOT_FOUND, "Project not found.", 404)
     # idempotency keys are namespaced per user so one account can never receive another's job
     job = jobs.submit(body.requirements, body.project_id, f"{user.id}:{idempotency_key}" if idempotency_key else None,
-                      owner_id=user.id)
+                      owner_id=user.id, free_place=body.free_place)
     return {"job_id": job["id"], "state": job["state"]}
+
+
+@router.post("/jobs/{job_id}/free-placement", tags=["jobs"], status_code=202, dependencies=[Depends(rate_limit)])
+def free_placement_from_job(job_id: str, idempotency_key: str | None = Header(None, max_length=100),
+                            jobs: JobManager = Depends(get_jobs), store: Store = Depends(get_store),
+                            user: UserPublic = Depends(current_user)) -> dict:
+    """A follow-up generation from the SAME requirements as this job, planned only by the opt-in free-placement
+    proposer (experimental). The original job and the project's plans are not touched."""
+    job = _own(store.get_job(job_id), user)
+    if not job or not job.get("requirements"):
+        raise AppError(ErrorCode.NOT_FOUND, "Job not found.", 404)
+    try:
+        requirements = RequirementsInput.model_validate(job["requirements"])
+    except ValueError:
+        raise AppError(ErrorCode.INVALID_INPUT, "This job's requirements can no longer be read.", 422)
+    follow = jobs.submit(requirements, job.get("project_id"), f"{user.id}:{idempotency_key}" if idempotency_key else None,
+                         owner_id=user.id, free_place=True)
+    return {"job_id": follow["id"], "state": follow["state"]}
 
 
 @router.get("/jobs/{job_id}", tags=["jobs"])

@@ -2,7 +2,8 @@
 
 States: queued, validating_requirements, generating_candidates, validating_candidates,
 scoring, rendering, completed, needs_clarification, failed, cancelled.
-A job is never marked completed without at least one valid candidate.
+A job is never marked completed without at least one valid candidate, except an opt-in free-placement run, which
+completes with no options and a plain-language message when the proposer finds nothing.
 """
 from __future__ import annotations
 
@@ -25,6 +26,10 @@ from app.services.serialize import candidate_summary
 
 log = get_logger("jobs")
 
+FREE_PLACE_MODE = "free_place"  # ``result["mode"]`` of a free-placement job
+NO_FREE_PLACE_MESSAGE = "No valid free-placement layout found for this brief."
+FREE_PLACE_NOTE = ("Experimental: rooms were placed freely on a coarse grid, then sized and checked like every other plan. "
+                   "The Vastu and score figures are the real graded numbers; they are not claimed to be better.")
 STAGES = ["validating_requirements", "generating_candidates", "validating_candidates", "scoring", "rendering"]
 TERMINAL = {"completed", "needs_clarification", "failed", "cancelled"}
 
@@ -44,6 +49,7 @@ class JobManager:
         self._lock = threading.Lock()
         self._active = 0  # accepted and not finished: running + waiting
         self._running = 0
+        self._free_jobs: dict[str, str] = {}  # owner -> the free-placement job they have waiting or running (one each)
 
     # ------------------------------------------------------------------ load
     def stats(self) -> dict:
@@ -76,21 +82,42 @@ class JobManager:
         return self.s
 
     def submit(self, inp: RequirementsInput, project_id: str | None, idem: str | None,
-               owner_id: str | None = None) -> dict:
+               owner_id: str | None = None, free_place: bool = False) -> dict:
         if idem:
             existing = self.store.job_by_idempotency(idem)
             if existing:
                 return existing
-        self._admit()
+        owner = owner_id or "anonymous"
+        if free_place:
+            # one free-placement run per user at a time (it holds a solver for up to its whole time limit)
+            with self._lock:
+                if owner in self._free_jobs:
+                    raise AppError(ErrorCode.RATE_LIMITED, "A free-placement run is already in progress for you.", 429,
+                                   suggestion="Wait for it to finish (or cancel it), then try again.")
+                self._free_jobs[owner] = ""  # (taken before the slot check, so two clicks cannot both pass)
+        try:
+            self._admit()
+        except BaseException:
+            self._release_free(owner, free_place)
+            raise
         try:
             job = self.store.create_job(project_id, inp.model_dump(), idem, owner_id=owner_id)
             self.cancel_flags[job["id"]] = threading.Event()
-            self.pool.submit(self._run_guarded, job["id"], inp, project_id, owner_id)
+            if free_place:
+                with self._lock:
+                    self._free_jobs[owner] = job["id"]
+            self.pool.submit(self._run_guarded, job["id"], inp, project_id, owner_id, free_place)
         except BaseException:
             with self._lock:
                 self._active -= 1
+            self._release_free(owner, free_place)
             raise
         return job
+
+    def _release_free(self, owner: str, free_place: bool) -> None:
+        if free_place:
+            with self._lock:
+                self._free_jobs.pop(owner, None)
 
     def cancel(self, job_id: str) -> bool:
         ev = self.cancel_flags.get(job_id)
@@ -123,17 +150,90 @@ class JobManager:
         except Exception:  # noqa: BLE001 - the plans are already there (and a finished job stays finished); the note is a bonus
             log.warning("job %s: vastu ceiling check failed: %s", job_id, traceback.format_exc())
 
+    # ------------------------------------------------------------------ free placement (opt-in)
+    def _run_free_place(self, job_id: str, inp: RequirementsInput, project_id: str | None,
+                        owner_id: str | None = None) -> None:
+        """The opt-in "free placement" run (planning/free_place.py): the same requirements, only the free-placement
+        proposer for the ground floor, a hard time limit (``free_place_time_limit_seconds``), no alternatives search and
+        no ceiling note. Plans pass the same validator as every plan. Finding nothing is a normal ending, not a failure:
+        the job completes with no options and a plain-language message. The project's own best plan is never replaced."""
+        cancel = self.cancel_flags[job_id]
+        stages: list[dict] = []
+        t0 = time.perf_counter()
+        mark = {"mode": FREE_PLACE_MODE}
+        if cancel.is_set():
+            self.store.update_job(job_id, state="cancelled", stages=stages)
+            self.cancel_flags.pop(job_id, None)
+            return
+        try:
+            self.store.update_job(job_id, state="validating_requirements", stages=stages, result=mark)
+            v = validate_requirements(inp)
+            if v.status != "ok" or v.normalized is None:
+                self.store.update_job(job_id, state="needs_clarification", stages=stages, result={
+                    **mark, "validation": v.model_dump(mode="json")})
+                return
+            norm = v.normalized
+            settings = self._job_settings().model_copy(update={
+                "generation_timeout_seconds": self.s.free_place_time_limit_seconds})
+            stages.append({"name": "generating_candidates", "status": "running", "info": {"free_placement": True}})
+            self.store.update_job(job_id, state="generating_candidates", stages=stages, result=mark)
+            gen = LayoutGenerator(norm, settings, cancel=cancel.is_set, free_place=True,
+                                  progress=lambda stage, info: None)
+            outcome = gen.run()
+            stages[-1].update(status="done", seconds=round(time.perf_counter() - t0, 3))
+            seconds = round(time.perf_counter() - t0, 1)
+            if not outcome.candidates:
+                reason = (outcome.infeasibility or {}).get("message") or ""
+                message = NO_FREE_PLACE_MESSAGE + (f" {reason}" if reason and not reason.startswith("No layout") else "")
+                self.store.update_job(job_id, state="completed", stages=stages, result={
+                    **mark, "candidates": [], "message": message, "stats": outcome.stats, "dropped_rooms": [],
+                    "assumptions": [a.model_dump() for a in norm.assumptions],
+                    "requirements_findings": [f.model_dump() for f in v.findings],
+                    "free_place": {"seconds": seconds, "limit_seconds": settings.generation_timeout_seconds,
+                                   "found": 0}})
+                return
+            stages.append({"name": "rendering", "status": "running", "info": {"candidates": len(outcome.candidates)}})
+            self.store.update_job(job_id, state="rendering", stages=stages, result=mark)
+            summaries = []
+            for c in outcome.candidates:
+                if cancel.is_set():
+                    raise GenerationCancelled()
+                version = self.store.save_plan_version(c.plan.id, c.model_dump(mode="json"), project_id=project_id,
+                                                       job_id=job_id, note="generated (free placement)", owner_id=owner_id)
+                summaries.append(candidate_summary(c, c.plan.id, version))
+            stages[-1].update(status="done", seconds=round(time.perf_counter() - t0, 3))
+            self.store.update_job(job_id, state="completed", stages=stages, result={
+                **mark, "candidates": summaries, "stats": outcome.stats, "dropped_rooms": outcome.dropped_rooms,
+                "assumptions": [a.model_dump() for a in norm.assumptions],
+                "requirements_findings": [f.model_dump() for f in v.findings],
+                "free_place": {"seconds": seconds, "limit_seconds": settings.generation_timeout_seconds,
+                               "found": len(summaries), "note": FREE_PLACE_NOTE}})
+            log.info("job %s (free placement) completed: %d candidates in %.1f s", job_id, len(summaries), seconds)
+        except GenerationCancelled:
+            self.store.update_job(job_id, state="cancelled", stages=stages)
+        except Exception:  # noqa: BLE001 - never leak internals to the client
+            log.error("job %s (free placement) failed: %s", job_id, traceback.format_exc())
+            self.store.update_job(job_id, state="failed", stages=stages, error={
+                "code": ErrorCode.INTERNAL_ERROR.value, "message": "Generation failed unexpectedly. Please retry."})
+        finally:
+            self.cancel_flags.pop(job_id, None)
+
     # ------------------------------------------------------------------ worker
-    def _run_guarded(self, job_id: str, inp: RequirementsInput, project_id: str | None, owner_id: str | None) -> None:
+    def _run_guarded(self, job_id: str, inp: RequirementsInput, project_id: str | None, owner_id: str | None,
+                     free_place: bool = False) -> None:
         with self._lock:
             self._running += 1
         before = rss_mb()
         try:
-            self._run(job_id, inp, project_id, owner_id)
+            if free_place:
+                self._run_free_place(job_id, inp, project_id, owner_id)
+            else:
+                self._run(job_id, inp, project_id, owner_id)
         finally:
             with self._lock:
                 self._running -= 1
                 self._active -= 1
+            self._release_free(owner_id or "anonymous", free_place)
             collect()  # a big job leaves freed-but-resident memory behind; hand it back
             log.info("job %s released: %.0f MB resident (was %.0f at start)", job_id, rss_mb(), before)
 
