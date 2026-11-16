@@ -68,8 +68,8 @@ from app.planning.topology import (
     stair_lobby,
     structural_check,
 )
-from app.planning.sizing import (SIZED_HOUSE_FACTORS, SIZED_NOTE_ID, closed_kitchen, compact_rooms, has_kitchen,
-                                 sized_footprint)
+from app.planning.sizing import (COMPACT, OPEN_HALLS, SIZED_HOUSE_FACTORS, SIZED_NOTE_ID, closed_kitchen, compact_rooms,
+                                 has_kitchen, sized_footprint)
 from app.planning.shape import compose, cut_cells, outside_rooms, wing_plan, with_cuts
 from app.planning.tree import Leaf, group_node, is_outside, leaves, mirror, relabel, signature, swap_nodes, touching
 from app.rules.vastu import STRICT_STRENGTHS, evaluate_vastu, grading, load_profile, room_credit, parent_profile_id, steered_rules, violations
@@ -1302,7 +1302,7 @@ class LayoutGenerator:
         if out.infeasibility is not None and self._car_lift_with_lift():
             out.infeasibility["message"] = CAR_LIFT_WITH_LIFT.format(width=format_length(self.wfp, self.unit))
         elif out.infeasibility is not None and separate_homes(self.req) and stair_inside(self.req) is not None:
-            out.infeasibility["message"] = SHARED_STAIR_FAILED
+            out.infeasibility["message"] = SHARED_STAIR_FAILED + self._narrow_stair_hint()
         # the last resort on a tight plot: the rooms at compact (building-code minimum) sizes
         small = compact_rooms(compact or self.req) if self._own_context else None  # with the compact stair too
         small_inside = None if small is None or separate_homes(self.req) else stair_inside(small)
@@ -1348,6 +1348,28 @@ class LayoutGenerator:
             out.infeasibility["per_floor"] = rep.get("per_floor", out.infeasibility.get("per_floor"))
             out.infeasibility["suggestions"] = rep.get("suggestions", out.infeasibility.get("suggestions"))
         return out
+
+    def _narrow_stair_hint(self) -> str:
+        """For separate homes on a narrow footprint, what the width cannot hold, in numbers (empty when the plot is wide
+        enough for the staircase beside the hall, or not narrow): the shared staircase at its narrowest and the living
+        hall at its compact width side by side need more than the room between the outer walls."""
+        if self.wfp > PORCH_MAX_WIDTH_MM:
+            return ""
+        halls = [r for f in self.req.floors if f.use != "parking" for r in f.rooms if r.type in OPEN_HALLS or r.open_kitchen]
+        if not halls:
+            return ""
+        hall_mm = max(min(r.spec.min_short_mm, COMPACT.get(r.type, (r.spec.min_short_mm,))[0]) for r in halls)
+        stair_mm = NARROW_STAIR_MM[0]
+        clear = self.wfp - 2 * self.wall.exterior_mm
+        need = stair_mm + hall_mm + self.wall.interior_mm
+        if clear >= need:
+            return ""
+        u = self.unit
+        return (f" On this {format_length_with_unit(self.wfp, u)} wide footprint there is {format_length_with_unit(clear, u)} "
+                f"between the outer walls: the staircase ({format_length_with_unit(stair_mm, u)} wide at its narrowest) and the "
+                f"living room ({format_length_with_unit(hall_mm, u)} wide at least) need {format_length_with_unit(need, u)} side "
+                "by side, and no arrangement of the lobby, rooms and staircase one behind the other was found. A wider "
+                "plot, or an open stilt ground floor (parking below, a home on each upper floor), plans where this does not.")
 
     def _retry(self, req: NormalizedRequirements, share: float = 1.0) -> GenerationOutcome:
         """One retry of the chain: its own search only (never the chain again), with ``share`` of the time limit."""
