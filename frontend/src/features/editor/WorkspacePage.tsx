@@ -13,6 +13,7 @@ import { PlanViewer, type LayerKey } from "../../components/floor-plan/PlanViewe
 import { ScorePanel, ValidationPanel, VastuPanel } from "../../components/validation/Panels";
 import { Alert, Badge, Button, buttonCls, cx, EmptyState, Input, Segmented, Select, Skeleton, useToast } from "../../components/ui";
 import { ExportDialog } from "../exports/ExportDialog";
+import { FreePlacementBadge, isFreePlacement } from "../generation/FreePlacement";
 import { demoPlanResponse, placeFrom, plan3dHref } from "./planLinks";
 
 const LAYERS: { key: LayerKey; label: string }[] = [
@@ -138,6 +139,7 @@ export function WorkspacePage({ demoMode = false }: { demoMode?: boolean }) {
               <div className="flex items-center gap-2">
                 <h1 className="truncate font-display text-lg">{plan.title}</h1>
                 <Badge tone="accent">{cand!.label}</Badge>
+                {isFreePlacement(plan.generator?.family) && <FreePlacementBadge />}
                 {plan.house_type && plan.house_type !== "independent" && (
                   <Badge tone="neutral">{HOUSE_TYPES[plan.house_type as HouseType]?.label ?? plan.house_type}</Badge>
                 )}
@@ -218,7 +220,7 @@ export function WorkspacePage({ demoMode = false }: { demoMode?: boolean }) {
                   <li key={c.plan_id}>
                     <Link to={`/plans/${c.plan_id}?job=${jobId}`} onClick={() => { setVersion(null); setSelected(null); }}
                       className={cx("flex items-center justify-between rounded-md px-2 py-1.5 text-label", c.plan_id === planId ? "bg-accent-soft text-accent-ink" : "hover:bg-sunken")}>
-                      <span>{c.label}</span><span className="text-xs text-muted">{Math.round(c.score.total)}</span>
+                      <span>{c.label}{isFreePlacement(c.family) && <span className="ml-1 text-2xs text-warn" title="Free placement (experimental)">free placement</span>}</span><span className="text-xs text-muted">{Math.round(c.score.total)}</span>
                     </Link>
                   </li>
                 ))}

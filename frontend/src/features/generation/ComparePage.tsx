@@ -5,6 +5,7 @@ import { ZONE_NAMES } from "../../lib/format";
 import { useJob } from "../../lib/useJob";
 import { PlanThumb } from "../../components/floor-plan/PlanViewer";
 import { Badge, buttonCls, cx, EmptyState, Segmented, Skeleton } from "../../components/ui";
+import { FreePlacementBadge, FREE_PLACEMENT_HELP, isFreePlacement } from "./FreePlacement";
 
 export function ComparePage() {
   const { jobId } = useParams();
@@ -25,6 +26,7 @@ export function ComparePage() {
           <Link to={`/jobs/${jobId}`} className="inline-flex items-center gap-1 text-sm text-muted hover:text-ink"><ArrowLeft className="h-4 w-4" /> Back to results</Link>
           <h1 className="mt-2 font-display text-3xl tracking-tight">Compare options</h1>
           <p className="text-sm text-muted">Measured side by side. There is no single “AI accuracy” number — each criterion is shown separately.</p>
+          {cands.some((c) => isFreePlacement(c.family)) && <p className="mt-1 max-w-2xl text-xs text-muted">{FREE_PLACEMENT_HELP}</p>}
         </div>
         {levels.length > 1 && (
           <Segmented ariaLabel="Floor" value={level} onChange={setLevel}
@@ -43,6 +45,7 @@ export function ComparePage() {
                   </div>
                   <div className="mt-2 flex items-center justify-between">
                     <span className="font-display text-base">{c.label}</span>
+                    {isFreePlacement(c.family) && <FreePlacementBadge />}
                     <Link to={`/plans/${c.plan_id}?job=${jobId}`} className="text-xs font-medium text-accent hover:underline">Open</Link>
                   </div>
                 </th>

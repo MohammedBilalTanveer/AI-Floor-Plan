@@ -331,6 +331,11 @@ export interface Job {
     requirements_findings?: Finding[]; validation?: RequirementsValidation;
     /** changes tested after the plans were made that meet Vastu clearly better (checked in the background) */
     vastu_alternatives?: PlanAlternative[]; vastu_alternatives_pending?: boolean;
+    /** "free_place": the experimental free-placement run (a follow-up of another generation, same requirements) */
+    mode?: "free_place";
+    /** plain-language ending of a free-placement run that found no layout ("No valid free-placement layout found ...") */
+    message?: string;
+    free_place?: { seconds: number; limit_seconds: number; found: number; note?: string };
   };
   error: null | { code: string; message: string; infeasibility?: Infeasibility; alternatives?: PlanAlternative[] };
 }

@@ -156,6 +156,13 @@ export const api = {
       body: JSON.stringify({ requirements, project_id: projectId }),
       headers: { "Idempotency-Key": idempotencyKey },
     }),
+  /** A follow-up generation from the same requirements as this job, planned only by the experimental free-placement
+   *  proposer. Resolves with the new job; the original job and its plans are untouched. */
+  freePlacement: (jobId: string, idempotencyKey: string) =>
+    request<{ job_id: string; state: string }>(`/jobs/${jobId}/free-placement`, {
+      method: "POST",
+      headers: { "Idempotency-Key": idempotencyKey },
+    }),
   job: (id: string) => request<Job>(`/jobs/${id}`),
   cancelJob: (id: string) => request<{ cancelled: boolean }>(`/jobs/${id}/cancel`, { method: "POST" }),
   plan: (id: string, version?: number) => request<PlanResponse>(`/plans/${id}${version ? `?version=${version}` : ""}`),

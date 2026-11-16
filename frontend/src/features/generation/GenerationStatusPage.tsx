@@ -9,6 +9,7 @@ import type { CandidateSummary, Infeasibility, Job, PlanAlternative } from "../.
 import { PlanThumb } from "../../components/floor-plan/PlanViewer";
 import { Alert, Badge, Button, buttonCls, Card, cx, EmptyState, Skeleton } from "../../components/ui";
 import { useJob } from "../../lib/useJob";
+import { FreePlacementBadge, FreePlacementButton, FreePlacementNotice, isFreePlacement } from "./FreePlacement";
 
 const PIPELINE = ["validating_requirements", "generating_candidates", "validating_candidates", "scoring", "rendering"];
 
@@ -86,7 +87,13 @@ export function GenerationStatusPage() {
           )}
           {error && <p className="mt-3 text-xs text-warn">Connection issue, retrying… ({error.message})</p>}
         </Card>
-        <div>{body(job)}</div>
+        <div className="space-y-4">
+          {job.result?.mode === "free_place" && (
+            <FreePlacementNotice running={!terminal} found={job.result.free_place?.found} seconds={job.result.free_place?.seconds}
+              note={job.result.free_place?.note} />
+          )}
+          {body(job)}
+        </div>
       </div>
     </Page>
   );
@@ -97,19 +104,30 @@ function Page({ children }: { children: React.ReactNode }) {
 }
 
 function headline(job: Job): string {
+  const free = job.result?.mode === "free_place";
   switch (job.state) {
     case "completed": {
       const n = job.result?.candidates?.length ?? 0;
+      if (free) return n === 0 ? "No free-placement layout found" : n === 1 ? "1 free-placement layout" : `${n} free-placement layouts`;
       return n === 1 ? "1 plan that fits" : `The ${n} best plans`;
     }
     case "needs_clarification": return "We need a few answers";
     case "failed": return job.error?.code === "NO_FEASIBLE_LAYOUT" ? "No valid layout found" : "Generation failed";
     case "cancelled": return "Cancelled";
-    default: return "Working on your plan…";
+    default: return free ? "Placing rooms freely…" : "Working on your plan…";
   }
 }
 
 function body(job: Job) {
+  if (job.state === "completed" && job.result?.mode === "free_place" && !job.result.candidates?.length) {
+    // a normal ending, not an error: the proposer found nothing for this brief
+    return (
+      <EmptyState title={job.result.message ?? "No valid free-placement layout found for this brief."}
+        action={<Link to="/projects" className={buttonCls("secondary")}>Back to your plans</Link>}>
+        Your own options from the usual search are unchanged.
+      </EmptyState>
+    );
+  }
   if (job.state === "completed" && job.result?.candidates) {
     const cands = job.result.candidates.filter((c) => c.group !== "alternative");
     const alternatives = job.result.candidates.filter((c) => c.group === "alternative");
@@ -128,6 +146,7 @@ function body(job: Job) {
         <div className="grid gap-4 md:grid-cols-2">
           {cands.map((c, i) => <CandidateCard key={c.plan_id} c={c} jobId={job.id} primary={i === 0} />)}
         </div>
+        {job.result.mode !== "free_place" && job.result.candidates.length > 0 && <FreePlacementButton jobId={job.id} />}
         {job.result.vastu_alternatives_pending && (
           <p className="flex items-center gap-2 text-sm text-muted">
             <Loader2 className="h-4 w-4 animate-spin" /> Checking changes that could meet Vastu better…
@@ -194,6 +213,7 @@ function CandidateCard({ c, jobId, primary = false }: { c: CandidateSummary; job
           <div className="flex items-center gap-2">
             <h3 className="font-display text-lg">{c.label}</h3>
             {c.rank === 1 && <Badge tone="accent">Top ranked</Badge>}
+            {isFreePlacement(c.family) && <FreePlacementBadge />}
           </div>
           <p className="text-xs text-muted">{c.validation_counts.warning ?? 0} {(c.validation_counts.warning ?? 0) === 1 ? "warning" : "warnings"} · {c.vastu.enabled ? `Vastu: ${c.vastu.met} met · ${c.vastu.partly_met} partly met · ${c.vastu.not_met} not met` : "Vastu off"}</p>
         </div>
