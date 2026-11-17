@@ -14,13 +14,14 @@ from dataclasses import dataclass
 
 from app.core.config import Settings
 from app.core.logging import get_logger
-from app.planning.generator import GenerationCancelled, LayoutGenerator
+from app.planning.generator import GenerationCancelled, LayoutGenerator, stilt_homes_fit
+from app.planning.sizing import has_kitchen
 from app.schemas.requirements import RequirementsInput
 from app.services.requirements import floor_name, validate_requirements
 
 log = get_logger("alternatives")
 
-MAX_TRIED = 7  # alternatives run at most
+MAX_TRIED = 8  # alternatives run at most (a narrow plot's stilt option comes first: the others keep their places)
 MAX_KEPT = 2  # stop once this many work
 MIN_TRY_S = 20.0  # no point starting a try with less time than this left
 FLATS = ("flats_per_floor", "apartment")  # every floor its own home: a kitchen on each is the point
@@ -38,6 +39,33 @@ def _rooms(f: dict) -> list[dict]:
     return f.get("rooms") or []
 
 
+def _stilt_homes(inp: RequirementsInput, base: dict) -> Alternative | None:
+    """A narrow plot of separate homes (a home with its own kitchen on each floor, sharing a staircase) that has no room
+    for the stair lobby and a home on the ground floor: the cars on an open stilt floor below, every home one storey up.
+    The test is the generator's own (``stilt_homes_fit``), so the failure page's hint and this offer agree."""
+    b = base.get("building") or {}
+    if b.get("house_type") != "independent" or b.get("basement") or b.get("lift"):
+        return None  # (the cheap checks first: validation below is only for the plots that could be offered this)
+    v = validate_requirements(inp)
+    if v.status != "ok" or v.normalized is None or not stilt_homes_fit(v.normalized):
+        return None
+    homes = [f for f in v.normalized.floors if f.level >= 0 and has_kitchen(f.rooms)]
+    d = copy.deepcopy(base)
+    d["building"].update({"house_type": "stilt", "floors": max(f.level for f in v.normalized.floors) + 2, "parking": True})
+    for f in d["floors"]:
+        f["level"] += 1
+        if f.get("same_as") is not None:
+            f["same_as"] += 1
+    d["floors"].insert(0, {"level": 0, "rooms": [], "use": "home", "same_as": None})
+    n = len(homes)
+    open_kitchen = any(r.get("open_kitchen") for f in base.get("floors", []) for r in _rooms(f))
+    return Alternative("stilt_homes", "Open stilt parking below, the homes above",
+                       f"The ground floor is an open parking floor with the staircase, and each of your {n} homes moves up "
+                       f"one storey ({n + 1} storeys in all); every room stays as you asked. On this narrow plot the stair "
+                       "lobby and a home's rooms do not fit side by side on one floor, but they do above an open parking "
+                       "floor." + (" An open kitchen that does not fit is planned as a kitchen room." if open_kitchen else ""), d)
+
+
 def proposals(inp: RequirementsInput) -> list[Alternative]:
     """The changes worth trying for this request, least disruptive first."""
     base = inp.model_dump(mode="json")
@@ -51,6 +79,9 @@ def proposals(inp: RequirementsInput) -> list[Alternative]:
         out.append(Alternative("ground_parking", "Parking at ground level instead of a car lift",
                                "An open stilt floor for the cars, with the homes from the first floor up; no car lift is "
                                "needed, and the passenger lift stays.", d))
+    stilt = _stilt_homes(inp, base)
+    if stilt is not None:
+        out.insert(0, stilt)  # a narrow plot's usual answer, keeping every room and kitchen: first
     kitchens = sorted(f["level"] for f in base.get("floors", []) if any(r.get("type") == "kitchen" for r in _rooms(f)))
     dining = [f["level"] for f in base.get("floors", []) if f["level"] >= 0 and any(r.get("type") == "dining" for r in _rooms(f))
               and any(r.get("type") == "living" for r in _rooms(f))]

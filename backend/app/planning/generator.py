@@ -74,7 +74,7 @@ from app.planning.shape import compose, cut_cells, outside_rooms, wing_plan, wit
 from app.planning.tree import Leaf, group_node, is_outside, leaves, mirror, relabel, signature, swap_nodes, touching
 from app.rules.vastu import STRICT_STRENGTHS, evaluate_vastu, grading, load_profile, room_credit, parent_profile_id, steered_rules, violations
 from app.schemas.requirements import Assumption, NormalizedRequirements, RoomInstance
-from app.services.requirements import floor_name
+from app.services.requirements import MAX_FLOORS_SUPPORTED, floor_name
 from app.validation.validator import validate_floor, validate_plan, wall_alignment_ratio
 
 log = get_logger("generator")
@@ -294,6 +294,13 @@ SHARED_STAIR_FAILED = ("Every floor has its own kitchen, so each floor is a sepa
                        "staircase is inside the home.")
 
 
+STILT_HOMES_SUGGESTION = ("What does not fit is the staircase, its lobby and a home's rooms on every floor of a plot this "
+                          "narrow. Open stilt parking on the ground floor with each home one storey up (one more storey) "
+                          "takes the home off the ground floor: the car and the staircase share it, and every home opens "
+                          "straight off the stair landing. Pick the stilt option above when it is offered, or choose the "
+                          "stilt house type with the ground floor left for parking.")
+
+
 CAR_LIFT_WITH_LIFT = ("On this {width} wide front, the car lift's bay for the basement parking (about 2.8 m wide, on the road), "
                       "the stair lobby with the passenger lift (about 3.4 m) and the home's living room cannot stand side by "
                       "side. Parking at ground level (an open stilt floor, the homes from the first floor up) needs no car "
@@ -321,6 +328,21 @@ def separate_homes(req: NormalizedRequirements) -> bool:
     staircase is shared, so it can never move inside one of the homes."""
     return sum(1 for f in req.floors if f.level >= 0 and f.use != "parking"
                and has_kitchen(f.rooms)) >= 2
+
+
+def stilt_homes_fit(req: NormalizedRequirements) -> bool:
+    """Whether the answer for this brief is an open stilt parking floor with the separate homes one storey up: an
+    independent house on a rectangular plot narrow enough for a car-porch ground floor (PORCH_MAX_WIDTH_MM between the
+    setbacks), every floor its own home (``separate_homes``), no basement, no lift, no parking floor yet, and room
+    for one more storey. The failure page and ``services.alternatives`` both ask this, so they agree."""
+    sb = req.setbacks_mm or {}
+    if req.house_type != "independent" or req.apartment is not None or req.footprint_cuts_mm or req.basement_parking:
+        return False
+    if req.frontage_mm - sb.get("left", 0.0) - sb.get("right", 0.0) > PORCH_MAX_WIDTH_MM:
+        return False
+    if any(f.level < 0 or f.use == "parking" for f in req.floors) or any(r.type == "lift" for f in req.floors for r in f.rooms):
+        return False
+    return separate_homes(req) and max(f.level for f in req.floors) + 2 <= MAX_FLOORS_SUPPORTED
 
 
 def stair_inside(req: NormalizedRequirements) -> NormalizedRequirements | None:
@@ -1247,7 +1269,11 @@ class LayoutGenerator:
                 explained = []
             if explained:
                 out.infeasibility["explained"] = explained
-                out.infeasibility["suggestions"] = list(dict.fromkeys(explained + list(out.infeasibility.get("suggestions") or [])))
+                merged = list(dict.fromkeys(explained + list(out.infeasibility.get("suggestions") or [])))
+                if STILT_HOMES_SUGGESTION in merged:  # the stilt answer to the clash comes first
+                    merged.remove(STILT_HOMES_SUGGESTION)
+                    merged.insert(0, STILT_HOMES_SUGGESTION)
+                out.infeasibility["suggestions"] = merged
         return out
 
     def _run(self) -> GenerationOutcome:
@@ -2000,6 +2026,9 @@ class LayoutGenerator:
         fp_m2 = self.wfp * self.dfp / 1e6
         per_floor = []
         suggestions: list[str] = []
+        stilt = stilt_homes_fit(self.req)  # the stilt option is the answer: no hint to cut a room or its area
+        if stilt:
+            suggestions.append(STILT_HOMES_SUGGESTION)
         for lvl, rooms in sorted(floors_req.items()):
             need = sum(r.spec.min_area_m2 for r in rooms)
             st = self.stats.get(lvl, FloorStats(lvl))
@@ -2009,7 +2038,7 @@ class LayoutGenerator:
                 "topologies_tried": st.trees, "pruned": dict(st.pruned.most_common(4)),
                 "solver": dict(st.solver), "rejected_by_validation": dict(st.invalid.most_common(4)),
             })
-            if need > 0.78 * fp_m2:
+            if need > 0.78 * fp_m2 and not stilt:
                 suggestions.append(f"{floor_name(lvl)}: minimum room areas ({format_area(need, self.unit)}) leave too "
                                    f"little room for walls in a {format_area(fp_m2, self.unit)} footprint. Remove a room "
                                    "or move rooms to another floor.")
@@ -2023,7 +2052,7 @@ class LayoutGenerator:
                 suggestions.append("Remove parking or mark it 'if feasible' (it needs about 2.7 × 5.0 m).")
             biggest = sorted((r for r in rooms if r.type in ("bedroom", "study", "pooja", "store", "utility")),
                              key=lambda r: r.spec.priority)[:1]
-            for r in biggest:
+            for r in biggest if not stilt else ():
                 suggestions.append(f"Try without '{r.name}' on {floor_name(lvl)} or lower its target size.")
         kitchens = sorted(lvl for lvl, rooms in floors_req.items() if any(r.type == "kitchen" for r in rooms))
         if len(kitchens) > 1 and self.req.house_type not in ("flats_per_floor", "apartment") and not separate_homes(self.req):
