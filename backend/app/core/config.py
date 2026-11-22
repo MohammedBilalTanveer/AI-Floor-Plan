@@ -46,6 +46,8 @@ class Settings(BaseSettings):
     free_place_time_limit_seconds: float = 30.0  # the opt-in "free placement" run (planning/free_place.py): at most this long ...
     free_place_extra_floor_seconds: float = 15.0  # ... plus this for each floor above the ground (60 s for a ground floor and two floors)
 
+    narrow_free_seconds: float = 45.0  # a narrow separate-home brief that fails is tried once more, placed freely (services/narrow_free.py), for at most this long (0 = off)
+
     max_prompt_chars: int = 4000
 
     # ---- authentication (users and sessions live in MongoDB)

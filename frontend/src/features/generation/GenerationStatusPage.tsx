@@ -9,7 +9,7 @@ import type { CandidateSummary, Infeasibility, Job, PlanAlternative } from "../.
 import { PlanThumb } from "../../components/floor-plan/PlanViewer";
 import { Alert, Badge, Button, buttonCls, Card, cx, EmptyState, Skeleton } from "../../components/ui";
 import { useJob } from "../../lib/useJob";
-import { FreePlacementBadge, FreePlacementButton, FreePlacementNotice, isFreePlacement } from "./FreePlacement";
+import { FreePlacementBadge, FreePlacementButton, FreePlacementNotice, NarrowFreeNotice, isFreePlacement } from "./FreePlacement";
 
 const PIPELINE = ["validating_requirements", "generating_candidates", "validating_candidates", "scoring", "rendering"];
 
@@ -140,6 +140,7 @@ function body(job: Job) {
           </p>
           <Link to={`/jobs/${job.id}/compare`} className={buttonCls("secondary", "sm")}><Columns3 className="h-4 w-4" /> Compare side by side</Link>
         </div>
+        {job.result.narrow_free && job.result.mode !== "free_place" && <NarrowFreeNotice note={job.result.narrow_free.note} />}
         {job.result.dropped_rooms && job.result.dropped_rooms.length > 0 && (
           <Alert tone="warn" title="Some optional rooms didn't fit">{job.result.dropped_rooms.join("; ")}</Alert>
         )}

@@ -71,3 +71,12 @@ export function FreePlacementNotice({ running, found, seconds, note }: { running
     </Alert>
   );
 }
+
+/** Banner on the result of a narrow house the usual search could not plan, placed freely: says what was relaxed. */
+export function NarrowFreeNotice({ note }: { note: string }) {
+  return (
+    <Alert tone="warn" title="Placed freely on this narrow plot">
+      {note}
+    </Alert>
+  );
+}

@@ -336,6 +336,8 @@ export interface Job {
     /** plain-language ending of a free-placement run that found no layout ("No valid free-placement layout found ...") */
     message?: string;
     free_place?: { seconds: number; limit_seconds: number; found: number; note?: string };
+    /** a narrow house of separate homes the usual search could not plan, placed freely: what was relaxed, in words */
+    narrow_free?: { note: string; seconds: number; kitchen_closed: boolean };
   };
   error: null | { code: string; message: string; infeasibility?: Infeasibility; alternatives?: PlanAlternative[] };
 }

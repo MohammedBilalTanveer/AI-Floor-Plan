@@ -98,3 +98,22 @@ describe("a free-placement job", () => {
     expect(screen.getByText("Free placement (experimental)")).toBeInTheDocument();
   });
 });
+
+describe("a narrow house the usual search could not plan", () => {
+  it("says what was relaxed above the options, and keeps the free-placement button", () => {
+    current = job({ result: {
+      candidates: [cand({ plan_id: "pn", family: "free-place", compromises: ["Placed freely: stairs beside a narrow passage, rooms at code-minimum sizes"] })],
+      narrow_free: { note: "Placed freely, because the usual layout patterns find no arrangement on this narrow plot.", seconds: 20, kitchen_closed: false },
+    } });
+    renderStatus();
+    expect(screen.getByText("Placed freely on this narrow plot")).toBeInTheDocument();
+    expect(screen.getByText(/usual layout patterns find no arrangement/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Explore free-placement layouts/ })).toBeInTheDocument();
+  });
+
+  it("shows nothing of the kind for an ordinary generation", () => {
+    current = job({ result: { candidates: [cand()] } });
+    renderStatus();
+    expect(screen.queryByText("Placed freely on this narrow plot")).toBeNull();
+  });
+});

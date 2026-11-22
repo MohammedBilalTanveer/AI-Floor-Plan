@@ -18,8 +18,9 @@ from app.core.logging import get_logger
 from app.core.memory import collect, over_budget, rss_mb
 from app.persistence.store import Store
 from app.planning.ceiling import ceiling_note
-from app.planning.generator import GenerationCancelled, LayoutGenerator
+from app.planning.generator import GenerationCancelled, GenerationOutcome, LayoutGenerator
 from app.schemas.requirements import RequirementsInput
+from app.services import narrow_free
 from app.services.alternatives import VASTU_ALT_BELOW, find_better_vastu, find_working
 from app.services.requirements import validate_requirements
 from app.services.serialize import candidate_summary
@@ -27,6 +28,7 @@ from app.services.serialize import candidate_summary
 log = get_logger("jobs")
 
 FREE_PLACE_MODE = "free_place"  # ``result["mode"]`` of a free-placement job
+FREE_PLACE_FAMILY = "free-place"  # ``plan.generator.family`` of every plan such a job saves (the web app badges it)
 FREE_PLACE_MAX_EXTRA_FLOORS = 2  # (free placement plans a ground floor and up to two floors above it)
 NO_FREE_PLACE_MESSAGE = "No valid free-placement layout found for this brief."
 FREE_PLACE_NOTE = ("Experimental: rooms were placed freely on a coarse grid, then sized and checked like every other plan. "
@@ -184,6 +186,13 @@ class JobManager:
             gen = LayoutGenerator(norm, settings, cancel=cancel.is_set, free_place=True,
                                   progress=lambda stage, info: None)
             outcome = gen.run()
+            narrow = None
+            if not outcome.candidates and self.s.narrow_free_seconds > 0 and narrow_free.eligible(norm):
+                # a narrow house of separate homes: the plain proposer finds nothing at standard sizes; the same proposer
+                # with the narrow-plot relaxations (services/narrow_free.py), each told on the options
+                narrow = self._narrow_free(norm, cancel, lambda stage, info: None)
+                if narrow is not None:
+                    outcome = GenerationOutcome(narrow.candidates, None, narrow.stats or outcome.stats, [])
             stages[-1].update(status="done", seconds=round(time.perf_counter() - t0, 3))
             seconds = round(time.perf_counter() - t0, 1)
             if not outcome.candidates:
@@ -202,6 +211,8 @@ class JobManager:
             for c in outcome.candidates:
                 if cancel.is_set():
                     raise GenerationCancelled()
+                # (every plan of this run was placed by the proposer, whatever family name the sizer gave its stilt floor)
+                c.plan.generator = c.plan.generator.model_copy(update={"family": FREE_PLACE_FAMILY})
                 version = self.store.save_plan_version(c.plan.id, c.model_dump(mode="json"), project_id=project_id,
                                                        job_id=job_id, note="generated (free placement)", owner_id=owner_id)
                 summaries.append(candidate_summary(c, c.plan.id, version))
@@ -211,7 +222,9 @@ class JobManager:
                 "assumptions": [a.model_dump() for a in norm.assumptions],
                 "requirements_findings": [f.model_dump() for f in v.findings],
                 "free_place": {"seconds": seconds, "limit_seconds": settings.generation_timeout_seconds,
-                               "found": len(summaries), "note": FREE_PLACE_NOTE}})
+                               "found": len(summaries), "note": narrow.note if narrow is not None else FREE_PLACE_NOTE},
+                **({"narrow_free": {"note": narrow.note, "seconds": round(narrow.seconds, 1),
+                                    "kitchen_closed": narrow.kitchen_closed}} if narrow is not None else {})})
             log.info("job %s (free placement) completed: %d candidates in %.1f s", job_id, len(summaries), seconds)
         except GenerationCancelled:
             self.store.update_job(job_id, state="cancelled", stages=stages)
@@ -221,6 +234,32 @@ class JobManager:
                 "code": ErrorCode.INTERNAL_ERROR.value, "message": "Generation failed unexpectedly. Please retry."})
         finally:
             self.cancel_flags.pop(job_id, None)
+
+    # ------------------------------------------------------------------ narrow houses, placed freely
+    def _narrow_free(self, norm, cancel: threading.Event, enter):
+        """The narrow-plot fallback (services/narrow_free.py) for a brief nothing else planned: its result, or None (not
+        eligible, nothing plans, or any error: the job then fails exactly as it did before)."""
+        try:
+            return narrow_free.run(norm, self._job_settings(), cancel.is_set,
+                                   lambda stage, info: enter("generating_candidates", info),
+                                   seconds=self.s.narrow_free_seconds)
+        except GenerationCancelled:
+            raise
+        except Exception:  # noqa: BLE001 - the fallback is a bonus; the failure page stands without it
+            log.warning("narrow free placement failed: %s", traceback.format_exc())
+            return None
+
+    def _narrow_threshold(self, norm, infeasibility: dict, cancel: threading.Event) -> None:
+        """Where the failure page can say how wide the plot must be (see ``narrow_free.threshold_hint``)."""
+        try:
+            hint = narrow_free.threshold_hint(norm, self._job_settings(), cancel.is_set)
+        except GenerationCancelled:
+            raise
+        except Exception:  # noqa: BLE001
+            return
+        if hint:
+            infeasibility["message"] = f"{infeasibility.get('message', '')} {hint}".strip()
+            infeasibility["width_hint"] = hint
 
     # ------------------------------------------------------------------ worker
     def _run_guarded(self, job_id: str, inp: RequirementsInput, project_id: str | None, owner_id: str | None,
@@ -282,6 +321,15 @@ class JobManager:
                                   progress=lambda stage, info: enter(stage, info))
             enter("generating_candidates")
             outcome = gen.run()
+            narrow = None
+            if not outcome.candidates and self.s.narrow_free_seconds > 0:
+                # a narrow house of separate homes the usual search cannot plan: placed freely, every relaxation told
+                # (only here, after the normal search and its retries failed, so no brief that plans today is touched)
+                narrow = self._narrow_free(norm, cancel, enter)
+                if narrow is not None:
+                    outcome = GenerationOutcome(narrow.candidates, None, narrow.stats or outcome.stats, [])
+                elif outcome.infeasibility is not None:
+                    self._narrow_threshold(norm, outcome.infeasibility, cancel)
             if not outcome.candidates:
                 alternatives: list[dict] = []
                 if self.s.suggest_alternatives:
@@ -307,8 +355,11 @@ class JobManager:
             result = {"candidates": summaries, "stats": outcome.stats, "dropped_rooms": outcome.dropped_rooms,
                       "assumptions": [a.model_dump() for a in norm.assumptions],
                       "requirements_findings": [f.model_dump() for f in v.findings]}
+            if narrow is not None:
+                result["narrow_free"] = {"note": narrow.note, "seconds": round(narrow.seconds, 1),
+                                         "kitchen_closed": narrow.kitchen_closed}
             best_v = outcome.candidates[0].vastu
-            poor_vastu = (best_v.enabled and self.s.suggest_alternatives and best_v.score is not None
+            poor_vastu = (narrow is None and best_v.enabled and self.s.suggest_alternatives and best_v.score is not None
                           and (best_v.score < VASTU_ALT_BELOW or len(best_v.violations) >= 2))
             if poor_vastu:  # the plans are shown now; changes that would meet Vastu better are checked after
                 result["vastu_alternatives_pending"] = True

@@ -74,7 +74,8 @@ def test_floors_that_each_have_a_kitchen_now_give_plans(rental):
 # ---------------------------------------------------------------- what is still refused, in plain words
 @pytest.mark.parametrize("inp, words", [
     (brief([P2, UP, UP, UP]), "up to 2 floors above"),
-    (brief([[], P2, UP], house_type="stilt", parking=True), "basement or a stilt floor"),
+    (brief([P2, UP], plot={**PLOT, "width": 40, "length": 50}, basement=True, basement_use="parking", basement_level="below",
+           parking=True), "basement or another kind of floor"),
     (make_input(plot={"width": 40, "length": 60, "unit": "ft", "facing": "east", "road_sides": ["east"]},
                 building={"house_type": "twin", "floors": 1, "parking": False}), "different kind of building"),
 ])

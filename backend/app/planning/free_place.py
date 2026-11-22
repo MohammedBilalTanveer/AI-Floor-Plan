@@ -19,13 +19,20 @@ from dataclasses import dataclass, field
 from ortools.sat.python import cp_model
 
 from app.domain.catalog import HUB_TYPES, access_from
-from app.domain.footprint import may_enter
+from app.domain.footprint import landing_entry, may_enter
 from app.domain.plan import WallSpec
 from app.planning.tree import Leaf, Node, canonical_signature, leaves, split
 from app.schemas.requirements import RoomInstance
 
 FAMILY = "free-place"
 CELL_MM = 600  # one grid cell
+EXACT_CELL_MM = 150  # ... and in the exact mode (a narrow floor: the stair and the rooms beside it fit by centimetres)
+EXACT_BATH_M2 = 8.0
+EXACT_GROUND_SOLVES = 4
+EXACT_UPPER_SOLVES = 3
+EXACT_DET_TIME = 1.5
+EXACT_WALL_TIME = 2.5
+EXACT_RETRIES = 3  # solves that run out of time without a verdict before the search gives up
 MAX_CELLS = 26  # the grid is coarser when the footprint is longer than this many cells
 MAX_ROOMS = 13  # rooms (passage included) the model takes; more are not proposed
 UNSUPPORTED = frozenset({"lift", "void", "shaft", "terrace"})
@@ -41,6 +48,7 @@ MAX_FLOORS = 3  # ground floor + two upper floors
 AREA_SAFETY = 1.1  # minimum areas on the grid are a little generous: the sizer takes the walls off the cells
 BATH_CAP_CELLS = 24  # a bathroom never needs more than this (8 m2 at 0.6 m cells)
 PASSAGE_MAX_SHORT = 3  # cells
+PASSAGE_MAX_CLEAR_MM = 1500.0  # (exact mode) the widest a passage is made
 V_SCALE = 100  # objective: weight x fit x V_SCALE
 AREA_SCALE = 500  # objective: a whole target area short costs AREA_SCALE x under_weight x priority
 DOOR_COST = 5  # per parent link used
@@ -126,23 +134,35 @@ def _allowed(r: RoomInstance, rooms: list[RoomInstance], level: int = 0) -> set[
         types = set(access_from(r.type, r.id))
         allowed = {x.id for x in rooms if x.type in types and x.id != r.id}
     by_id = {x.id: x for x in rooms}
-    return {x for x in allowed if may_enter(by_id[x].unit, by_id[x].type, r.unit, r.type, HUB_TYPES, False)}
+    landing = level > 0 and landing_entry(rooms)  # a floor whose homes open off the stair landing (no stair lobby)
+    return {x for x in allowed if may_enter(by_id[x].unit, by_id[x].type, r.unit, r.type, HUB_TYPES, landing)}
+
+
+def stilt_floor(rooms: list[RoomInstance]) -> bool:
+    """An open stilt floor behind the plot gate: parking and the staircase only (no hall, no lobby): the staircase is
+    entered from the parking in front of it, at the back of the plot."""
+    types = {r.type for r in rooms}
+    return types == {"parking", "staircase"} and sum(1 for r in rooms if r.type == "staircase") == 1
 
 
 def supported(rooms: list[RoomInstance]) -> bool:
     return (not any(r.type in UNSUPPORTED for r in rooms) and 3 <= len(rooms) <= MAX_ROOMS - 1
-            and any(r.type in HUB_TYPES for r in rooms))
+            and (any(r.type in HUB_TYPES for r in rooms) or stilt_floor(rooms)))
 
 
 def propose(rooms: list[RoomInstance], entrance: RoomInstance | None, passage: RoomInstance, fp_w_mm: float,
             fp_d_mm: float, wall: WallSpec, zs, rules: dict, deadline: float | None = None,
             solves: int | None = None, det_time: float | None = None, level: int = 0,
-            fixed: dict[str, tuple[int, int, int, int]] | None = None, wall_time: float | None = None) -> Report:
+            fixed: dict[str, tuple[int, int, int, int]] | None = None, wall_time: float | None = None,
+            grid_mm: float | None = None) -> Report:
     """Place ``rooms`` (plus the planner's optional ``passage``) on the footprint; up to ``solves`` distinct solutions,
     best first. ``entrance``: the room everything is entered through (the ground floor's way in, on the road; upstairs
     the staircase). ``fixed``: rooms already in their cells, ``{room id: (x, y, w, h)}`` (the staircase upstairs). ``zs``: ``topology.ZoneSeeds`` (world zones of the grid thirds); ``rules``: ``{"rule_of": f(room) ->
     rule | None, "entrance": rule | None, "centre": rule | None}`` from the Vastu profile. Deterministic: one worker,
-    fixed seeds, deterministic solver time (the wall time per solution is only a safety stop)."""
+    fixed seeds, deterministic solver time (the wall time per solution is only a safety stop). ``grid_mm``: the
+    sizer's grid; given, the cells are about 150 mm (a whole number of grid units) and every room's clear size is
+    worked out as the sizer will (the outside walls on the sides on the footprint's edge, half an inner wall elsewhere)
+    instead of the coarse estimate: for floors too narrow for a coarse grid."""
     t0 = time.monotonic()
     solves = SOLVES if solves is None else solves
     det_time = SOLVE_DET_TIME if det_time is None else det_time
@@ -151,7 +171,9 @@ def propose(rooms: list[RoomInstance], entrance: RoomInstance | None, passage: R
     fixed = fixed or {}
     if entrance is None or not supported(rooms):
         return rep
-    c = _cell_mm(fp_w_mm, fp_d_mm)
+    exact = grid_mm is not None
+    SC = 10 if exact else 1  # (objective weights: finer cells need finer integer weights)
+    c = max(1, round(EXACT_CELL_MM / grid_mm)) * grid_mm if exact else _cell_mm(fp_w_mm, fp_d_mm)
     W, D = max(1, round(fp_w_mm / c)), max(1, round(fp_d_mm / c))
     rep.grid = (W, D, c)
     if any(i not in {r.id for r in rooms} for i in fixed):
@@ -170,6 +192,32 @@ def propose(rooms: list[RoomInstance], entrance: RoomInstance | None, passage: R
     ivx, ivy = [], []
     pres = [None] * n
     pres[pidx] = m.NewBoolVar("pass_used")
+    k_units = max(1, round(c / grid_mm)) if exact else 0
+    ext_mm, int_mm = wall.exterior_mm, wall.interior_mm
+
+    def inset_units(a_edge: bool, b_edge: bool, edge: float) -> int:
+        """The sizer's wall allowance across a room (grid units, rounded up) for the sides on the footprint's edge
+        (``edge``: the wall there, none for an open parking bay)."""
+        return int(math.ceil(((edge if a_edge else int_mm / 2) + (edge if b_edge else int_mm / 2)) / grid_mm - 1e-9))
+
+    def clear_size(i: int, lo, size, total: int, name: str, edge: float):
+        """Exact mode: a room's clear size along one axis in grid units, ``k * size - walls`` (walls: the outside wall on
+        a side on the footprint's edge, half an inner wall on the others)."""
+        e0, e1 = m.NewBoolVar(f"e0{name}{i}"), m.NewBoolVar(f"e1{name}{i}")
+        m.Add(lo == 0).OnlyEnforceIf(e0)
+        m.Add(lo >= 1).OnlyEnforceIf(e0.Not())
+        m.Add(lo + size == total).OnlyEnforceIf(e1)
+        m.Add(lo + size <= total - 1).OnlyEnforceIf(e1.Not())
+        both = m.NewBoolVar(f"e01{name}{i}")
+        m.AddBoolAnd([e0, e1]).OnlyEnforceIf(both)
+        m.AddBoolOr([e0.Not(), e1.Not()]).OnlyEnforceIf(both.Not())
+        u = {(a, b): inset_units(a, b, edge) for a in (False, True) for b in (False, True)}
+        ins = (u[False, False] + (u[True, False] - u[False, False]) * e0 + (u[False, True] - u[False, False]) * e1
+               + (u[True, True] - u[True, False] - u[False, True] + u[False, False]) * both)
+        cl = m.NewIntVar(-200, W * k_units + D * k_units, f"cl{name}{i}")
+        m.Add(cl == k_units * size - ins)
+        return cl
+
     for i, r in enumerate(items):
         s = r.spec
         smin = cells(s.min_short_mm, wall.interior_mm)
@@ -195,7 +243,7 @@ def propose(rooms: list[RoomInstance], entrance: RoomInstance | None, passage: R
             m.Add(h >= 2).OnlyEnforceIf(on)
             short = m.NewIntVar(0, max(W, D), "pshort")
             m.AddMinEquality(short, [w, h])
-            m.Add(short <= PASSAGE_MAX_SHORT).OnlyEnforceIf(on)
+            m.Add(short <= (cells(PASSAGE_MAX_CLEAR_MM, wall.interior_mm) if exact else PASSAGE_MAX_SHORT)).OnlyEnforceIf(on)
             ivx.append(m.NewOptionalIntervalVar(x, w, ex, on, f"ix{i}"))
             ivy.append(m.NewOptionalIntervalVar(y, h, ey, on, f"iy{i}"))
         else:
@@ -205,6 +253,37 @@ def propose(rooms: list[RoomInstance], entrance: RoomInstance | None, passage: R
             if r.id in fixed:  # (the cells the ground floor's staircase has: whatever size they are)
                 X.append(x), Y.append(y), Wd.append(w), Hd.append(h), A.append(a)
                 continue
+        if exact:
+            # the sizer's own limits, on the room's clear size (grid units)
+            ms_u = int(math.ceil(s.min_short_mm / grid_mm - 1e-9))
+            ml_u = int(math.ceil(s.min_long_mm / grid_mm - 1e-9))
+            edge = 0.0 if r.type == "parking" else ext_mm
+            cw, ch = clear_size(i, x, w, W, "w", edge), clear_size(i, y, h, D, "h", edge)
+            g2 = grid_mm * grid_mm
+            ca = m.NewIntVar(-W * D * k_units * k_units, W * D * k_units * k_units * 4, f"ca{i}")
+            cwp, chp = m.NewIntVar(0, W * k_units, f"cwp{i}"), m.NewIntVar(0, D * k_units, f"chp{i}")
+            if enf:
+                m.Add(cwp == cw).OnlyEnforceIf(on)
+                m.Add(chp == ch).OnlyEnforceIf(on)
+                m.Add(cwp == 0).OnlyEnforceIf(on.Not())
+                m.Add(chp == 0).OnlyEnforceIf(on.Not())
+            else:
+                m.Add(cwp == cw)
+                m.Add(chp == ch)
+            m.AddMultiplicationEquality(ca, [cwp, chp])
+            lng = m.NewIntVar(0, max(W * k_units, D * k_units), f"long{i}")
+            m.AddMaxEquality(lng, [cwp, chp])
+            for con in (m.Add(cwp >= ms_u), m.Add(chp >= ms_u), m.Add(lng >= ml_u),
+                        m.Add(ca >= int(math.ceil(s.min_area_m2 * 1e6 / g2 - 1e-9))),
+                        m.Add(100 * cwp <= int(round(s.max_aspect * 100)) * chp),
+                        m.Add(100 * chp <= int(round(s.max_aspect * 100)) * cwp)):
+                if enf:
+                    con.OnlyEnforceIf(enf)
+            if r.type == "bathroom":
+                m.Add(ca <= int(EXACT_BATH_M2 * 1e6 / g2))
+            X.append(x), Y.append(y), Wd.append(w), Hd.append(h), A.append(a)
+            continue
+        if i != pidx:
             m.Add(w >= smin)
             m.Add(h >= smin)
             lng = m.NewIntVar(0, max(W, D), f"long{i}")
@@ -220,6 +299,8 @@ def propose(rooms: list[RoomInstance], entrance: RoomInstance | None, passage: R
     m.AddNoOverlap2D(ivx, ivy)
     m.Add(sum(A) == W * D)
 
+    stilt = stilt_floor(rooms) and level == 0
+    first_park = next((i for i, r in enumerate(items[:-1]) if r.type == "parking"), -1)
     # structure: hard-exterior rooms touch an open side; the entrance room and the parking are on the road
     for i, r in enumerate(items[:-1]):
         if r.spec.exterior == "hard":
@@ -229,7 +310,9 @@ def propose(rooms: list[RoomInstance], entrance: RoomInstance | None, passage: R
                 m.Add(expr == val).OnlyEnforceIf(b)
                 sides.append(b)
             m.AddBoolOr(sides)
-        if r.type == "parking" or (r.id == entrance.id and level == 0):
+        if r.type == "parking" and not (stilt and i != first_park):
+            m.Add(Y[i] == 0)  # (the bay in front; a stilt floor's second bay may stand beside the stair at the back)
+        elif r.id == entrance.id and level == 0 and not stilt:
             m.Add(Y[i] == 0)
 
     # doors: a link between two rooms is a shared boundary of at least L cells; every room but the entrance picks one
@@ -245,6 +328,14 @@ def propose(rooms: list[RoomInstance], entrance: RoomInstance | None, passage: R
             key = (min(i, j), max(i, j))
             need = max(2, int(round(door_overlap_mm(r.type, wall) / c)))
             overlap[key] = max(overlap.get(key, 0), need)
+    stilt_keys = []
+    if stilt:  # the staircase is entered from a bay of the parking it stands against (the door in the wall between)
+        sidx = index[entrance.id]
+        for j, r in enumerate(items[:-1]):
+            if j == first_park:  # (the bay on the road: the porch the staircase's door opens from)
+                key = (min(sidx, j), max(sidx, j))
+                overlap[key] = max(2, int(math.ceil(1000.0 / c)))
+                stilt_keys.append(key)
     for (i, j), ov in sorted(overlap.items()):
         dirs = []
         for k, (a, b) in enumerate(((i, j), (j, i))):
@@ -264,13 +355,16 @@ def propose(rooms: list[RoomInstance], entrance: RoomInstance | None, passage: R
             if pres[p] is not None:
                 m.AddImplication(link, pres[p])
         adj[i, j] = link
+    if stilt:
+        m.AddBoolOr([adj[k] for k in stilt_keys])
+        m.Add(pres[pidx] == 0)
     pass_use: list = []
     rank = [m.NewIntVar(0, n, f"rank{i}") for i in range(n)]
     root = index[entrance.id]
     m.Add(rank[root] == 0)
     door_terms = []
     for i, r in enumerate(items):
-        if r.id == entrance.id or r.type == "parking":
+        if r.id == entrance.id or r.type == "parking" or (stilt and i == pidx):
             continue
         opts = []
         for j_id in sorted(_allowed(r, items, level)):
@@ -281,7 +375,7 @@ def propose(rooms: list[RoomInstance], entrance: RoomInstance | None, passage: R
             m.AddImplication(par, adj[min(i, j), max(i, j)])
             m.Add(rank[i] >= rank[j] + 1).OnlyEnforceIf(par)
             opts.append(par)
-            door_terms.append(-DOOR_COST * par)
+            door_terms.append(-DOOR_COST * SC * par)
         if not opts:
             return rep  # no room it may be entered from: no arrangement
         if i == pidx:
@@ -327,17 +421,17 @@ def propose(rooms: list[RoomInstance], entrance: RoomInstance | None, passage: R
         if rule is not None:
             for a in range(3):
                 for b in range(3):
-                    k = int(round(V_SCALE * rule["weight"] * zs.fit(rule, zs.zone(sides[a], poss[b]))))
+                    k = int(round(SC * V_SCALE * rule["weight"] * zs.fit(rule, zs.zone(sides[a], poss[b]))))
                     if k:
                         terms.append(k * zv[i][a, b])
-        if r.id == entrance.id and level == 0 and rules.get("entrance"):
+        if r.id == entrance.id and level == 0 and rules.get("entrance") and not stilt:
             ent = rules["entrance"]
             for a in range(3):
-                k = int(round(V_SCALE * ent["weight"] * zs.fit(ent, zs.zone(sides[a], "front"))))
+                k = int(round(SC * V_SCALE * ent["weight"] * zs.fit(ent, zs.zone(sides[a], "front"))))
                 if k:
                     terms.append(k * colv[i][a])
         if r.type in blocked and rules.get("centre"):
-            terms.append(-int(round(V_SCALE * rules["centre"]["weight"])) * zv[i][1, 1])
+            terms.append(-int(round(SC * V_SCALE * rules["centre"]["weight"])) * zv[i][1, 1])
     # areas: every room near its target, short costs more than long
     for i, r in enumerate(items):
         s = r.spec
@@ -351,13 +445,14 @@ def propose(rooms: list[RoomInstance], entrance: RoomInstance | None, passage: R
             m.Add(under >= tgt - A[i])
             m.Add(over >= A[i] - tgt)
         pw = PRIORITY.get(s.priority, 1.0)
-        cu = int(round(AREA_SCALE * _under_weight(r) * pw / tgt))
-        co = int(round(AREA_SCALE * _over_weight(r) / tgt))
+        cu = int(round(SC * AREA_SCALE * _under_weight(r) * pw / tgt))
+        co = int(round(SC * AREA_SCALE * _over_weight(r) / tgt))
         terms.append(-cu * under)
         terms.append(-co * over)
-    terms.append(-PASSAGE_COST * pres[pidx])
+    terms.append(-PASSAGE_COST * SC * pres[pidx])
     m.Maximize(sum(terms))
 
+    gave_up = 0
     for k in range(solves):
         if deadline is not None and time.monotonic() >= deadline:
             break
@@ -372,8 +467,14 @@ def propose(rooms: list[RoomInstance], entrance: RoomInstance | None, passage: R
         status = s.Solve(m)
         rep.solves += 1
         if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
-            if k == 0:
-                rep.infeasible = status == cp_model.INFEASIBLE
+            if exact and status == cp_model.UNKNOWN and gave_up < EXACT_RETRIES:
+                # not proved infeasible, only not solved in time (the fine cells make some searches slow): another seed,
+                # given a little longer
+                gave_up += 1
+                det_time, wall_time = det_time * 1.6, wall_time * 1.6
+                continue
+            if k == 0 or gave_up:
+                rep.infeasible = status == cp_model.INFEASIBLE and not rep.solutions
             break
         rep.solutions += 1
         sol = {ids[i]: (s.Value(X[i]), s.Value(Y[i]), s.Value(Wd[i]), s.Value(Hd[i]))
@@ -447,11 +548,19 @@ def free_place_variants(gen, rooms: list[RoomInstance], level: int, deadline: fl
     passage = T.auto_room(level, "passage", "Passage", T.floor_unit(rooms))
     root = T.entrance_room(rooms) if level == 0 else next((r for r in rooms if r.type == "staircase"), None)
     cells = None
+    exact = exact_mode(gen)
+    if exact:  # (the fine cells make each solution slower: fewer, and sooner given up)
+        solves = min(SOLVES if solves is None else solves, EXACT_GROUND_SOLVES if level == 0 else EXACT_UPPER_SOLVES)
+        det_time = min(SOLVE_DET_TIME if det_time is None else det_time, EXACT_DET_TIME)
+        wall_time = min(SOLVE_WALL_TIME if wall_time is None else wall_time, EXACT_WALL_TIME)
     if fixed:
-        cmm = _cell_mm(gen.wfp, gen.dfp)
+        cmm = (max(1, round(EXACT_CELL_MM / gen.grid)) * gen.grid) if exact else _cell_mm(gen.wfp, gen.dfp)
         cells = fixed_cells(gen, fixed, cmm, max(1, round(gen.wfp / cmm)), max(1, round(gen.dfp / cmm)))
     rep = propose(rooms, root, passage, gen.wfp, gen.dfp, gen.wall, zs, rules, deadline, solves, det_time, level, cells,
-                  wall_time)
+                  wall_time, gen.grid if exact else None)
+    # (family names the sizer reads: a stilt floor's stair stands behind the car; on a narrow floor the stair beside its lobby
+    # may run front to back, as the proposer placed it. ``narrow_free`` and the job give the plans the name FAMILY back.)
+    family = T.STILT_PORCH if stilt_floor(rooms) and level == 0 else (T.REAR_CORE if exact else FAMILY)
     out, seen = [], set()
     for p in sorted(rep.proposals, key=lambda p: -p.objective):
         if p.tree is None:
@@ -460,10 +569,19 @@ def free_place_variants(gen, rooms: list[RoomInstance], level: int, deadline: fl
         if sig in seen:
             continue
         seen.add(sig)
-        out.append(T.LayoutVariant(p.tree, FAMILY, [passage] if passage.id in leaves(p.tree) else [], alternative=True))
+        out.append(T.LayoutVariant(p.tree, family,
+                                   [passage] if passage.id in leaves(p.tree) else [], alternative=True))
         if len(out) >= MAX_VARIANTS:
             break
     return out, rep
+
+
+NARROW_NOTE_ID = "free_narrow"  # the assumption a narrow-plot fallback's requirements carry (see services/narrow_free.py)
+
+
+def exact_mode(gen) -> bool:
+    """Whether the proposer works with the sizer's exact clear sizes (fine cells): the narrow-plot fallback."""
+    return any(a.id == NARROW_NOTE_ID for a in gen.req.assumptions)
 
 
 def free_place_unsupported(gen) -> str | None:
@@ -472,8 +590,9 @@ def free_place_unsupported(gen) -> str | None:
     req = gen.req
     if req.house_type == "twin" or req.apartment is not None or gen.cuts or gen.wings:
         return "Free placement plans a house on a plain rectangular plot; this brief is a different kind of building."
-    if gen.lowest < 0 or any(f.use != "home" for f in req.floors) or gen.entry_side != "front":
-        return "Free placement plans a house with its ground floor on the plot; this brief has a basement or a stilt floor."
+    if gen.lowest < 0 or gen.entry_side != "front" or any(
+            f.use != "home" and not (f.level == 0 and f.use == "parking" and stilt_floor(list(f.rooms))) for f in req.floors):
+        return "Free placement plans a house on the plot with a home or an open stilt parking floor on the ground; this brief has a basement or another kind of floor."
     floors = [f for f in req.floors if f.level >= 0]
     if len(floors) > MAX_FLOORS:
         return (f"Free placement plans a ground floor and up to {MAX_FLOORS - 1} floors above it; this brief has "
@@ -486,7 +605,7 @@ def free_place_unsupported(gen) -> str | None:
             return "Free placement does not handle this room list (an open terrace, a double-height room or too many rooms)."
         if len(floors) > 1 and sum(1 for r in rooms if r.type == "staircase") != 1:
             return "Free placement needs one staircase on every floor."
-        if any(r.type == "staircase" and r.unit == "common" for r in rooms) and not any(
+        if f.level == 0 and not stilt_floor(rooms) and any(r.type == "staircase" and r.unit == "common" for r in rooms) and not any(
                 r.type == "lobby" and r.unit == "common" for r in rooms):
-            return "Free placement does not handle homes that open straight off the stair landing."
+            return "Free placement does not handle a ground floor whose staircase has no entrance lobby."
     return None
