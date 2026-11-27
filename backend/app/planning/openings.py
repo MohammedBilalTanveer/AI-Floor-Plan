@@ -108,6 +108,15 @@ class OpeningPlanner:
                 return lo if lo - s_lo <= s_hi - hi else hi  # behind the lobby: the end the flights start from
         return None
 
+    def _entry_passage(self, lobby: str, pid: str) -> bool:
+        """Whether ``pid`` is a passage beside the stair core's ``lobby`` that leads on into a hall of the home (the room
+        the home's front door off the lobby should open into, not a hall that merely comes first by name)."""
+        p = self.rooms[pid]
+        if p.type != "passage" or not self.links(lobby, pid):
+            return False
+        return any(x != lobby and x != pid and self.rooms[x].type in HUB_TYPES and not x.endswith(CORE_LOBBY_SUFFIX)
+                   and unit_of(self.rooms[x].unit) == unit_of(p.unit) and self.links(pid, x) for x in self.rooms)
+
     def _lift_end(self, stair: str, w: WallSegment) -> str | None:
         """Which end of the staircase (along ``w``: "lo" or "hi") a lift stands against, end to end with the flights,
         or None. The lift is pinned on every floor, so this picks the same foot all the way up."""
@@ -446,7 +455,11 @@ class OpeningPlanner:
                     continue
                 # the stair core's own lobby first: a staircase's first way in fixes which end is its foot, and that is
                 # the end its lobby stands at on every floor
-                for b, rb in sorted(self.rooms.items(), key=lambda kv: not kv[0].endswith(CORE_LOBBY_SUFFIX)):
+                # (and a home's front door off the lobby opens into the entrance passage beside it when there is one, not
+                # into whichever hall comes first by name: that left the passage a dead end behind the living room)
+                lobby_a = a.endswith(CORE_LOBBY_SUFFIX)
+                for b, rb in sorted(self.rooms.items(), key=lambda kv: (not kv[0].endswith(CORE_LOBBY_SUFFIX),
+                                                                       not (lobby_a and self._entry_passage(a, kv[0])))):
                     if b in reachable or not self.links(a, b) or not may(a, b):
                         continue
                     if unit_of(rb.unit) != unit_of(self.rooms[a].unit):

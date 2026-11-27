@@ -1,0 +1,111 @@
+"""Multi-storey independent houses with strict Vastu: the one main door opens into the stair lobby, and that lobby no longer
+has to stand in the corner next to the staircase (the door was in the north-west on a north road, 'partly met'). The
+staircase stands along the road with the lobby beside it, so the door is in the north / north-east / east part of the
+front while the stairs keep their own zone; a home's front door off the lobby opens into the entrance passage beside it
+when there is one (it used to open into whichever hall came first by name, leaving the passage a dead end)."""
+from __future__ import annotations
+
+import pytest
+
+import app.planning.generator as G
+from app.schemas.requirements import RequirementsInput
+from app.services.requirements import validate_requirements
+from app.tests.conftest import settings
+
+PREFERRED = {"N", "NE", "E"}
+
+
+def _room(t, **kw):
+    r = {"type": t, "count": 1, "attached_bathroom": False, "is_master": False, "target_area": None, "min_width": None,
+         "priority": "medium", "required": True, "label": None}
+    r.update(kw)
+    return r
+
+
+def _ground():
+    return [_room("living"), _room("dining"), _room("kitchen"), _room("bedroom", is_master=True, attached_bathroom=True),
+            _room("bedroom"), _room("bathroom"), _room("pooja")]
+
+
+def _upper():
+    return [_room("family_lounge"), _room("bedroom", count=2, attached_bathroom=True)]
+
+
+def _brief(w: int, l: int, upper_floors: int = 1, facing: str = "north") -> dict:
+    floors = [_ground()] + [_upper() for _ in range(upper_floors)]
+    return {
+        "project_name": None,
+        "plot": {"width": w, "length": l, "unit": "ft", "shape": "rectangle", "facing": facing, "road_sides": [facing],
+                 "stated_area": None, "setbacks": None, "setbacks_known": False},
+        "building": {"floors": len(floors), "building_type": "residential", "parking": False, "parking_required": False,
+                     "house_type": "independent", "units_per_floor": None, "stair_type": "internal", "side_entrance": None,
+                     "lift": None, "basement": False},
+        "floors": [{"level": i, "rooms": r} for i, r in enumerate(floors)],
+        "preferences": {"vastu_enabled": True, "vastu_profile": "vastu-common", "vastu_strength": "high", "vastu_focus": [],
+                        "ventilation_priority": "medium", "circulation_priority": "medium", "privacy_priority": "medium"},
+        "provenance": {"building.floors": "default"},
+        "confirmed_assumptions": ["provisional_footprint"],
+    }
+
+
+def _first(w: int, l: int, upper_floors: int = 1, facing: str = "north"):
+    v = validate_requirements(RequirementsInput.model_validate(_brief(w, l, upper_floors, facing)))
+    assert v.status == "ok"
+    out = G.LayoutGenerator(v.normalized, settings()).run()
+    assert out.candidates
+    return out.candidates[0]
+
+
+def _entrance(c):
+    return next(o for o in c.vastu.outcomes if o.rule_id == "V-ENTRANCE" and o.level in (0, None))
+
+
+def _stairs(c):
+    return {f.level: [(round(r.rect.x), round(r.rect.y), round(r.rect.w), round(r.rect.h)) for r in f.rooms if r.type == "staircase"]
+            for f in c.plan.floors}
+
+
+@pytest.mark.parametrize("w,l", [(30, 40), (40, 50)])
+def test_north_road_door_is_in_a_preferred_zone(w, l):
+    c = _first(w, l)
+    ent = _entrance(c)
+    assert ent.actual_zone in PREFERRED, (ent.actual_zone, ent.outcome)
+    assert ent.outcome == "met"
+    # the door still opens into the stair lobby (one way in), and the staircase is the same cell on every floor
+    ground = c.plan.floor(0)
+    assert ground.entrance_room_id and ground.entrance_room_id.endswith("_clobby")
+    stairs = _stairs(c)
+    assert all(len(v) == 1 for v in stairs.values())
+    assert len({tuple(v) for v in stairs.values()}) == 1
+    assert c.validation.valid
+
+
+def test_door_in_preferred_zone_on_three_floors():
+    c = _first(40, 50, upper_floors=2)
+    assert _entrance(c).actual_zone in PREFERRED
+    stairs = _stairs(c)
+    assert len(stairs) == 3 and len({tuple(v) for v in stairs.values()}) == 1
+    assert c.validation.valid
+
+
+def test_the_staircase_keeps_a_zone_vastu_accepts():
+    c = _first(30, 40)
+    stair = next(o for o in c.vastu.outcomes if o.rule_id == "V-STAIR")
+    assert stair.outcome in ("met", "partly_met")
+    assert not c.vastu.violations
+
+
+def test_front_door_off_the_lobby_opens_into_the_entrance_passage_not_a_dead_end():
+    c = _first(40, 50)
+    for fl in c.plan.floors:
+        for p in (r for r in fl.rooms if r.type == "passage"):
+            doors = [o for o in fl.openings if p.id in o.rooms and o.kind in ("door", "opening")]
+            assert len(doors) >= 2 or fl.entrance_room_id == p.id, f"{p.name} on level {fl.level} is a dead end"
+
+
+def test_east_road_door_still_in_a_preferred_zone_where_one_was_found():
+    # the other road directions use the same arrangements (turned to the road): never worse than before
+    c = _first(40, 50, facing="east")
+    ent = _entrance(c)
+    assert ent.outcome in ("met", "partly_met")
+    assert c.validation.valid

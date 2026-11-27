@@ -59,6 +59,8 @@ FOYER_SUFFIX = "_foyer"  # id suffix of a Vastu arrangement's entrance foyer
 FOYER_TARGET_M2 = 4.5
 FOYER_PAIRS = 4  # front-corner room pairs tried beside the foyer
 FOYER_MAX = 24  # foyer arrangements tried (the most promising by the Vastu estimate), on top of the usual ones
+CORE_DOOR_FAMILY = "core-door"
+DOOR_MAX = 16  # lobby-door arrangements (the stair row with the entry lobby beside it) tried on top of the usual ones
 LATE_MAX = 24  # narrow-house lift-core arrangements tried after the usual ones
 NARROW_HOUSE_MM = 9150.0  # a house this wide (30 ft) or narrower may need them: wider ones keep the usual search
 
@@ -822,7 +824,7 @@ PORCH_LANDING = "_plandg"  # id suffix of the landing a porch column's stairs an
 PORCH_BODIES = 14  # house bodies tried behind each porch band
 PORCH_FILLERS = 3  # rooms tried over the car porch upstairs (besides an open terrace)
 # (body families that bring a hall of their own to the front, which the porch band replaces)
-PORCH_SKIP_FAMILIES = frozenset({"foyer", "core-front", "core-row", "core-rows", "core-across", "stilt"})
+PORCH_SKIP_FAMILIES = frozenset({"foyer", CORE_DOOR_FAMILY, "core-front", "core-row", "core-rows", "core-across", "stilt"})
 
 
 def _porch_family(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_d_mm: float, wall: WallSpec,
@@ -1393,6 +1395,8 @@ def enumerate_layouts(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_
     # Vastu's entrance-foyer arrangements come on top of the capped list (solved first, never counted towards the early
     # stop), so the arrangements tried before are all still tried
     foyers = families.pop("foyer", [])
+    # the stair row with its lobby beside it (the main door off the lobby away from the stair corner), likewise on top
+    door = families.pop(CORE_DOOR_FAMILY, [])
     # the narrow-house lift cores (two rows behind the core, or the core across the front) come after the capped list:
     # tried once everything that was tried before has been, so they only add plans, never crowd out the usual ones
     late = families.pop("core-rows", []) + families.pop("core-across", [])
@@ -1420,7 +1424,7 @@ def enumerate_layouts(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_
         return [LayoutVariant(v.tree, v.family, v.extra_rooms, alternative=True) for v in items[:most]]
 
     def with_foyers(chosen: list[LayoutVariant]) -> list[LayoutVariant]:
-        return (extras(seeded, chosen, SEED_MAX) + extras(foyers, chosen, FOYER_MAX) + extras(grid, chosen, GRID_MAX)
+        return (extras(seeded, chosen, SEED_MAX) + extras(foyers, chosen, FOYER_MAX) + extras(door, chosen, DOOR_MAX) + extras(grid, chosen, GRID_MAX)
                 + extras(zoned, chosen, ZONE_ASSIGN_MAX) + chosen + extras(late, chosen, LATE_MAX)
                 + extras(narrow, chosen, NARROW_MAX) + extras(porch, chosen, PORCH_MAX)
                 + extras(rear_core, chosen, 8 * REAR_CORE_BODIES + 16))
@@ -1815,6 +1819,36 @@ def _enumerate(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_d_mm: f
                                 body = split("u", [nodes[0], hub_col] + nodes[1:]) if nodes else hub_col
                                 add(split("v", [band, body]), "core-front",
                                     extra + filler_extra + ([foyer] if entry is foyer else []))
+
+            if vastu and level == 0 and not parking and len(core_group.ids) == 2 and hubs:
+                # Vastu, on a plot too narrow for the entry room beside the lobby: the staircase along the road, the lobby
+                # beside it, and a small room (the pooja room first of all, the north-east's) in the front corner; the home's
+                # halls stand behind the lobby, whose door opens into them. The main door is then in the lobby's own part of
+                # the front, mid-front, while the stairs keep their corner.
+                #   +----------------------------------+
+                #   |  halls and rooms behind          |
+                #   +----------------------------------+
+                #   | staircase | lobby | small room   |   front band on the road
+                #   +----------------------------------+
+                stair_id, lobby_id = core_group.ids
+                all_rest = [g for g in groups if g is not core_group]
+                for g_small in all_rest:
+                    if g_small.kind != "single" or rooms_by_id[g_small.ids[0]].type not in SMALL_TYPES:
+                        continue
+                    if (rooms_by_id[stair_id].spec.min_long_mm + rooms_by_id[lobby_id].spec.min_short_mm + g_small.min_w
+                            + 3 * hub_wall) > fp_w_mm:
+                        continue
+                    left = [g for g in all_rest if g is not g_small]
+                    for row in ([Leaf(stair_id), Leaf(lobby_id), _group_node(g_small, False)],
+                                [_group_node(g_small, False), Leaf(lobby_id), Leaf(stair_id)]):
+                        for hub_leaves, extra, hub_min_w in hub_variants(hubs):
+                            hub_col = split("v", hub_leaves + tail)
+                            for cols in side_structures(left):
+                                if sum(max(g.min_w for g in c) for c in cols) + hub_min_w > fp_w_mm:
+                                    continue
+                                nodes = [_column(c) for c in cols]
+                                body = split("u", [nodes[0], hub_col] + nodes[1:]) if nodes else hub_col
+                                add(split("v", [split("u", row), body]), CORE_DOOR_FAMILY, extra)
 
         # ---------------- F2: spine
         if not hubs:

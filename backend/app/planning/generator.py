@@ -56,6 +56,7 @@ from app.planning.topology import (
     enumerate_layouts,
     floor_unit,
     CELL_POS,
+    CORE_DOOR_FAMILY,
     CORE_LOBBY,
     PORCH_MAX_WIDTH_MM,
     REAR_CORE,
@@ -84,6 +85,8 @@ GENERATOR_VERSION = "1.2.0"
 STAIR_VASTU_BONUS = {"low": 4.0, "balanced": 8.0, "high": 14.0}
 # distinct ground-floor staircase positions to try for multi-storey houses (each costs one upper-floor search)
 MAX_STAIR_POSITIONS = 40
+DOOR_TOTAL_SLACK = 1.0  # points of overall score a door arrangement may give up against the best usual one
+DOOR_STACKS = 8  # houses built on the ground floors of the stair-row-with-entry-lobby arrangements, on top of the usual ones
 # stair-first search (multi-storey houses, strict Vastu): staircase cells tried, the share of the remaining time the stage
 # may use, the ground layouts stacked per cell, and the places along a footprint side a cell is tried at
 STAIR_FIRST_ENABLED = True
@@ -983,7 +986,8 @@ class LayoutGenerator:
         if not out and jobs:
             st.top_jobs = [(j, fixed, caps, contain, self.local_sides if level >= 0 else self.below_sides)
                            for j in jobs[:EXPLAIN_TREES]]
-        if (not out and ground_room_caps and caps != self._caps(level, False) and not self.cancel()
+        if (not any(c.variant.family != CORE_DOOR_FAMILY for c in out)  # (the door arrangements come on top: they never
+                and ground_room_caps and caps != self._caps(level, False) and not self.cancel()  # stop the retry)
                 and time.monotonic() < self.deadline):
             # no ground floor keeps its bathrooms and passages within bounds: the rooms allowed to grow further, then
             # planned as before, without those caps
@@ -1412,10 +1416,17 @@ class LayoutGenerator:
         dropped: list[str] = []
         floors_req = {f.level: list(f.rooms) for f in self.req.floors}
         attempt = 0
+        held: list[Candidate] = []
         while True:
             self._check()
             candidates = self._attempt(floors_req, dropped)
-            if not candidates and self.strict_caps and self._ground_ok:
+            if held:  # the door arrangements of the first pass, back beside what the relaxed pass found
+                candidates = select_final(self._door_guard(candidates + held), self.s.max_candidates) if candidates else held
+                held = []
+            if (self.strict_caps and self._ground_ok
+                    and all(c.plan.generator.family == CORE_DOOR_FAMILY for c in candidates)):
+                # (the door arrangements come on top of the usual ones: they never stand in for them)
+                held = candidates
                 self.strict_caps = False  # same program again, allowing a larger lobby / wider passage
                 self.progress("generating_candidates", {"retry": "relaxed circulation"})
                 continue
@@ -1462,6 +1473,13 @@ class LayoutGenerator:
         ground = self._ground_cache[gkey]
         if not ground:
             return []
+        # the stair row with its entry lobby beside it (topology "core-door") comes on top of the usual arrangements: it is
+        # stacked after them (below), and never takes the places of the usual ones in the walk or the fallbacks
+        door_ground = [g for g in ground if g.variant.family == CORE_DOOR_FAMILY] if n_floors > 1 else []
+        if door_ground:
+            ground = [g for g in ground if g.variant.family != CORE_DOOR_FAMILY]
+            if not ground:  # none of the usual ones: the search goes on as it always did (caps relaxed, rooms dropped)
+                return []
         self._ground_ok = True
         assumptions = [a.message for a in self.req.assumptions] + dropped
         if any(t > 1 for t in self.trimmed):
@@ -1524,6 +1542,8 @@ class LayoutGenerator:
             else:
                 walk = sorted(ground, key=lambda g: -(g.score + self._stair_bonus(g, n_floors))) \
                     if prefs.vastu_enabled else ground
+            door_walk = sorted(door_ground, key=lambda g: (house_breaks(g), -(g.score + self._stair_bonus(g, n_floors)))
+                               if strict else -(g.score + self._stair_bonus(g, n_floors)))
             best: int | None = None  # fewest strict breaks among the houses built so far
             extra = 0
             # an open stilt behind the plot gate: the parking floor fits round any staircase at the back, so the home
@@ -1560,6 +1580,12 @@ class LayoutGenerator:
             if (not self.free_place and self._stair_first_ok(floors_req, below, home_led) and self._stair_unplaced(combos)
                     and time.monotonic() < self.deadline):
                 combos += self._stair_first(floors_req, n_floors, stack)
+            for g in door_walk[:DOOR_STACKS]:
+                if time.monotonic() > self.deadline:
+                    break
+                chain = stack(g)
+                if chain:
+                    combos.append(chain)
         if self._strict_vastu() and combos:
             # the best layouts on how they work alone (stairs near the door, little passage), whatever Vastu says
             built = {id(c[0]) for c in combos}
@@ -1595,7 +1621,18 @@ class LayoutGenerator:
                     built = alt
             out.append(assemble_candidate(*built, prefs, dropped))
         self.progress("scoring", {"valid": len(out)})
-        return select_final(out, self.s.max_candidates)
+        return select_final(self._door_guard(out), self.s.max_candidates)
+
+    @staticmethod
+    def _door_guard(out: list[Candidate]) -> list[Candidate]:
+        """The stair-row-with-entry-lobby houses (topology "core-door") are there to put the main door in a preferred zone;
+        they stay only where they cost neither Vastu nor overall score against the best of the usual arrangements."""
+        door = [c for c in out if c.plan.generator.family == CORE_DOOR_FAMILY]
+        rest = [c for c in out if c.plan.generator.family != CORE_DOOR_FAMILY]
+        if not door or not rest:
+            return out
+        vastu, total = max(c.vastu.score for c in rest), max(c.score.total for c in rest)
+        return rest + [c for c in door if c.vastu.score >= vastu and c.score.total >= total - DOOR_TOTAL_SLACK]
 
     def _built(self, chain: list[FloorCandidate], assumptions, required):
         """(plan, validation report, Vastu report) for one stack of floor layouts, or None when the building fails."""
