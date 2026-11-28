@@ -60,6 +60,8 @@ FOYER_TARGET_M2 = 4.5
 FOYER_PAIRS = 4  # front-corner room pairs tried beside the foyer
 FOYER_MAX = 24  # foyer arrangements tried (the most promising by the Vastu estimate), on top of the usual ones
 CORE_DOOR_FAMILY = "core-door"
+BASEMENT_DOOR_FAMILY = "core-base"  # a basement laid out under the door arrangements' staircase in the road-side corner
+DOOR_FAMILIES = frozenset({CORE_DOOR_FAMILY, BASEMENT_DOOR_FAMILY})
 DOOR_MAX = 16  # lobby-door arrangements (the stair row with the entry lobby beside it) tried on top of the usual ones
 LATE_MAX = 24  # narrow-house lift-core arrangements tried after the usual ones
 NARROW_HOUSE_MM = 9150.0  # a house this wide (30 ft) or narrower may need them: wider ones keep the usual search
@@ -824,7 +826,7 @@ PORCH_LANDING = "_plandg"  # id suffix of the landing a porch column's stairs an
 PORCH_BODIES = 14  # house bodies tried behind each porch band
 PORCH_FILLERS = 3  # rooms tried over the car porch upstairs (besides an open terrace)
 # (body families that bring a hall of their own to the front, which the porch band replaces)
-PORCH_SKIP_FAMILIES = frozenset({"foyer", CORE_DOOR_FAMILY, "core-front", "core-row", "core-rows", "core-across", "stilt"})
+PORCH_SKIP_FAMILIES = frozenset({"foyer", CORE_DOOR_FAMILY, BASEMENT_DOOR_FAMILY, "core-front", "core-row", "core-rows", "core-across", "stilt"})
 
 
 def _porch_family(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_d_mm: float, wall: WallSpec,
@@ -1396,7 +1398,7 @@ def enumerate_layouts(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_
     # stop), so the arrangements tried before are all still tried
     foyers = families.pop("foyer", [])
     # the stair row with its lobby beside it (the main door off the lobby away from the stair corner), likewise on top
-    door = families.pop(CORE_DOOR_FAMILY, [])
+    door = families.pop(CORE_DOOR_FAMILY, []) + families.pop(BASEMENT_DOOR_FAMILY, [])
     # the narrow-house lift cores (two rows behind the core, or the core across the front) come after the capped list:
     # tried once everything that was tried before has been, so they only add plans, never crowd out the usual ones
     late = families.pop("core-rows", []) + families.pop("core-across", [])
@@ -1659,6 +1661,24 @@ def _enumerate(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_d_mm: f
                             if not hubs and nodes:
                                 add(split("v", [split("u", band)] + nodes) if len(nodes) == 1
                                     else split("v", [split("u", band), split("u", nodes)]), "core-across", [])
+        if level < 0 and core_group is not None and len(core_group.ids) == 2 and parking is None:
+            # a basement under a staircase on the road-side corner of the ground floor (Vastu's door arrangements put it
+            # there): the same row of staircase and lobby across the front, the stores behind it
+            stair_id, lobby_id = core_group.ids
+            if (rooms_by_id[stair_id].spec.min_long_mm + rooms_by_id[lobby_id].spec.min_short_mm
+                    + 2 * hub_wall + 2 * wall.exterior_mm) <= fp_w_mm:
+                rest = [g for g in groups if g is not core_group]
+                for row in ([Leaf(stair_id), Leaf(lobby_id)], [Leaf(lobby_id), Leaf(stair_id)]):
+                    for hub_leaves, extra, hub_min_w in hub_variants(hubs):  # (the basement's hall, if it has one)
+                        hub_col = split("v", hub_leaves + tail)
+                        for k, cols in enumerate(side_structures(rest)):
+                            if k >= ACROSS_BODIES:
+                                break
+                            if sum(max(g.min_w for g in c) for c in cols) + hub_min_w > fp_w_mm:
+                                continue
+                            nodes = [_column(c) for c in cols]
+                            body = split("u", [nodes[0], hub_col] + nodes[1:]) if nodes else hub_col
+                            add(split("v", [split("u", row), body]), BASEMENT_DOOR_FAMILY, extra)
         if level >= 0 and core_lobby is not None and core_group is not None:
             rest = [g for g in groups if g is not core_group]
             room_hub = living if level == 0 else next((r for r in hubs if r.type in ("family_lounge", "living")), None)

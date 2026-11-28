@@ -109,3 +109,34 @@ def test_east_road_door_still_in_a_preferred_zone_where_one_was_found():
     ent = _entrance(c)
     assert ent.outcome in ("met", "partly_met")
     assert c.validation.valid
+
+
+# ---------------------------------------------------------------- a basement below the ground floor
+def _basement_brief(w: int, l: int, upper_floors: int = 1) -> dict:
+    b = _brief(w, l, upper_floors)
+    b["building"].update(basement_level="below", basement_use="storage")
+    b["floors"].insert(0, {"level": -1, "rooms": [_room("store")]})
+    return b
+
+
+def _first_basement(w: int, l: int, upper_floors: int = 1):
+    v = validate_requirements(RequirementsInput.model_validate(_basement_brief(w, l, upper_floors)))
+    assert v.status == "ok"
+    out = G.LayoutGenerator(v.normalized, settings()).run()
+    assert out.candidates
+    return out.candidates[0]
+
+
+@pytest.mark.parametrize("w,l", [(30, 40), (40, 50)])
+def test_basement_below_ground_keeps_the_door_in_a_preferred_zone(w, l):
+    # the basement used to have no layout under a staircase in the road-side corner, so those houses fell back to the
+    # staircase behind its lobby in the corner, and the door in the north-west
+    c = _first_basement(w, l)
+    assert [f.level for f in c.plan.floors][0] == -1
+    ent = _entrance(c)
+    assert ent.actual_zone in PREFERRED, (ent.actual_zone, ent.outcome)
+    assert ent.outcome == "met"
+    stairs = _stairs(c)
+    assert all(len(v) == 1 for v in stairs.values())
+    assert len({tuple(v) for v in stairs.values()}) == 1  # the same cell from the basement up
+    assert c.validation.valid

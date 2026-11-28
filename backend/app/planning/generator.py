@@ -56,7 +56,7 @@ from app.planning.topology import (
     enumerate_layouts,
     floor_unit,
     CELL_POS,
-    CORE_DOOR_FAMILY,
+    DOOR_FAMILIES,
     CORE_LOBBY,
     PORCH_MAX_WIDTH_MM,
     REAR_CORE,
@@ -597,6 +597,7 @@ class LayoutGenerator:
         self.stats: dict[int, FloorStats] = {}
         # circulation caps apply on the first try; if a floor cannot be planned within them, the search is
         # repeated without caps and the plan carries a CIRCULATION_OVERSIZED warning instead of failing
+        self._door_cands: list[Candidate] = []  # the houses built on a door arrangement (see _is_door)
         self.strict_caps = True
         self._rank_cache: dict[tuple, float] = {}  # pre-ranking of trees, kept across stair positions
         self.explored: dict[int, list[Explored]] = {}  # every valid floor layout found (compact: for the trace)
@@ -986,7 +987,7 @@ class LayoutGenerator:
         if not out and jobs:
             st.top_jobs = [(j, fixed, caps, contain, self.local_sides if level >= 0 else self.below_sides)
                            for j in jobs[:EXPLAIN_TREES]]
-        if (not any(c.variant.family != CORE_DOOR_FAMILY for c in out)  # (the door arrangements come on top: they never
+        if (not any(c.variant.family not in DOOR_FAMILIES for c in out)  # (the door arrangements come on top: they never
                 and ground_room_caps and caps != self._caps(level, False) and not self.cancel()  # stop the retry)
                 and time.monotonic() < self.deadline):
             # no ground floor keeps its bathrooms and passages within bounds: the rooms allowed to grow further, then
@@ -994,10 +995,16 @@ class LayoutGenerator:
             nxt: bool | str = "loose" if ground_room_caps is True and self._growth_cap() else False
             return self.solve_floor(level, rooms, n_floors, fixed, enough, ground_room_caps=nxt, contain=contain,
                                     ground_core=ground_core)
-        trim = [c for c in out if not _stair_oversized(c.floor)]
-        if trim and len(trim) < len(out):
-            st.invalid["STAIR_OVERSIZED"] += len(out) - len(trim)
-            out = trim
+        # (a staircase that is oversized is dropped where a normal one exists; the door arrangements come on top, so
+        # they neither decide that for the usual ones nor are kept when oversized)
+        usual = [c for c in out if c.variant.family not in DOOR_FAMILIES]
+        door = [c for c in out if c.variant.family in DOOR_FAMILIES and not _stair_oversized(c.floor)]
+        trim = [c for c in usual if not _stair_oversized(c.floor)]
+        if trim and len(trim) < len(usual):
+            usual = trim
+        if len(usual) + len(door) < len(out):
+            st.invalid["STAIR_OVERSIZED"] += len(out) - len(usual) - len(door)
+            out = usual + door
         out.sort(key=lambda c: (-c.score, c.objective, signature(c.variant.tree), c.mirrored))
         return out
 
@@ -1424,7 +1431,7 @@ class LayoutGenerator:
                 candidates = select_final(self._door_guard(candidates + held), self.s.max_candidates) if candidates else held
                 held = []
             if (self.strict_caps and self._ground_ok
-                    and all(c.plan.generator.family == CORE_DOOR_FAMILY for c in candidates)):
+                    and all(self._is_door(c) for c in candidates)):
                 # (the door arrangements come on top of the usual ones: they never stand in for them)
                 held = candidates
                 self.strict_caps = False  # same program again, allowing a larger lobby / wider passage
@@ -1475,9 +1482,9 @@ class LayoutGenerator:
             return []
         # the stair row with its entry lobby beside it (topology "core-door") comes on top of the usual arrangements: it is
         # stacked after them (below), and never takes the places of the usual ones in the walk or the fallbacks
-        door_ground = [g for g in ground if g.variant.family == CORE_DOOR_FAMILY] if n_floors > 1 else []
+        door_ground = [g for g in ground if g.variant.family in DOOR_FAMILIES] if n_floors > 1 else []
         if door_ground:
-            ground = [g for g in ground if g.variant.family != CORE_DOOR_FAMILY]
+            ground = [g for g in ground if g.variant.family not in DOOR_FAMILIES]
             if not ground:  # none of the usual ones: the search goes on as it always did (caps relaxed, rooms dropped)
                 return []
         self._ground_ok = True
@@ -1619,16 +1626,22 @@ class LayoutGenerator:
                 alt = self._built(merged, assumptions, required)
                 if alt is not None and (not prefs.vastu_enabled or _vastu_no_worse(alt[2], built[2])):
                     built = alt
-            out.append(assemble_candidate(*built, prefs, dropped))
+            cand = assemble_candidate(*built, prefs, dropped)
+            if any(fc.variant.family in DOOR_FAMILIES for fc in chain):
+                self._door_cands.append(cand)
+            out.append(cand)
         self.progress("scoring", {"valid": len(out)})
         return select_final(self._door_guard(out), self.s.max_candidates)
 
-    @staticmethod
-    def _door_guard(out: list[Candidate]) -> list[Candidate]:
+    def _is_door(self, c: Candidate) -> bool:
+        """Whether the house is built on a stair-row-with-entry-lobby ground floor (topology "core-door")."""
+        return any(c is d for d in self._door_cands)
+
+    def _door_guard(self, out: list[Candidate]) -> list[Candidate]:
         """The stair-row-with-entry-lobby houses (topology "core-door") are there to put the main door in a preferred zone;
         they stay only where they cost neither Vastu nor overall score against the best of the usual arrangements."""
-        door = [c for c in out if c.plan.generator.family == CORE_DOOR_FAMILY]
-        rest = [c for c in out if c.plan.generator.family != CORE_DOOR_FAMILY]
+        door = [c for c in out if self._is_door(c)]
+        rest = [c for c in out if not self._is_door(c)]
         if not door or not rest:
             return out
         vastu, total = max(c.vastu.score for c in rest), max(c.score.total for c in rest)
