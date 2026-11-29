@@ -1900,6 +1900,36 @@ def _enumerate(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_d_mm: f
                                 body = split("u", [nodes[0], hub_col] + nodes[1:]) if nodes else hub_col
                                 add(split("v", [split("u", row), body]), CORE_DOOR_FAMILY, extra)
 
+            if vastu and not parking and len(core_group.ids) == 3 and hubs and (level == 0 or core_lobby is not None):
+                # Vastu, with a lift: the same row across the road front (staircase, lobby and lift side by side, a room
+                # at the end of it), so the lobby (the main door) stands off the corner on a wider plot, while the stairs
+                # keep theirs; on every floor, so the staircase and the lift keep their cells all the way up
+                stair_id, lift_id, lobby_id = core_group.ids
+                all_rest = [g for g in groups if g is not core_group]
+                if level == 0:
+                    fills: list[tuple[Group | None, Node, float, list[RoomInstance]]] = [
+                        (g, _group_node(g, False), g.min_w, []) for g in all_rest
+                        if g.kind == "single" and rooms_by_id[g.ids[0]].type in SMALL_TYPES]
+                else:
+                    fills = ([(None, Leaf(terrace.id), terrace.spec.min_short_mm + hub_wall, [terrace])] if terrace is not None else []) \
+                        + [(g, _group_node(g, False), g.min_w, []) for g in all_rest]
+                for g_fill, fill_node, fill_w, fill_extra in fills:
+                    row_w = (rooms_by_id[stair_id].spec.min_long_mm + rooms_by_id[lobby_id].spec.min_short_mm
+                             + rooms_by_id[lift_id].spec.min_short_mm + fill_w + 4 * hub_wall + wall.exterior_mm)
+                    if row_w > fp_w_mm:
+                        continue
+                    left = [g for g in all_rest if g is not g_fill]
+                    S, B, L = Leaf(stair_id), Leaf(lobby_id), Leaf(lift_id)
+                    for row in ([S, B, L, fill_node], [fill_node, L, B, S], [fill_node, S, B, L], [L, B, S, fill_node]):
+                        for hub_leaves, extra, hub_min_w in hub_variants(hubs):
+                            hub_col = split("v", hub_leaves + tail)
+                            for cols in side_structures(left):
+                                if sum(max(g.min_w for g in c) for c in cols) + hub_min_w > fp_w_mm:
+                                    continue
+                                nodes = [_column(c) for c in cols]
+                                body = split("u", [nodes[0], hub_col] + nodes[1:]) if nodes else hub_col
+                                add(split("v", [split("u", row), body]), CORE_DOOR_FAMILY, extra + fill_extra)
+
         # ---------------- F2: spine
         if not hubs:
             continue

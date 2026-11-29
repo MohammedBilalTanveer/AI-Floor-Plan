@@ -187,3 +187,31 @@ def test_stilt_door_arrangement_never_costs_vastu_or_score():
     main, front = _doors(c)
     assert main.outcome == "met" and front.actual_zone in PREFERRED
     assert c.vastu.score >= 78.4 and c.score.total >= 78.4  # the usual north-west arrangement scored 73.8 Vastu / 78.4
+
+
+# ---------------------------------------------------------------- a lift in the core
+def _first_lift(w: int, l: int, upper_floors: int = 1):
+    b = _brief(w, l, upper_floors)
+    b["building"]["lift"] = True
+    v = validate_requirements(RequirementsInput.model_validate(b))
+    assert v.status == "ok", v.findings
+    out = G.LayoutGenerator(v.normalized, settings()).run()
+    assert out.candidates
+    return out.candidates[0]
+
+
+def test_lift_house_door_is_on_a_good_north_pada():
+    # the lift's core stood in the north-west corner (lobby door in pada 1-2, 'partly met'): the staircase, lobby and lift
+    # now stand side by side across the front, the lobby off the corner
+    c = _first_lift(40, 50)
+    main, front = _doors(c)
+    assert main.outcome == "met" and front.outcome == "met", (main.actual_zone, main.outcome)
+    assert front.actual_zone in PREFERRED
+    assert c.plan.generator.family == "core-door"
+    assert c.validation.valid
+    stairs = _stairs(c)
+    assert len({tuple(v) for v in stairs.values()}) == 1
+    lifts = {f.level: [(round(r.rect.x), round(r.rect.y), round(r.rect.w), round(r.rect.h)) for r in f.rooms if r.type == "lift"]
+             for f in c.plan.floors}
+    assert all(len(v) == 1 for v in lifts.values()) and len({tuple(v) for v in lifts.values()}) == 1
+    assert c.score.total >= 79.5 and c.vastu.score >= 79.7  # the usual north-west core scored 79.5 / 79.7
