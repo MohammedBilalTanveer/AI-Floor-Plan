@@ -204,9 +204,8 @@ def test_lift_house_door_is_on_a_good_north_pada():
     # the lift's core stood in the north-west corner (lobby door in pada 1-2, 'partly met'): the staircase, lobby and lift
     # now stand side by side across the front, the lobby off the corner
     c = _first_lift(40, 50)
-    main, front = _doors(c)
-    assert main.outcome == "met" and front.outcome == "met", (main.actual_zone, main.outcome)
-    assert front.actual_zone in PREFERRED
+    ent = _entrance(c)
+    assert ent.outcome == "met", (ent.actual_zone, ent.outcome)
     assert c.plan.generator.family == "core-door"
     assert c.validation.valid
     stairs = _stairs(c)

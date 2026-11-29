@@ -33,7 +33,8 @@ from app.domain.units import format_area, format_length_with_unit
 from app.planning.assemble import build_floor
 from app.planning.selection import assemble_candidate, select_final
 from app.planning.topology import snapshot
-from app.rules.vastu import evaluate_vastu
+from app.planning.openings import MAIN_DOOR_CORNER_GAP_MM
+from app.rules.vastu import door_spot, entrance_grade, evaluate_vastu, load_profile
 from app.schemas.requirements import NormalizedFloor, RoomInstance
 from app.validation.validator import validate_plan
 
@@ -299,16 +300,57 @@ class ApartmentPlanner:
         floor.repeats = storeys - 1
         return floor, required
 
+    def _door_on_good_pada(self, plot, x0: int, x1: int, front_depth: int) -> bool:
+        """Whether the entrance lobby over the frontage span x0..x1 (grid units) has its door on a traditionally good pada."""
+        gen, prefs = self.gen, self.req.preferences
+        rect = gen._cells_world({"e": (x0, 0, x1 - x0, front_depth)}, False)["e"]
+        side = self.req.road_side
+        along_x = side in ("north", "south")
+        line = {"north": rect.y1, "south": rect.y, "east": rect.x1, "west": rect.x}[side]
+        lo, hi = (rect.x, rect.x1) if along_x else (rect.y, rect.y1)
+        spot = door_spot(plot.footprint, side, "h" if along_x else "v", line, lo + MAIN_DOOR_CORNER_GAP_MM,
+                         hi - MAIN_DOOR_CORNER_GAP_MM, 1000.0, prefs.vastu_profile)
+        if spot is None:
+            return False
+        prof = load_profile(prefs.vastu_profile)
+        rule = next(r for r in prof["rules"] if r["applies_to"] == "main_entrance")
+        x, y = (spot[1], line) if along_x else (line, spot[1])
+        return entrance_grade(prof, rule, plot.footprint, x, y, side)[3]
+
+    def _lobby_span(self, pl: Plate, plot) -> tuple[int, int]:
+        """The entrance lobby's span along the frontage: the core's own, and, where that leaves the door off the good padas
+        (the core in a corner of the rear row: two flats a floor), reaching toward the middle of the frontage just far
+        enough to put the door on one. The stilt floor is open, so the lobby may be wider than the core behind it."""
+        gen = self.gen
+        x0, x1 = pl.core_x
+        if not self.req.preferences.vastu_enabled or self._door_on_good_pada(plot, x0, x1, pl.front_depth):
+            return x0, x1
+        step = max(1, math.ceil(300.0 / gen.grid))
+        keep = math.ceil(2500.0 / gen.grid)  # the car bay beside it
+        if x0 == 0:
+            tries = [(x0, e) for e in range(x1 + step, gen.W - keep + 1, step)]
+        elif x1 == gen.W:
+            tries = [(e, x1) for e in range(x0 - step, keep - 1, -step)]
+        else:
+            return x0, x1
+        return next((t for t in tries if self._door_on_good_pada(plot, t[0], t[1], pl.front_depth)), (x0, x1))
+
     def _ground(self, pl: Plate, storeys: int, plot) -> tuple[FloorPlan, list[str]]:
         gen = self.gen
         x0, x1 = pl.core_x
+        e0, e1 = self._lobby_span(pl, plot)
         spec: list[tuple[str, str, str, tuple[int, int, int, int]]] = [
-            ("elob", "lobby", "Entrance Lobby", (x0, 0, x1 - x0, pl.front_depth))]
+            ("elob", "lobby", "Entrance Lobby", (e0, 0, e1 - e0, pl.front_depth))]
         spec += [c for c in pl.common if c[0] != "corr"]
-        if x0 > 0:
-            spec.append(("park1", "parking", "Stilt Parking", (0, 0, x0, gen.D)))
-        if x1 < gen.W:
-            spec.append(("park2", "parking", "Stilt Parking", (x1, 0, gen.W - x1, gen.D)))
+        fd, rest = pl.front_depth, gen.D - pl.front_depth
+        if e0 > 0:  # (a lobby wider than the core leaves the open floor behind it to the parking beside, in two pieces)
+            spec.append(("park1", "parking", "Stilt Parking", (0, 0, e0, fd if e0 < x0 else gen.D)))
+            if e0 < x0:
+                spec.append(("park3", "parking", "Stilt Parking", (0, fd, x0, rest)))
+        if e1 < gen.W:
+            spec.append(("park2", "parking", "Stilt Parking", (e1, 0, gen.W - e1, fd if e1 > x1 else gen.D)))
+            if e1 > x1:
+                spec.append(("park4", "parking", "Stilt Parking", (x1, fd, gen.W - x1, rest)))
         rooms, cells = [], {}
         for cid, t, name, cell in spec:
             rid = f"g_{cid}"
