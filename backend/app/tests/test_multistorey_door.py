@@ -140,3 +140,50 @@ def test_basement_below_ground_keeps_the_door_in_a_preferred_zone(w, l):
     assert all(len(v) == 1 for v in stairs.values())
     assert len({tuple(v) for v in stairs.values()}) == 1  # the same cell from the basement up
     assert c.validation.valid
+
+
+# ---------------------------------------------------------------- stilt houses (open parking floor, the home above)
+def _stilt_brief(w: int, l: int, upper_floors: int = 1, facing: str = "north", lift: bool = False) -> dict:
+    b = _brief(w, l, upper_floors, facing)
+    b["building"].update(house_type="stilt", floors=upper_floors + 1)
+    if lift:
+        b["building"]["lift"] = True
+    b["floors"] = [{"level": 0, "rooms": []}] + [{"level": i + 1, "rooms": _ground() if i == 0 else _upper()}
+                                                   for i in range(upper_floors)]
+    return b
+
+
+def _first_stilt(w: int, l: int, upper_floors: int = 1, **kw):
+    v = validate_requirements(RequirementsInput.model_validate(_stilt_brief(w, l, upper_floors, **kw)))
+    assert v.status == "ok", v.findings
+    out = G.LayoutGenerator(v.normalized, settings()).run()
+    assert out.candidates
+    return out.candidates[0]
+
+
+def _doors(c):
+    """(the building's main entrance, the first home floor's front door off the lobby) outcomes."""
+    ents = [o for o in c.vastu.outcomes if o.rule_id == "V-ENTRANCE"]
+    return next(o for o in ents if o.level == 0), next(o for o in ents if o.level == 1)
+
+
+@pytest.mark.parametrize("w,l", [(30, 40), (40, 50)])
+def test_stilt_house_door_is_on_a_good_north_pada(w, l):
+    # the stair and its lobby stood in the north-west corner of the stilt floor, the lobby door in pada 1-2 ('partly met')
+    c = _first_stilt(w, l)
+    main, front = _doors(c)
+    assert main.outcome == "met" and front.outcome == "met", (main.actual_zone, main.outcome)
+    assert front.actual_zone in PREFERRED
+    assert c.plan.generator.family == "core-door"
+    assert c.validation.valid
+    stairs = _stairs(c)
+    assert len(stairs) == 2 and len({tuple(v) for v in stairs.values()}) == 1  # one staircase cell on both floors
+    assert c.plan.floor(0).entrance_room_id.endswith("_clobby")
+
+
+def test_stilt_door_arrangement_never_costs_vastu_or_score():
+    # the door arrangement is only kept where it is no worse than the best usual one (G._door_guard)
+    c = _first_stilt(30, 40, upper_floors=2)
+    main, front = _doors(c)
+    assert main.outcome == "met" and front.actual_zone in PREFERRED
+    assert c.vastu.score >= 78.4 and c.score.total >= 78.4  # the usual north-west arrangement scored 73.8 Vastu / 78.4

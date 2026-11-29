@@ -817,6 +817,36 @@ def _stilt_family(rooms: list[RoomInstance], wall: WallSpec, fp_w_mm: float | No
     return out
 
 
+def _stilt_door_family(rooms: list[RoomInstance], wall: WallSpec, fp_w_mm: float | None) -> list[LayoutVariant]:
+    """Stilt floor, Vastu's door arrangements: the staircase (flights along the road) and its lobby side by side in a
+    band across the road front, open parking in the rest of the band, the car behind. The lobby (the main door) then
+    stands off the corner, in the road side's middle part, while the staircase keeps the corner; the floors above meet
+    the same staircase cell, as for the door arrangements of a house on the ground floor."""
+    parkings = [r for r in rooms if r.type == "parking" or (r.type == "store" and r.id.startswith(STILT_OPEN_PREFIX))]
+    core = next((g for g in _groups(rooms, set(), wall) if g.kind == "lobbycore"), None)
+    if not parkings or core is None or len(core.ids) != 2 or len(rooms) != len(parkings) + 2:
+        return []
+    stair_id, lobby_id = core.ids
+    stair, lob = next(r for r in rooms if r.id == stair_id), next(r for r in rooms if r.id == lobby_id)
+    main = parkings[0]
+    extra: list[RoomInstance] = []
+    if len(parkings) > 1:
+        small, behind = parkings[1], parkings[2:]
+    else:
+        small = auto_room(main.level, "parking", "Parking (front)", main.unit)
+        extra, behind = [small], []
+    if fp_w_mm is not None and (stair.spec.min_long_mm + lob.spec.min_short_mm + small.spec.min_short_mm
+                                + 3 * wall.interior_mm + wall.exterior_mm) > fp_w_mm:
+        return []
+    out = []
+    bodies = [Leaf(main.id)] + ([split("u", [Leaf(main.id)] + [Leaf(r.id) for r in behind]),
+                                 split("u", [Leaf(r.id) for r in behind] + [Leaf(main.id)])] if behind else [])
+    for row in ([Leaf(stair_id), Leaf(lobby_id), Leaf(small.id)], [Leaf(small.id), Leaf(lobby_id), Leaf(stair_id)]):
+        for body in bodies:
+            out.append(LayoutVariant(split("v", [split("u", row), body]), CORE_DOOR_FAMILY, list(extra)))
+    return out
+
+
 STILT_PORCH = "stilt-porch"  # a narrow stilt floor: the car in front, the core behind it entered from the parking
 PORCH_MAX = 48  # car-porch arrangements tried on a narrow plot, after the usual ones
 # only this narrow a footprint (about 23 ft) is entered from its car porch: a wider one has the room for the car
@@ -1371,8 +1401,8 @@ def enumerate_layouts(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_
     the arrangements inside each family *before* families are interleaved and the list is capped, so the
     cap keeps the most promising ones (used for Vastu). ``use="parking"``: a stilt floor. ``seeds``: (the world
     direction of the road side, of the frame's left side, the Vastu profile) to build arrangements from the Vastu map."""
-    families = {"stilt": _stilt_family(rooms, wall, fp_w_mm)} if use == "parking" else \
-        _enumerate(rooms, level, fp_w_mm, fp_d_mm, wall, vastu, seeds)
+    families = {"stilt": _stilt_family(rooms, wall, fp_w_mm), CORE_DOOR_FAMILY: _stilt_door_family(rooms, wall, fp_w_mm)} \
+        if use == "parking" else _enumerate(rooms, level, fp_w_mm, fp_d_mm, wall, vastu, seeds)
     if level < 0 and use != "parking" and any(r.type == "parking" for r in rooms):
         # basement parking: laid out like a stilt floor (the stair core in a column, the cars beside it)
         families = {"stilt": _stilt_family(rooms, wall), **families}

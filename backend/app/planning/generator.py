@@ -56,6 +56,7 @@ from app.planning.topology import (
     enumerate_layouts,
     floor_unit,
     CELL_POS,
+    CORE_DOOR_FAMILY,
     DOOR_FAMILIES,
     CORE_LOBBY,
     PORCH_MAX_WIDTH_MM,
@@ -865,11 +866,13 @@ class LayoutGenerator:
                     fixed: dict[str, tuple[int, int, int, int]] | None = None,
                     enough: int | None = None, ground_room_caps: bool | str = True,
                     contain: dict[str, tuple[int, int, int, int]] | None = None,
-                    ground_core: bool = False, only: list[LayoutVariant] | None = None) -> list[FloorCandidate]:
+                    ground_core: bool = False, only: list[LayoutVariant] | None = None,
+                    beside_lobby: bool = False) -> list[FloorCandidate]:
         """Size every candidate topology of one floor. With ``enough``, stop solving new topologies once
         that many valid floor layouts exist (arrangements are interleaved across families, so the
         early ones are already diverse). ``only``: these arrangements instead of the enumerated ones
-        (the Vastu ceiling check, planning/ceiling.py)."""
+        (the Vastu ceiling check, planning/ceiling.py). ``beside_lobby``: a staircase may run front to back beside its
+        lobby (the floors over a stilt floor's door arrangement)."""
         t0 = time.perf_counter()
         st = self.stats.setdefault(level, FloorStats(level))
         # without mirroring after solving, both orientations are searched as separate arrangements
@@ -948,7 +951,8 @@ class LayoutGenerator:
                 snap = None if fixed else self.snap
                 kw = kwargs if not zones else {**kwargs, "deterministic_time": kwargs["deterministic_time"] * PULL_TIME_SHARE,
                                                "max_time": kwargs["max_time"] * PULL_TIME_SHARE}
-                kw = {**kw, "stairs_any_way": v.family in (STILT_PORCH, REAR_CORE)}
+                kw = {**kw, "stairs_any_way": v.family in (STILT_PORCH, REAR_CORE) or beside_lobby
+                      or (v.family == CORE_DOOR_FAMILY and self.floor_use.get(level) == "parking")}
                 r = solve_tree(v.tree, rooms_map, access, self.W, self.D, self.grid, self.wall, snap_units=snap,
                                zones=zones, **kw)
                 if snap and not r.rects and r.status == "INFEASIBLE":
@@ -994,7 +998,7 @@ class LayoutGenerator:
             # planned as before, without those caps
             nxt: bool | str = "loose" if ground_room_caps is True and self._growth_cap() else False
             return self.solve_floor(level, rooms, n_floors, fixed, enough, ground_room_caps=nxt, contain=contain,
-                                    ground_core=ground_core)
+                                    ground_core=ground_core, beside_lobby=beside_lobby)
         # (a staircase that is oversized is dropped where a normal one exists; the door arrangements come on top, so
         # they neither decide that for the usual ones nor are kept when oversized)
         usual = [c for c in out if c.variant.family not in DOOR_FAMILIES]
@@ -1510,11 +1514,13 @@ class LayoutGenerator:
                 if fixed is None or voids is None:
                     return None
                 fixed = {**fixed, **voids}
-                key = (lvl, core, tuple(sorted(voids.items())))
+                # (over a stilt floor's door arrangement the staircase may run front to back beside its lobby)
+                beside = g.variant.family == CORE_DOOR_FAMILY and self.floor_use.get(0) == "parking"
+                key = (lvl, core, tuple(sorted(voids.items())), beside)
                 if key not in upper_cache:
                     self.progress("generating_candidates", {"floor": lvl, "stair_positions": len(upper_cache) + 1})
                     upper_cache[key] = self.solve_floor(lvl, floors_req[lvl], n_floors, fixed=fixed,
-                                                        enough=UPPER_ENOUGH)
+                                                        enough=UPPER_ENOUGH, beside_lobby=beside)
                 ups = upper_cache[key]
                 if not ups:
                     return None
