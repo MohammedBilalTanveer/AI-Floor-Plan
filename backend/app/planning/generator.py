@@ -887,7 +887,7 @@ class LayoutGenerator:
             seeds=(self.frame.world_direction("front"), self.frame.world_direction("left"),
                    self.req.preferences.vastu_profile), n_floors=n_floors,
             zone_family=self.req.preferences.vastu_strength == "high" and n_floors == 1,
-            car_lift=bool(self.req.basement_parking) and level == 0)
+            **({"car_lift": True} if self.req.basement_parking and level == 0 else {}))
         if self.cuts:
             variants = self._wing_variants(level, rooms, explicit) + self._shaped(variants)
             fixed = {**(fixed or {}), **self.cut_pins}
