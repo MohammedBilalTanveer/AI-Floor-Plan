@@ -56,6 +56,7 @@ from app.planning.topology import (
     enumerate_layouts,
     floor_unit,
     CELL_POS,
+    BASEMENT_DOOR_FAMILY,
     CORE_DOOR_FAMILY,
     DOOR_FAMILIES,
     CORE_LOBBY,
@@ -885,7 +886,8 @@ class LayoutGenerator:
             vastu=self.req.preferences.vastu_enabled, use=self.floor_use.get(level, "home"),
             seeds=(self.frame.world_direction("front"), self.frame.world_direction("left"),
                    self.req.preferences.vastu_profile), n_floors=n_floors,
-            zone_family=self.req.preferences.vastu_strength == "high" and n_floors == 1)
+            zone_family=self.req.preferences.vastu_strength == "high" and n_floors == 1,
+            car_lift=bool(self.req.basement_parking) and level == 0)
         if self.cuts:
             variants = self._wing_variants(level, rooms, explicit) + self._shaped(variants)
             fixed = {**(fixed or {}), **self.cut_pins}
@@ -952,7 +954,8 @@ class LayoutGenerator:
                 kw = kwargs if not zones else {**kwargs, "deterministic_time": kwargs["deterministic_time"] * PULL_TIME_SHARE,
                                                "max_time": kwargs["max_time"] * PULL_TIME_SHARE}
                 kw = {**kw, "stairs_any_way": v.family in (STILT_PORCH, REAR_CORE) or beside_lobby
-                      or (v.family == CORE_DOOR_FAMILY and self.floor_use.get(level) == "parking")}
+                      or (v.family == CORE_DOOR_FAMILY and self.floor_use.get(level) == "parking")
+                      or (v.family == BASEMENT_DOOR_FAMILY and level < 0 and self.req.basement_parking)}
                 r = solve_tree(v.tree, rooms_map, access, self.W, self.D, self.grid, self.wall, snap_units=snap,
                                zones=zones, **kw)
                 if snap and not r.rects and r.status == "INFEASIBLE":

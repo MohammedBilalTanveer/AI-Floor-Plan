@@ -214,3 +214,27 @@ def test_lift_house_door_is_on_a_good_north_pada():
              for f in c.plan.floors}
     assert all(len(v) == 1 for v in lifts.values()) and len({tuple(v) for v in lifts.values()}) == 1
     assert c.score.total >= 79.5 and c.vastu.score >= 79.7  # the usual north-west core scored 79.5 / 79.7
+
+
+# ---------------------------------------------------------------- a basement parking below a stilt house
+def _first_stilt_basement_parking(w: int, l: int, upper_floors: int = 1):
+    b = _stilt_brief(w, l, upper_floors)
+    b["building"].update(floors=upper_floors + 1, basement=True, basement_level="below", basement_use="parking")
+    b["floors"].insert(0, {"level": -1, "rooms": []})
+    v = validate_requirements(RequirementsInput.model_validate(b))
+    assert v.status == "ok", v.findings
+    out = G.LayoutGenerator(v.normalized, settings()).run()
+    assert out.candidates
+    return out.candidates[0]
+
+
+def test_stilt_house_with_a_basement_parking_keeps_its_door_off_the_corner():
+    # the car lift needs a parking at the road as deep as the lift, which the stilt floor's door arrangement (the stair
+    # row with a shallow parking beside it) did not have: its houses were dropped and the door stood in the corner
+    c = _first_stilt_basement_parking(30, 40, upper_floors=2)
+    assert [f.level for f in c.plan.floors][:2] == [-1, 0]
+    main, front = _doors(c)
+    assert main.outcome == "met" and front.actual_zone in PREFERRED, (main.actual_zone, main.outcome, front.actual_zone)
+    assert c.validation.valid
+    assert len({tuple(v) for v in _stairs(c).values()}) == 1  # one staircase cell from the basement up
+    assert c.vastu.score >= 72.0 and c.score.total >= 75.8  # the usual arrangement scored 72.0 Vastu / 75.8

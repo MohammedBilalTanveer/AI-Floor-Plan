@@ -27,7 +27,7 @@ import itertools
 from dataclasses import dataclass, field
 from typing import Callable
 
-from app.domain.catalog import CATALOG, HUB_TYPES, STILT_OPEN_PREFIX, access_from
+from app.domain.catalog import CAR_LIFT_MM, CATALOG, HUB_TYPES, STILT_OPEN_PREFIX, access_from
 from app.domain.footprint import COMMON, HOME, landing_entry, may_enter, unit_of
 from app.domain.plan import RoomSpecSnapshot, WallSpec
 from app.planning.circulation import corridor_alternatives
@@ -817,7 +817,8 @@ def _stilt_family(rooms: list[RoomInstance], wall: WallSpec, fp_w_mm: float | No
     return out
 
 
-def _stilt_door_family(rooms: list[RoomInstance], wall: WallSpec, fp_w_mm: float | None) -> list[LayoutVariant]:
+def _stilt_door_family(rooms: list[RoomInstance], wall: WallSpec, fp_w_mm: float | None,
+                       car_lift: bool = False) -> list[LayoutVariant]:
     """Stilt floor, Vastu's door arrangements: the staircase (flights along the road) and its lobby side by side in a
     band across the road front, open parking in the rest of the band, the car behind. The lobby (the main door) then
     stands off the corner, in the road side's middle part, while the staircase keeps the corner; the floors above meet
@@ -844,6 +845,37 @@ def _stilt_door_family(rooms: list[RoomInstance], wall: WallSpec, fp_w_mm: float
     for row in ([Leaf(stair_id), Leaf(lobby_id), Leaf(small.id)], [Leaf(small.id), Leaf(lobby_id), Leaf(stair_id)]):
         for body in bodies:
             out.append(LayoutVariant(split("v", [split("u", row), body]), CORE_DOOR_FAMILY, list(extra)))
+    if car_lift and len(parkings) > 1:
+        # a car lift to a basement parking stands at the road, in a parking as deep as the lift: the parking takes a whole
+        # column (the road front to the rear) and the staircase row with its lobby the other, the rest of the open floor
+        # behind them
+        w_row = stair.spec.min_short_mm + lob.spec.min_short_mm + 3 * wall.interior_mm + wall.exterior_mm
+        if fp_w_mm is None or w_row + CAR_LIFT_MM[0] <= fp_w_mm:
+            rest = [Leaf(r.id) for r in parkings[1:]]
+            for row in ([Leaf(stair_id), Leaf(lobby_id)], [Leaf(lobby_id), Leaf(stair_id)]):
+                col = split("v", [split("u", row)] + rest)
+                out.append(LayoutVariant(split("u", [col, Leaf(main.id)]), CORE_DOOR_FAMILY, []))
+                out.append(LayoutVariant(split("u", [Leaf(main.id), col]), CORE_DOOR_FAMILY, []))
+    return out
+
+
+def _basement_row_family(rooms: list[RoomInstance], wall: WallSpec) -> list[LayoutVariant]:
+    """A parking basement under a stilt floor's door arrangement with a car lift (see ``_stilt_door_family``): the
+    staircase and its lobby side by side across the road front, the lift's parking beside them in a column of its own,
+    the rest of the basement behind the row."""
+    parkings = [r for r in rooms if r.type == "parking"]
+    core = next((g for g in _groups(rooms, set(), wall) if g.kind == "lobbycore"), None)
+    if not parkings or core is None or len(core.ids) != 2:
+        return []
+    stair_id, lobby_id = core.ids
+    used = set(core.ids) | {r.id for r in parkings}
+    rest = [Leaf(r.id) for r in rooms if r.id not in used] + [Leaf(r.id) for r in parkings[1:]]
+    if not rest:
+        return []
+    out = []
+    for row in ([Leaf(stair_id), Leaf(lobby_id)], [Leaf(lobby_id), Leaf(stair_id)]):
+        for col in (split("v", [split("u", row)] + rest), split("v", [split("u", row), split("u", rest)])):
+            out.append(LayoutVariant(split("u", [col, Leaf(parkings[0].id)]), BASEMENT_DOOR_FAMILY, []))
     return out
 
 
@@ -1395,17 +1427,17 @@ def enumerate_layouts(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_
                       wall: WallSpec, max_trees: int = 140, include_mirrors: bool = False,
                       rank: Callable[[LayoutVariant], float] | None = None, vastu: bool = False,
                       use: str = "home", seeds: tuple[str, str, str] | None = None,
-                      n_floors: int = 1, zone_family: bool = False) -> list[LayoutVariant]:
+                      n_floors: int = 1, zone_family: bool = False, car_lift: bool = False) -> list[LayoutVariant]:
     """Candidate topologies. ``include_mirrors`` adds mirrored trees as separate variants (needed when a
     room is pinned, so solutions cannot be mirrored after solving). ``rank`` (higher = try first) orders
     the arrangements inside each family *before* families are interleaved and the list is capped, so the
     cap keeps the most promising ones (used for Vastu). ``use="parking"``: a stilt floor. ``seeds``: (the world
     direction of the road side, of the frame's left side, the Vastu profile) to build arrangements from the Vastu map."""
-    families = {"stilt": _stilt_family(rooms, wall, fp_w_mm), CORE_DOOR_FAMILY: _stilt_door_family(rooms, wall, fp_w_mm)} \
+    families = {"stilt": _stilt_family(rooms, wall, fp_w_mm), CORE_DOOR_FAMILY: _stilt_door_family(rooms, wall, fp_w_mm, car_lift)} \
         if use == "parking" else _enumerate(rooms, level, fp_w_mm, fp_d_mm, wall, vastu, seeds)
     if level < 0 and use != "parking" and any(r.type == "parking" for r in rooms):
         # basement parking: laid out like a stilt floor (the stair core in a column, the cars beside it)
-        families = {"stilt": _stilt_family(rooms, wall), **families}
+        families = {"stilt": _stilt_family(rooms, wall), BASEMENT_DOOR_FAMILY: _basement_row_family(rooms, wall), **families}
 
     def interleave(fams: dict[str, list[LayoutVariant]]) -> list[LayoutVariant]:
         # interleave families so a cap keeps diversity
