@@ -825,10 +825,13 @@ def _stilt_door_family(rooms: list[RoomInstance], wall: WallSpec, fp_w_mm: float
     the same staircase cell, as for the door arrangements of a house on the ground floor."""
     parkings = [r for r in rooms if r.type == "parking" or (r.type == "store" and r.id.startswith(STILT_OPEN_PREFIX))]
     core = next((g for g in _groups(rooms, set(), wall) if g.kind == "lobbycore"), None)
-    if not parkings or core is None or len(core.ids) != 2 or len(rooms) != len(parkings) + 2:
+    n_core = len(core.ids) if core is not None else 0
+    if not parkings or n_core not in (2, 3) or len(rooms) != len(parkings) + n_core:
         return []
-    stair_id, lobby_id = core.ids
-    stair, lob = next(r for r in rooms if r.id == stair_id), next(r for r in rooms if r.id == lobby_id)
+    by_id = {r.id: r for r in rooms}
+    lift_id = core.ids[1] if n_core == 3 else None  # (staircase, [lift,] lobby)
+    stair_id, lobby_id = core.ids[0], core.ids[-1]
+    stair, lob = by_id[stair_id], by_id[lobby_id]
     main = parkings[0]
     extra: list[RoomInstance] = []
     if len(parkings) > 1:
@@ -836,26 +839,29 @@ def _stilt_door_family(rooms: list[RoomInstance], wall: WallSpec, fp_w_mm: float
     else:
         small = auto_room(main.level, "parking", "Parking (front)", main.unit)
         extra, behind = [small], []
-    if fp_w_mm is not None and (stair.spec.min_long_mm + lob.spec.min_short_mm + small.spec.min_short_mm
-                                + 3 * wall.interior_mm + wall.exterior_mm) > fp_w_mm:
-        return []
+    # (the staircase beside a lift's row may run front to back, a bare one's flights run along the road)
+    row_w = ((stair.spec.min_long_mm if lift_id is None else stair.spec.min_short_mm) + lob.spec.min_short_mm
+             + (by_id[lift_id].spec.min_short_mm if lift_id else 0) + (n_core + 1) * wall.interior_mm + wall.exterior_mm)
+    fits = fp_w_mm is None or row_w + small.spec.min_short_mm <= fp_w_mm
+    S, B, L, P = Leaf(stair_id), Leaf(lobby_id), Leaf(lift_id) if lift_id else None, Leaf(small.id)
+    rows = [[S, B, P], [P, B, S]] if L is None else [[S, B, L, P], [P, L, B, S], [P, S, B, L], [L, B, S, P]]
     out = []
     bodies = [Leaf(main.id)] + ([split("u", [Leaf(main.id)] + [Leaf(r.id) for r in behind]),
                                  split("u", [Leaf(r.id) for r in behind] + [Leaf(main.id)])] if behind else [])
-    for row in ([Leaf(stair_id), Leaf(lobby_id), Leaf(small.id)], [Leaf(small.id), Leaf(lobby_id), Leaf(stair_id)]):
+    for row in rows if fits else []:
         for body in bodies:
             out.append(LayoutVariant(split("v", [split("u", row), body]), CORE_DOOR_FAMILY, list(extra)))
-    if car_lift and len(parkings) > 1:
+    any_way_w = (stair.spec.min_short_mm + lob.spec.min_short_mm + (by_id[lift_id].spec.min_short_mm if lift_id else 0)
+                 + (n_core + 1) * wall.interior_mm + wall.exterior_mm)
+    if car_lift and len(parkings) > 1 and (fp_w_mm is None or any_way_w + CAR_LIFT_MM[0] <= fp_w_mm):
         # a car lift to a basement parking stands at the road, in a parking as deep as the lift: the parking takes a whole
         # column (the road front to the rear) and the staircase row with its lobby the other, the rest of the open floor
         # behind them
-        w_row = stair.spec.min_short_mm + lob.spec.min_short_mm + 3 * wall.interior_mm + wall.exterior_mm
-        if fp_w_mm is None or w_row + CAR_LIFT_MM[0] <= fp_w_mm:
-            rest = [Leaf(r.id) for r in parkings[1:]]
-            for row in ([Leaf(stair_id), Leaf(lobby_id)], [Leaf(lobby_id), Leaf(stair_id)]):
-                col = split("v", [split("u", row)] + rest)
-                out.append(LayoutVariant(split("u", [col, Leaf(main.id)]), CORE_DOOR_FAMILY, []))
-                out.append(LayoutVariant(split("u", [Leaf(main.id), col]), CORE_DOOR_FAMILY, []))
+        rest = [Leaf(r.id) for r in parkings[1:]]
+        for row in ([S, B], [B, S]) if L is None else ([S, B, L], [L, B, S]):
+            col = split("v", [split("u", row)] + rest)
+            out.append(LayoutVariant(split("u", [col, Leaf(main.id)]), CORE_DOOR_FAMILY, []))
+            out.append(LayoutVariant(split("u", [Leaf(main.id), col]), CORE_DOOR_FAMILY, []))
     return out
 
 
@@ -865,15 +871,17 @@ def _basement_row_family(rooms: list[RoomInstance], wall: WallSpec) -> list[Layo
     the rest of the basement behind the row."""
     parkings = [r for r in rooms if r.type == "parking"]
     core = next((g for g in _groups(rooms, set(), wall) if g.kind == "lobbycore"), None)
-    if not parkings or core is None or len(core.ids) != 2:
+    if not parkings or core is None or len(core.ids) not in (2, 3):
         return []
-    stair_id, lobby_id = core.ids
+    stair_id, lobby_id = core.ids[0], core.ids[-1]  # (staircase, [lift,] lobby)
+    S, B = Leaf(stair_id), Leaf(lobby_id)
+    rows = [[S, B], [B, S]] if len(core.ids) == 2 else [[S, B, Leaf(core.ids[1])], [Leaf(core.ids[1]), B, S]]
     used = set(core.ids) | {r.id for r in parkings}
     rest = [Leaf(r.id) for r in rooms if r.id not in used] + [Leaf(r.id) for r in parkings[1:]]
     if not rest:
         return []
     out = []
-    for row in ([Leaf(stair_id), Leaf(lobby_id)], [Leaf(lobby_id), Leaf(stair_id)]):
+    for row in rows:
         for col in (split("v", [split("u", row)] + rest), split("v", [split("u", row), split("u", rest)])):
             out.append(LayoutVariant(split("u", [col, Leaf(parkings[0].id)]), BASEMENT_DOOR_FAMILY, []))
     return out

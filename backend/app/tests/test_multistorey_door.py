@@ -216,6 +216,23 @@ def test_lift_house_door_is_on_a_good_north_pada():
     assert c.score.total >= 79.5 and c.vastu.score >= 79.7  # the usual north-west core scored 79.5 / 79.7
 
 
+# ---------------------------------------------------------------- a lift on a stilt house
+def test_stilt_house_with_a_lift_has_its_door_on_a_good_north_pada():
+    # the stilt floor's door arrangement only took a stair and its lobby: with a lift the core stood in the north-west
+    # corner (lobby door in pada 1, 'partly met'); the staircase, lobby and lift now stand side by side across the front
+    c = _first_stilt(40, 50, lift=True)
+    main, front = _doors(c)
+    assert main.outcome == "met" and front.outcome == "met", (main.actual_zone, main.outcome)
+    assert front.actual_zone in PREFERRED
+    assert c.plan.generator.family == "core-door"
+    assert c.validation.valid
+    assert len({tuple(v) for v in _stairs(c).values()}) == 1
+    lifts = {f.level: [(round(r.rect.x), round(r.rect.y), round(r.rect.w), round(r.rect.h)) for r in f.rooms if r.type == "lift"]
+             for f in c.plan.floors}
+    assert all(len(v) == 1 for v in lifts.values()) and len({tuple(v) for v in lifts.values()}) == 1
+    assert c.score.total >= 79.1 and c.vastu.score >= 80.0  # the usual north-west core scored 79.1 / 80.0
+
+
 # ---------------------------------------------------------------- a basement parking below a stilt house
 def _first_stilt_basement_parking(w: int, l: int, upper_floors: int = 1):
     b = _stilt_brief(w, l, upper_floors)
