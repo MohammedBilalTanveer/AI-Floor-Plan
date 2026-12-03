@@ -27,7 +27,9 @@ def candidate_summary(c: Candidate, plan_id: str, version: int, with_previews: b
         # a placement repeated on every floor counts once, as the list below shows it
         "vastu": {"enabled": c.vastu.enabled, "score": c.vastu.score, **outcome_counts(c.vastu.outcomes),
                   # each placement not met or only partly met, in words: stated openly next to the score
-                  "gaps": vastu_gaps(c.vastu) if c.vastu.enabled else []},
+                  "gaps": vastu_gaps(c.vastu) if c.vastu.enabled else [],
+                  # the three critical anchors (main entrance NE, kitchen SE, master bedroom SW), when the profile has them
+                  "anchors": _anchors(c) if c.vastu.enabled and c.vastu.anchors is not None else None},
         "highlights": c.highlights, "compromises": c.compromises, "family": plan.generator.family,
         "floors": floors, "ranking": c.ranking, "group": c.group,
     }
@@ -40,3 +42,18 @@ def candidate_summary(c: Candidate, plan_id: str, version: int, with_previews: b
         opts = DrawOptions(dimensions=False, north_arrow=True)
         out["previews"] = {str(f.level): render_floor_svg(plan, f.level, opts) for f in plan.floors}
     return out
+
+
+def _anchors(c: Candidate) -> dict:
+    a = c.vastu.anchors
+    items = []
+    if a.entrance is not None and a.entrance.status != "not_evaluated":  # type: ignore[union-attr]
+        e = a.entrance  # type: ignore[union-attr]
+        items.append({"anchor": "main_entrance", "label": "Main entrance", "target": e.target_zone,
+                      "actual": e.actual_zone, "status": e.status, "reason": e.reason})
+    for r in a.rooms:  # type: ignore[union-attr]
+        items.append({"anchor": r.anchor, "label": r.room_name, "target": r.target_zone, "actual": r.dominant_zone,
+                      "share_pct": round(r.target_share_pct), "status": r.status, "reason": r.reason, "level": r.level,
+                      **({"inferred": True} if r.master_source == "inferred" else {})})
+    return {"label": a.label, "met": a.met, "total": a.total, "feasible": a.feasible,  # type: ignore[union-attr]
+            "ranking_active": a.ranking_active, "items": items, "conflicts": a.conflicts}  # type: ignore[union-attr]

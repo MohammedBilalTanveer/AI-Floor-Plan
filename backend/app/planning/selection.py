@@ -9,6 +9,7 @@ from app.domain.metrics import LayoutMetrics
 from app.domain.plan import BuildingPlan, FloorPlan
 from app.planning.metrics import WALK_TO_STAIR_OK_M, analyse
 from app.planning.scoring import score_candidate
+from app.rules.anchors import anchor_summary_text
 from app.rules.vastu import ZONE_NAMES, evaluate_vastu, grouped, not_met_text, parent_profile_id, violations
 from app.schemas.requirements import Preferences
 
@@ -132,16 +133,59 @@ def rank_tier(c: Candidate) -> float:
     return break_units(c) + (FLAW_UNITS * flaws if c.vastu.enabled and c.vastu.strict else 0)
 
 
+def anchors_active(c: Candidate) -> bool:
+    """The plan's profile ranks anchor-first (vastu-planwright-priority): NE entrance, SE kitchen, SW master bedroom."""
+    a = c.vastu.anchors if c.vastu.enabled else None
+    return a is not None and a.ranking_active
+
+
+def anchor_tier(c: Candidate) -> tuple[int, int]:
+    """Anchor-first ranking's leading keys, lower first: (feasible critical anchors missed plus major layout flaws,
+    the whole compromise / miss count of the deviation cost). A major flaw counts like a missed anchor, so an anchor
+    never buys a plan that does not work; a plan that misses one more anchor never outranks one that misses fewer
+    because it scores better elsewhere. (0, 0) when the profile does not rank by anchors."""
+    if not anchors_active(c):
+        return (0, 0)
+    a = c.vastu.anchors
+    flaws = len(c.metrics.major) if c.metrics is not None else 0
+    return (a.violations + flaws, int(a.deviation_cost))  # type: ignore[union-attr]
+
+
+def anchor_deviation(c: Candidate) -> float:
+    return c.vastu.anchors.deviation_cost if anchors_active(c) else 0.0  # type: ignore[union-attr]
+
+
+# the notes select_final adds; removed first, so selecting the same plans again never repeats them (I-8)
+STAIR_CONFLICT_PREFIX = "Vastu and convenience pull apart here"
+ANCHOR_RANK_PREFIX = "Critical Vastu anchors"
+ANCHOR_LABEL_TEXT = {
+    "exact_anchor_match": "Exact Vastu Anchor Match",
+    "anchor_compromise": "Vastu Anchor Match — Compromise",
+    "best_feasible": "Best Feasible Layout",
+    "functional_alternative": "Functional Alternative",
+}
+
+
+def _clear_notes(c: Candidate) -> None:
+    c.highlights = [h for h in c.highlights if h != LEAD_NOTE and not h.startswith(ANCHOR_RANK_PREFIX)]
+    c.compromises = [x for x in c.compromises if not x.startswith(STAIR_CONFLICT_PREFIX) and x != VASTU_UNMET_NOTE]
+
+
 def select_final(out: list[Candidate], k: int) -> list[Candidate]:
     """The best few plans that are worth comparing (labelled Option A, B, ...). With strict Vastu, the options are the
     plans that break the fewest Vastu placements, whatever the rest of their score; plans that break more are shown
     apart, as alternatives, when they work clearly better (see _layout_alternatives). Within that, the top-scoring plan (or a near-tie with clearly better Vastu) leads, then
     repeatedly the plan with the best score-minus-similarity among those within SCORE_WINDOW points of it.
-    Deterministic: ties fall back to tree signature and mirroring."""
+    With an anchor-first profile (vastu-planwright-priority) the order is lexicographic before all of that: critical
+    anchors missed (anchor_tier), then the anchors' deviation cost, then the strict Vastu breaks, then the score.
+    Deterministic: ties fall back to tree signature and mirroring. Idempotent: selecting the same plans again (the
+    generator may, on held door arrangements) gives the same notes once."""
     def tie(c: Candidate):
         return (c.plan.generator.tree_signatures.get(0, ""), c.plan.generator.mirrored)
 
-    out.sort(key=lambda c: (rank_tier(c), -c.score.total, *tie(c)))
+    for c in out:
+        _clear_notes(c)
+    out.sort(key=lambda c: (anchor_tier(c), rank_tier(c), anchor_deviation(c), -c.score.total, *tie(c)))
     seen: set = set()
     unique: list[Candidate] = []
     for c in out:  # exact duplicates (same rooms in the same zones on every floor) never take a slot
@@ -151,14 +195,14 @@ def select_final(out: list[Candidate], k: int) -> list[Candidate]:
             unique.append(c)
     if not unique:
         return []
-    top_tier = rank_tier(unique[0])
-    first = [c for c in unique if rank_tier(c) == top_tier]
+    top_tier = (anchor_tier(unique[0]), rank_tier(unique[0]))
+    first = [c for c in unique if (anchor_tier(c), rank_tier(c)) == top_tier]
     best = first[0].score.total
     pool = [c for c in first if c.score.total >= best - SCORE_WINDOW]
     if len(pool) < 2:
         # always offer a second option when one exists (with strict Vastu, a plan that breaks more of it is offered as
         # an alternative instead, apart from the options)
-        tiered = any(rank_tier(c) != top_tier for c in unique)
+        tiered = any((anchor_tier(c), rank_tier(c)) != top_tier for c in unique)
         pool = first[:2] if len(first) >= 2 or tiered else unique[:2]
     lead_pool = _refining(first, pool)
     lead = _lead(lead_pool)
@@ -169,7 +213,8 @@ def select_final(out: list[Candidate], k: int) -> list[Candidate]:
                                        -unique.index(c)))
         picked.append(nxt)
         rest.remove(nxt)
-    picked = [lead] + sorted(picked[1:], key=lambda c: (rank_tier(c), -c.score.total, *tie(c)))
+    picked = [lead] + sorted(picked[1:], key=lambda c: (anchor_tier(c), rank_tier(c), anchor_deviation(c),
+                                                        -c.score.total, *tie(c)))
     if lead is not lead_pool[0]:
         lead.highlights = [LEAD_NOTE, *lead.highlights]
     for i, c in enumerate(picked):
@@ -189,6 +234,7 @@ def select_final(out: list[Candidate], k: int) -> list[Candidate]:
         if note:
             c.ranking.append(note)
             c.compromises = [*c.compromises, note][:10]
+    _anchor_labels(picked, alts)
     if all(vastu_tier(c) > 0 for c in picked):  # strict Vastu could not be met by any layout found: say so first
         for c in picked:
             c.ranking = [VASTU_UNMET_NOTE, *c.ranking]
@@ -209,12 +255,44 @@ def _functional(c: Candidate) -> float:
     return c.score.functional if c.score.functional is not None else c.score.total
 
 
+def _anchor_labels(picked: list[Candidate], alts: list[Candidate]) -> None:
+    """The anchor label of each option (exact match / compromise / best feasible) and of each alternative (functional
+    alternative), and one plain ranking line saying how many critical anchors it meets."""
+    if not any(anchors_active(c) for c in picked):
+        return
+    def exact(a) -> bool:
+        return a.all_met and a.met == a.total
+
+    exact_exists = any(exact(c.vastu.anchors) for c in picked if anchors_active(c))
+    best = min(anchor_tier(c) for c in picked)
+    for c in picked + alts:
+        a = c.vastu.anchors if anchors_active(c) else None
+        if a is None:
+            continue
+        if c.group == "alternative":
+            a.label = "functional_alternative"
+        elif exact(a):
+            a.label = "exact_anchor_match"
+        elif not exact_exists and anchor_tier(c) == best:
+            a.label = "best_feasible"  # (nothing exact was found or is reachable: the closest the plot allows)
+        else:
+            a.label = "anchor_compromise"
+        line = (f"{ANCHOR_RANK_PREFIX}: {a.met} of {a.total} exact"
+                f"{f' ({a.total - a.feasible} not reachable on this plot)' if a.feasible < a.total else ''}"
+                f" — {ANCHOR_LABEL_TEXT[a.label]}.")
+        c.ranking = [line, *anchor_summary_text(a), *c.ranking]  # (rebuilt on every selection)
+        c.highlights = [line, *c.highlights]  # (cleared by _clear_notes on the next selection)
+
+
 def _layout_alternatives(unique: list[Candidate], picked: list[Candidate]) -> list[Candidate]:
-    if not any(c.vastu.enabled and c.vastu.strict for c in picked):
+    if not any(c.vastu.enabled and c.vastu.strict for c in picked) and not any(anchors_active(c) for c in picked):
         return []
     bar = max(_functional(c) for c in picked) + ALT_MIN_GAIN
+    lead_anchor = min(anchor_tier(c) for c in picked)
     others = [c for c in sorted(unique, key=lambda c: -_functional(c))
-              if c not in picked and vastu_tier(c) > 0  # a plan that follows Vastu is never an "alternative"
+              if c not in picked
+              # a plan that follows Vastu (and meets as many anchors) is never an "alternative"
+              and (vastu_tier(c) > 0 or anchor_tier(c) > lead_anchor)
               and not any(similarity(c, p) >= 0.9 for p in picked)]
     out: list[Candidate] = []
     for c in others:

@@ -37,6 +37,12 @@ STAGES = ["validating_requirements", "generating_candidates", "validating_candid
 TERMINAL = {"completed", "needs_clarification", "failed", "cancelled"}
 
 
+
+
+def _past(settings: Settings) -> bool:
+    """The job's time limit has passed (``Settings.job_deadline_at``)."""
+    return bool(settings.job_deadline_at) and time.monotonic() > settings.job_deadline_at  # type: ignore[operator]
+
 class JobManager:
     """Runs generation jobs on a bounded pool. Admission is limited three ways so the server degrades gracefully
     instead of exhausting its memory: at most ``max_concurrent_jobs`` run at once, at most ``max_queued_jobs`` wait
@@ -104,7 +110,16 @@ class JobManager:
             self._release_free(owner, free_place)
             raise
         try:
-            job = self.store.create_job(project_id, inp.model_dump(), idem, owner_id=owner_id)
+            try:
+                job = self.store.create_job(project_id, inp.model_dump(), idem, owner_id=owner_id)
+            except Exception:
+                existing = self.store.job_by_idempotency(idem) if idem else None
+                if existing is None:
+                    raise
+                with self._lock:
+                    self._active -= 1
+                self._release_free(owner, free_place)
+                return existing
             self.cancel_flags[job["id"]] = threading.Event()
             if free_place:
                 with self._lock:
@@ -236,13 +251,25 @@ class JobManager:
             self.cancel_flags.pop(job_id, None)
 
     # ------------------------------------------------------------------ narrow houses, placed freely
-    def _narrow_free(self, norm, cancel: threading.Event, enter):
+    def _deadline_settings(self) -> Settings:
+        """The job's settings with its end fixed now: every search it runs stops by ``job_time_limit_seconds`` from here."""
+        s = self._job_settings()
+        if self.s.job_time_limit_seconds <= 0:
+            return s
+        return s.model_copy(update={"job_deadline_at": time.monotonic() + self.s.job_time_limit_seconds})
+
+    def _narrow_free(self, norm, cancel: threading.Event, enter, settings: Settings | None = None):
         """The narrow-plot fallback (services/narrow_free.py) for a brief nothing else planned: its result, or None (not
         eligible, nothing plans, or any error: the job then fails exactly as it did before)."""
+        s = settings or self._job_settings()
+        seconds = self.s.narrow_free_seconds
+        if s.job_deadline_at:  # (within the job's own time limit)
+            seconds = min(seconds, s.job_deadline_at - time.monotonic())
+            if seconds <= 1.0:
+                return None
         try:
-            return narrow_free.run(norm, self._job_settings(), cancel.is_set,
-                                   lambda stage, info: enter("generating_candidates", info),
-                                   seconds=self.s.narrow_free_seconds)
+            return narrow_free.run(norm, s, cancel.is_set, lambda stage, info: enter("generating_candidates", info),
+                                   seconds=seconds)
         except GenerationCancelled:
             raise
         except Exception:  # noqa: BLE001 - the fallback is a bonus; the failure page stands without it
@@ -317,7 +344,8 @@ class JobManager:
                     "validation": v.model_dump(mode="json")})
                 return
             norm = v.normalized
-            gen = LayoutGenerator(norm, self._job_settings(), cancel=cancel.is_set,
+            job_s = self._deadline_settings()
+            gen = LayoutGenerator(norm, job_s, cancel=cancel.is_set,
                                   progress=lambda stage, info: enter(stage, info))
             enter("generating_candidates")
             outcome = gen.run()
@@ -325,21 +353,23 @@ class JobManager:
             if not outcome.candidates and self.s.narrow_free_seconds > 0:
                 # a narrow house of separate homes the usual search cannot plan: placed freely, every relaxation told
                 # (only here, after the normal search and its retries failed, so no brief that plans today is touched)
-                narrow = self._narrow_free(norm, cancel, enter)
+                narrow = self._narrow_free(norm, cancel, enter, job_s)
                 if narrow is not None:
                     outcome = GenerationOutcome(narrow.candidates, None, narrow.stats or outcome.stats, [])
                 elif outcome.infeasibility is not None:
                     self._narrow_threshold(norm, outcome.infeasibility, cancel)
             if not outcome.candidates:
                 alternatives: list[dict] = []
-                if self.s.suggest_alternatives:
+                if self.s.suggest_alternatives and not _past(job_s):
                     # try the changes most likely to make it fit, so the user can pick one that is known to work
-                    alternatives = find_working(inp, self._job_settings(), cancel.is_set,
+                    alternatives = find_working(inp, job_s, cancel.is_set,
                                                 progress=lambda title: enter("generating_candidates", {"checking_fix": title}))
                 finish_stage()
+                timed_out = _past(job_s)
                 self.store.update_job(job_id, state="failed", stages=stages, error={
-                    "code": ErrorCode.NO_FEASIBLE_LAYOUT.value,
-                    "message": "No layout satisfied every hard constraint.",
+                    "code": (ErrorCode.GENERATION_TIMEOUT if timed_out else ErrorCode.NO_FEASIBLE_LAYOUT).value,
+                    "message": (f"No layout was found within the {self.s.job_time_limit_seconds:g}-second limit."
+                                if timed_out else "No layout satisfied every hard constraint."),
                     "infeasibility": outcome.infeasibility, "stats": outcome.stats, "alternatives": alternatives,
                 })
                 return
@@ -352,6 +382,8 @@ class JobManager:
                                                        job_id=job_id, note="generated", owner_id=owner_id)
                 summaries.append(candidate_summary(c, c.plan.id, version))
             finish_stage()
+            if _past(job_s):  # the plans are the best found before the job's time limit
+                outcome.stats = {**outcome.stats, "job_time_limit_reached": True}
             result = {"candidates": summaries, "stats": outcome.stats, "dropped_rooms": outcome.dropped_rooms,
                       "assumptions": [a.model_dump() for a in norm.assumptions],
                       "requirements_findings": [f.model_dump() for f in v.findings]}
@@ -366,7 +398,7 @@ class JobManager:
             self.store.update_job(job_id, state="completed", stages=stages, result=result)
             if poor_vastu:
                 try:
-                    better = find_better_vastu(inp, self._job_settings(), best_v.score or 0.0, len(best_v.violations),
+                    better = find_better_vastu(inp, self._deadline_settings(), best_v.score or 0.0, len(best_v.violations),
                                                cancel.is_set)
                 except Exception:  # noqa: BLE001 - the plans are already there; the suggestions are a bonus
                     log.warning("job %s: vastu alternatives failed: %s", job_id, traceback.format_exc())
@@ -375,11 +407,14 @@ class JobManager:
                 self.store.update_job(job_id, state="completed", stages=stages, result=result)
             if project_id:
                 best = outcome.candidates[0]
-                self.store.update_project(project_id, status="generated", requirements=inp.model_dump(), summary={
-                    "plot": f"{inp.plot.width:g} × {inp.plot.length:g} {inp.plot.unit}",
-                    "facing": norm.facing, "floors": norm.apartment.storeys if norm.apartment else len(norm.floors),
-                    "best_plan_id": best.plan.id,
-                    "best_score": best.score.total, "candidates": len(outcome.candidates), "last_job_id": job_id})
+                try:
+                    self.store.update_project(project_id, status="generated", requirements=inp.model_dump(), summary={
+                        "plot": f"{inp.plot.width:g} × {inp.plot.length:g} {inp.plot.unit}",
+                        "facing": norm.facing, "floors": norm.apartment.storeys if norm.apartment else len(norm.floors),
+                        "best_plan_id": best.plan.id,
+                        "best_score": best.score.total, "candidates": len(outcome.candidates), "last_job_id": job_id})
+                except Exception:  # noqa: BLE001 - the job is complete and its plans are saved; the summary is a nicety
+                    log.warning("job %s: project summary update failed: %s", job_id, traceback.format_exc())
             log.info("job %s completed: %d candidates, stats=%s", job_id, len(summaries),
                      {k: v_["valid_floor_layouts"] for k, v_ in outcome.stats["floors"].items()})
             # (last: the project and the job are final by now)

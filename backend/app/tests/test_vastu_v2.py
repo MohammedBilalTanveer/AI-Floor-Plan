@@ -53,7 +53,7 @@ def test_the_profile_holds_every_common_rule_and_the_new_ones_and_common_is_unto
     assert {"V-BRAHMA-OPEN", "V-STAIR-TURN", "V-OPENINGS", "V-MASS", "V-OPEN-SPACE"} <= set(ids)
     assert detailed["entrance_padas"] == common["entrance_padas"] and detailed["grading"] == common["grading"]
     assert common["version"] == "1.3.0" and not any(r["applies_to"] in ("centre_open", "mass_balance") for r in common["rules"])
-    assert {p["id"] for p in available_profiles()} == {"vastu-common", "vastu-detailed"}
+    assert {p["id"] for p in available_profiles()} == {"vastu-common", "vastu-detailed", "vastu-planwright-priority"}
 
 
 def test_focus_weights_do_not_leak_between_profiles():

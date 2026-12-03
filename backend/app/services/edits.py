@@ -126,7 +126,8 @@ def apply_edit(candidate: Candidate, cmd) -> Candidate:
     new_floor = build_floor(cmd.level, fl.name, rooms, cells, plan.plot, plan.wall_spec, floors=floors_total,
                             vastu=prefs.vastu_enabled, ventilation=prefs.ventilation_priority,
                             lowest=min(f.level for f in plan.floors),
-                            steer=steered_rules(prefs.vastu_profile) if prefs.vastu_enabled else frozenset())
+                            steer=steered_rules(prefs.vastu_profile) if prefs.vastu_enabled else frozenset(),
+                            vastu_profile=prefs.vastu_profile)
     new_floor.repeats = fl.repeats  # an apartment's typical floor stays the typical floor
     plan.floors = [new_floor if f.level == cmd.level else f for f in plan.floors]
     if plan.apartment is not None:  # the area statement follows the edited floor

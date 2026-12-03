@@ -158,7 +158,9 @@ def vastu_ceiling(norm: NormalizedRequirements, settings, top: int = 200, cap: i
     cols = two_column(hubs, groups, foyer, budget)
     complete = not budget.hit
 
-    est = VastuEstimator("vastu-common", gen.frame, gen.u0, gen.v0, gen.wfp, gen.dfp, gen.plot.footprint, 1, ground=True)
+    # (the user's own profile ranks the candidates: a fixed one would rank them by other zones than the plans are graded on)
+    est = VastuEstimator(norm.preferences.vastu_profile, gen.frame, gen.u0, gen.v0, gen.wfp, gen.dfp, gen.plot.footprint, 1,
+                         ground=True)
     ranked = []
     for tree, extra in bands + cols:
         if time.monotonic() > t0 + 0.4 * time_limit or (cancel and cancel()):

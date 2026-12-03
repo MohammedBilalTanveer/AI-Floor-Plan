@@ -8,6 +8,18 @@
       "port": 8000
     },
     {
+      "name": "backend-offline",
+      "runtimeExecutable": "backend/.venv/Scripts/python.exe",
+      "runtimeArgs": ["-c", "import os; os.environ['LLM_PROVIDER']='rules'; os.environ['OPENAI_API_KEY']=''; os.environ['DATABASE_URL']='sqlite:///backend/.scratch/preview.db'; os.environ['CEILING_CHECK']='false'; import uvicorn; uvicorn.run('app.main:app', port=int(os.environ.get('PORT', '8010')), app_dir='backend')"],
+      "port": 8010
+    },
+    {
+      "name": "frontend-offline",
+      "runtimeExecutable": "backend/.venv/Scripts/python.exe",
+      "runtimeArgs": ["-c", "import os, subprocess; os.environ['VITE_PROXY_TARGET']='http://localhost:8010'; raise SystemExit(subprocess.call('npm --prefix frontend run dev -- --port ' + os.environ.get('PORT', '5180') + ' --strictPort', shell=True))"],
+      "port": 5180
+    },
+    {
       "name": "frontend",
       "runtimeExecutable": "npm",
       "runtimeArgs": ["--prefix", "frontend", "run", "dev"],

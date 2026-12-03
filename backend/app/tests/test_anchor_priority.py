@@ -1,0 +1,147 @@
+"""Planwright's three critical Vastu anchors (vastu-planwright-priority): main entrance NE, kitchen SE, master bedroom
+SW. The profile, the zone-first entrance grade, the anchor report, anchor-first ranking and the fixes that came with it
+(phantom centre floors, the profile endpoint's deep copy, idempotent selection)."""
+import copy
+
+import pytest
+
+from app.domain.geometry import Rect
+from app.planning.selection import anchor_tier, anchors_active, select_final
+from app.rules.anchors import anchor_policy, ranks_by_anchors
+from app.rules.vastu import available_profiles, entrance_grade, load_profile, pada_overrides
+from app.tests.conftest import generate, make_input
+
+PRIORITY = "vastu-planwright-priority"
+FRAME = Rect(x=0, y=0, w=9000, h=9000)
+
+
+def rule(prof: dict, rid: str) -> dict:
+    return next(r for r in prof["rules"] if r["id"] == rid)
+
+
+# ------------------------------------------------------------------------------------------------ the profile
+def test_priority_profile_is_listed_and_declares_the_three_anchors():
+    assert PRIORITY in {p["id"] for p in available_profiles()}
+    prof = load_profile(PRIORITY)
+    pol = anchor_policy(prof)
+    assert ranks_by_anchors(prof) and pol["ranking"] == "lexicographic"
+    targets = {a["id"] if "id" in a else k: a for k, a in pol["anchors"].items()} if isinstance(pol["anchors"], dict) \
+        else {a["anchor"]: a for a in pol["anchors"]}
+    assert {k: v["target"] for k, v in targets.items()} == {"main_entrance": "NE", "kitchen": "SE", "master_bedroom": "SW"}
+    assert rule(prof, "V-ENTRANCE")["preferred"] == ["NE"]
+
+
+def test_legacy_profiles_keep_pada_override_and_do_not_rank_by_anchors():
+    for pid in ("vastu-common", "vastu-detailed"):
+        prof = load_profile(pid)
+        assert pada_overrides(prof) and not ranks_by_anchors(prof)
+    assert not pada_overrides(load_profile(PRIORITY))
+
+
+# ------------------------------------------------------------------------------------------------ entrance grade
+def test_a_good_north_pada_is_not_an_exact_NE_entrance_under_the_priority_profile():
+    """Root cause of the 12.7% NE door rate: a good pada (N3-N5 lie in the N / NW) counted as a met entrance."""
+    common, prio = load_profile("vastu-common"), load_profile(PRIORITY)
+    x, y = 4500.0, 9000.0  # the middle of the north side: zone N, a good pada
+    res_c, zone_c, pada_c, good_c = entrance_grade(common, rule(common, "V-ENTRANCE"), FRAME, x, y, "north")
+    res_p, zone_p, pada_p, good_p = entrance_grade(prio, rule(prio, "V-ENTRANCE"), FRAME, x, y, "north")
+    assert zone_c == zone_p == "N" and good_c and good_p and pada_c == pada_p
+    assert res_c == "met"  # legacy behaviour kept for saved plans
+    assert res_p == "partly_met"  # the zone decides: N is only acceptable
+    res_ne, zone_ne, _, _ = entrance_grade(prio, rule(prio, "V-ENTRANCE"), FRAME, 8200.0, 9000.0, "north")
+    assert zone_ne == "NE" and res_ne == "met"
+
+
+def test_a_SW_door_is_never_rescued_by_a_pada_under_the_priority_profile():
+    prio = load_profile(PRIORITY)
+    res, zone, _, _ = entrance_grade(prio, rule(prio, "V-ENTRANCE"), FRAME, 600.0, 0.0, "south")
+    assert zone == "SW" and res == "not_met"
+
+
+# ------------------------------------------------------------------------------------------------ API copy (VASTU-10)
+def test_profile_endpoint_payload_cannot_mutate_the_cached_profile():
+    from app.api.routes import vastu_profile
+
+    before = copy.deepcopy(load_profile(PRIORITY))
+    payload = vastu_profile(PRIORITY)
+    payload["rules"][0]["weight"] = 999
+    payload["anchor_policy"]["anchors"]["kitchen"]["target"] = "NW"
+    assert load_profile(PRIORITY) == before
+
+
+# ------------------------------------------------------------------------------------------------ generation
+def _brief(facing: str):
+    return make_input(plot={"width": 30, "length": 40, "unit": "ft", "facing": facing, "road_sides": [facing]},
+                      preferences={"vastu_enabled": True, "vastu_profile": PRIORITY, "vastu_strength": "high"})
+
+
+@pytest.fixture(scope="module")
+def north_outcome():
+    return generate(_brief("north"))
+
+
+@pytest.fixture(scope="module")
+def east_outcome():
+    return generate(_brief("east"))
+
+
+def test_north_facing_2bhk_puts_door_NE_kitchen_SE_master_SW(north_outcome):
+    best = north_outcome.candidates[0]
+    a = best.vastu.anchors
+    assert a is not None and a.ranking_active
+    assert a.entrance.actual_zone == "NE" and a.entrance.status == "exact" and a.entrance.accessible_from_road
+    assert {r.anchor: r.dominant_zone for r in a.rooms} == {"kitchen": "SE", "master_bedroom": "SW"}
+    assert a.label == "exact_anchor_match" and a.met == a.total == 3
+
+
+def test_options_are_ordered_anchor_first(east_outcome):
+    main = [c for c in east_outcome.candidates if c.group == "main"]
+    tiers = [anchor_tier(c) for c in main]
+    assert tiers == sorted(tiers)  # never a plan missing more anchors above one missing fewer
+    assert main[0].vastu.anchors.all_met
+
+
+def test_a_better_scoring_plan_missing_an_anchor_never_leads(east_outcome):
+    cands = [c.model_copy(deep=True) for c in east_outcome.candidates if c.group == "main"]
+    assert len(cands) >= 2 and all(anchors_active(c) for c in cands)
+    spoiled = cands[-1]
+    spoiled.score.total = 100.0
+    spoiled.vastu.anchors.violations = 1
+    spoiled.vastu.anchors.deviation_cost = 1.5
+    spoiled.vastu.anchors.all_met = False
+    picked = select_final(cands, 4)
+    assert picked[0] is not spoiled
+    mains = [c for c in picked if c.group == "main"]
+    assert spoiled not in mains[:-1] or all(anchor_tier(c) >= (1, 0) for c in mains[mains.index(spoiled):])
+
+
+def test_selecting_the_same_plans_twice_adds_each_note_once(east_outcome):
+    """I-8: select_final runs again on held arrangements; its notes must not pile up."""
+    cands = [c.model_copy(deep=True) for c in east_outcome.candidates]
+    once = select_final(cands, 4)
+    snap = [(c.label, list(c.highlights), list(c.ranking), list(c.compromises)) for c in once]
+    twice = select_final(list(once), 4)
+    assert [(c.label, list(c.highlights), list(c.ranking), list(c.compromises)) for c in twice] == snap
+
+
+def test_unreachable_NE_entrance_is_reported_infeasible_not_exact():
+    out = generate(_brief("west"))
+    a = out.candidates[0].vastu.anchors
+    assert a.entrance.status == "infeasible" and not a.entrance.target_accessible
+    assert a.label != "exact_anchor_match" and a.conflicts
+
+
+# ------------------------------------------------------------------------------------------------ B14
+def test_a_flat_masters_attached_bath_is_named_master_bath():
+    from app.services.requirements import validate_requirements
+
+    floor = [{"type": "living"}, {"type": "kitchen"}, {"type": "bedroom", "count": 2, "attached_bathroom": True}]
+    inp = make_input(plot={"width": 40, "length": 60, "unit": "ft", "facing": "east", "road_sides": ["east"]},
+                     building={"floors": 2, "house_type": "flats_per_floor"},
+                     floors=[{"level": 0, "rooms": floor}, {"level": 1, "rooms": floor}])
+    v = validate_requirements(inp)
+    assert v.normalized is not None, (v.questions, v.findings)
+    for f in v.normalized.floors:
+        master = next(r for r in f.rooms if r.is_master)
+        baths = [r for r in f.rooms if r.attached_to == master.id]
+        assert baths and all(b.name == "Master Bath" for b in baths)

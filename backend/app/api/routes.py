@@ -1,6 +1,9 @@
 """HTTP API (/api/v1). Contracts are documented through OpenAPI at /docs."""
 from __future__ import annotations
 
+import copy
+import json
+
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from pydantic import BaseModel, Field
@@ -19,6 +22,8 @@ from app.drawing.svg import render_building_svg, render_floor_svg
 from app.persistence.store import Store
 from app.rules.vastu import available_profiles, load_profile
 from app.schemas.requirements import RequirementsInput, RequirementsValidation
+from app.schemas.layout_strategy import LayoutStrategy
+from app.services import vastu_recommendations as VR
 from app.services.edits import EditRequest, apply_edit
 from app.services.jobs import JobManager
 from app.services.parsing import ParseRequest, ParseResponse, provider_ready, make_parser, parse_prompt
@@ -81,14 +86,17 @@ async def capabilities(settings: Settings = Depends(get_settings_dep)) -> dict:
         "auth": {"providers": ["password"] + (["google"] if settings.google_client_id else []),
                  "google_client_id": settings.google_client_id, "otp": False},
         "features": {"editing": ["rename_room", "swap_rooms", "move_wall"], "multi_floor": True,
-                     "jurisdiction_rules": False, "lift": True, **{k: False for k in FEATURES_COMING}},
+                     "jurisdiction_rules": False, "lift": True, "ai_vastu_guided": True,
+                     **{k: False for k in FEATURES_COMING}},
+        "vastu_default_profile": "vastu-planwright-priority",
     }
 
 
 @router.get("/vastu/profiles/{profile_id}", tags=["rules"])
 def vastu_profile(profile_id: str) -> dict:
     try:
-        return load_profile(profile_id)
+        # a copy: the profile is cached for the whole process and the planner reads it, so no caller may change it
+        return copy.deepcopy(load_profile(profile_id))
     except KeyError:
         raise AppError(ErrorCode.NOT_FOUND, "Unknown Vastu profile.", 404)
 
@@ -320,3 +328,124 @@ def export_plan(plan_id: str, fmt: str, version: int | None = Query(None, ge=1),
     return Response(content, media_type=media,
                     headers={"Content-Disposition": f'attachment; filename="{base}.{ext}"',
                              "X-Plan-Version": str(row["version"])})
+
+
+# ---------------------------------------------------------------- AI-guided Vastu placement
+class RecommendRequest(BaseModel):
+    provider: str = Field("auto", pattern="^(auto|openai|ollama|rules)$")
+
+
+class GuidedRequest(BaseModel):
+    recommendation_id: str = Field(max_length=64)
+    # the strategy as the user accepted it (they may have edited zones on the review cards); validated again here
+    strategy: dict | None = None
+
+
+class FeedbackRequest(BaseModel):
+    rating: int = Field(ge=1, le=5)
+    comment: str | None = Field(None, max_length=500)
+
+
+def _job_requirements(store: Store, job_id: str, user: UserPublic) -> tuple[dict, RequirementsInput]:
+    job = _own(store.get_job(job_id), user)
+    if not job or not job.get("requirements"):
+        raise AppError(ErrorCode.NOT_FOUND, "Job not found.", 404)
+    try:
+        return job, RequirementsInput.model_validate(job["requirements"])
+    except ValueError:
+        raise AppError(ErrorCode.INVALID_INPUT, "This job's requirements can no longer be read.", 422)
+
+
+def _rec_public(rec: dict) -> dict:
+    return {k: v for k, v in rec.items() if k != "owner_id"}
+
+
+@router.post("/jobs/{job_id}/vastu-recommendations", tags=["ai-vastu"], status_code=201,
+             dependencies=[Depends(rate_limit)])
+async def vastu_recommendations(job_id: str, body: RecommendRequest | None = None,
+                                settings: Settings = Depends(get_settings_dep), store: Store = Depends(get_store),
+                                user: UserPublic = Depends(current_user)) -> dict:
+    """Step 1 of AI-guided placement: a structured, validated strategy (zones, areas, adjacencies, conflicts) for this
+    job's brief. Recommends only: nothing is planned until the user accepts it. Works without any AI key (rules)."""
+    job, inp = _job_requirements(store, job_id, user)
+    rec = await VR.recommend(inp, settings, (body or RecommendRequest()).provider)
+    saved = store.create_recommendation(job_id, job.get("project_id"), user.id, rec)
+    return {**_rec_public(saved), "brief": rec["brief"]}
+
+
+@router.get("/jobs/{job_id}/vastu-recommendations", tags=["ai-vastu"])
+def list_vastu_recommendations(job_id: str, store: Store = Depends(get_store),
+                               user: UserPublic = Depends(current_user)) -> list[dict]:
+    _job_requirements(store, job_id, user)
+    return [_rec_public(r) for r in store.recommendations_for_job(job_id) if r["owner_id"] == user.id]
+
+
+@router.post("/jobs/{job_id}/ai-vastu-guided", tags=["ai-vastu"], status_code=202, dependencies=[Depends(rate_limit)])
+def ai_vastu_guided(job_id: str, body: GuidedRequest, idempotency_key: str | None = Header(None, max_length=100),
+                    jobs: JobManager = Depends(get_jobs), store: Store = Depends(get_store),
+                    user: UserPublic = Depends(current_user)) -> dict:
+    """Step 2: the user accepted a strategy. The deterministic engine plans the same brief with the anchor-priority
+    profile and the strategy's zones; the plans are validated and graded like any other."""
+    job, inp = _job_requirements(store, job_id, user)
+    rec = _own(store.get_recommendation(body.recommendation_id), user)
+    if not rec or rec["job_id"] != job_id:
+        raise AppError(ErrorCode.NOT_FOUND, "Recommendation not found.", 404)
+    if rec["status"] != "proposed":
+        if rec.get("guided_job_id"):  # (a repeated click: the job it already started)
+            return {"job_id": rec["guided_job_id"], "state": "queued", "recommendation_id": rec["id"]}
+        raise AppError(ErrorCode.INPUT_CONFLICT, "This recommendation was already answered.", 409)
+    brief = VR.strategy_brief(inp)
+    strategy, notes = VR.validate_strategy(body.strategy or rec["strategy"], brief)
+    if not store.accept_recommendation(rec["id"], strategy.model_dump(mode="json")):
+        raise AppError(ErrorCode.INPUT_CONFLICT, "This recommendation was already answered.", 409)
+    guided = VR.guided_requirements(inp, strategy)
+    try:
+        follow = jobs.submit(guided, job.get("project_id"),
+                             f"{user.id}:{idempotency_key}" if idempotency_key else None, owner_id=user.id)
+    except BaseException:
+        store.set_recommendation(rec["id"], status="proposed")  # (busy: the user may try again)
+        raise
+    store.set_recommendation(rec["id"], guided_job_id=follow["id"], notes_json=json.dumps([*rec["notes"], *notes]))
+    return {"job_id": follow["id"], "state": follow["state"], "recommendation_id": rec["id"]}
+
+
+@router.post("/vastu-recommendations/{rec_id}/reject", tags=["ai-vastu"])
+def reject_vastu_recommendation(rec_id: str, store: Store = Depends(get_store),
+                                user: UserPublic = Depends(current_user)) -> dict:
+    rec = _own(store.get_recommendation(rec_id), user)
+    if not rec:
+        raise AppError(ErrorCode.NOT_FOUND, "Recommendation not found.", 404)
+    if rec["status"] == "proposed":
+        store.set_recommendation(rec_id, status="rejected")
+    return _rec_public(store.get_recommendation(rec_id))  # type: ignore[arg-type]
+
+
+@router.get("/vastu-recommendations/{rec_id}", tags=["ai-vastu"])
+def get_vastu_recommendation(rec_id: str, store: Store = Depends(get_store),
+                             user: UserPublic = Depends(current_user)) -> dict:
+    """The recommendation, and once its guided job has plans, recommended against actual on the first option."""
+    rec = _own(store.get_recommendation(rec_id), user)
+    if not rec:
+        raise AppError(ErrorCode.NOT_FOUND, "Recommendation not found.", 404)
+    out = {**_rec_public(rec), "comparison": None, "guided_job_state": None}
+    if rec.get("guided_job_id"):
+        gj = store.get_job(rec["guided_job_id"]) or {}
+        out["guided_job_state"] = gj.get("state")
+        cands = ((gj.get("result") or {}).get("candidates") or []) if gj.get("state") == "completed" else []
+        if cands:
+            row = store.get_plan(cands[0]["plan_id"])
+            if row:
+                strategy = LayoutStrategy.model_validate(rec["strategy"])
+                out["comparison"] = {"plan_id": row["plan_id"], "version": row["version"],
+                                     **VR.compare(strategy, Candidate.model_validate(row["candidate"]))}
+    return out
+
+
+@router.post("/vastu-recommendations/{rec_id}/feedback", tags=["ai-vastu"])
+def vastu_recommendation_feedback(rec_id: str, body: FeedbackRequest, store: Store = Depends(get_store),
+                                  user: UserPublic = Depends(current_user)) -> dict:
+    rec = _own(store.get_recommendation(rec_id), user)
+    if not rec:
+        raise AppError(ErrorCode.NOT_FOUND, "Recommendation not found.", 404)
+    store.set_recommendation(rec_id, feedback=body.model_dump())
+    return {"ok": True}

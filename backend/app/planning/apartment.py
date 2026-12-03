@@ -296,7 +296,7 @@ class ApartmentPlanner:
         name = "First Floor" if storeys == 2 else f"Typical Floor (floors 1–{storeys - 1})"
         prefs = self.req.preferences
         floor = build_floor(1, name, rooms, cells, plot, gen.wall, floors=storeys, vastu=prefs.vastu_enabled,
-                            ventilation=prefs.ventilation_priority)
+                            ventilation=prefs.ventilation_priority, vastu_profile=prefs.vastu_profile)
         floor.repeats = storeys - 1
         return floor, required
 
@@ -359,7 +359,8 @@ class ApartmentPlanner:
             cells[rid] = gen._cells_world({rid: cell}, False)[rid]
         prefs = self.req.preferences
         floor = build_floor(0, "Ground Floor (stilt parking)", rooms, cells, plot, gen.wall, floors=storeys,
-                            vastu=prefs.vastu_enabled, ventilation=prefs.ventilation_priority)
+                            vastu=prefs.vastu_enabled, ventilation=prefs.ventilation_priority,
+                            vastu_profile=prefs.vastu_profile)
         return floor, [r.id for r in rooms]
 
     # ------------------------------------------------------------------ main

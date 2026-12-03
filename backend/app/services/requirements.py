@@ -180,6 +180,16 @@ def validate_requirements(inp: RequirementsInput) -> RequirementsValidation:
                + ("parking" if inp.building.parking else "stores")
                + " with the entrance lobby and staircase; your floors start on the first floor.", "building.basement_level")
 
+    if inp.preferences.vastu_enabled:
+        from app.rules.vastu import load_profile
+
+        try:
+            load_profile(inp.preferences.vastu_profile)
+        except KeyError:  # (an unknown profile once failed the job with an internal error, after the queue)
+            findings.append(Finding(code="INVALID_INPUT", severity="fail", category="program",
+                                    message=f"Unknown Vastu profile '{inp.preferences.vastu_profile}'.",
+                                    suggestion="Choose one of the Vastu profiles the app lists."))
+
     plot = inp.plot
     # ---------------------------------------------------------------- plot
     # irregular plots: the corner points give the size (their bounding box); the house is fitted later
@@ -643,17 +653,38 @@ def _make_flats(norm_floors: list[NormalizedFloor], findings: list[Finding], ass
         if beds and not any(b.is_master for b in beds):
             master = next((b for b in beds if any(x.attached_to == b.id for x in f.rooms)), beds[0])
             master.is_master, master.name = True, "Master Bedroom"
+            _master_suite(master, f.rooms, resize=False)  # (B14: the flat's master bath is named as a house's)
     assume("flats", "Separate flats: each floor is its own flat with its own front door, off a common lobby beside "
                     "the staircase; the building entrance opens into the ground-floor lobby.", "building.house_type")
+
+
+def _master_suite(master, rooms, resize: bool = True) -> None:
+    """A designated master bedroom: its attached bath is the "Master Bath", and (``resize``) it is sized as a master.
+    (Flats on a builder floor keep their sizes: the floor's room sizes were planned before.)"""
+    for x in rooms:
+        if x.attached_to == master.id:
+            x.name = "Master Bath"
+    if not resize:
+        return
+    master.spec = master.spec.model_copy(update={
+        "target_area_m2": max(master.spec.target_area_m2, MASTER_TARGET_M2),
+        "min_area_m2": max(master.spec.min_area_m2, MASTER_MIN_M2),
+        "min_long_mm": max(master.spec.min_long_mm, CATALOG["bedroom"].min_long_mm)})
 
 
 def effective_preferences(prefs):
     """The preferences the engine plans with: the Vastu placements the user marked as most important travel in the
     profile key ("vastu-common+kitchen,master_bedroom"), so every part of the engine that loads the profile weighs them
     double (rules/vastu.load_profile)."""
-    if not prefs.vastu_focus or "+" in prefs.vastu_profile:
-        return prefs
-    return prefs.model_copy(update={"vastu_profile": f"{prefs.vastu_profile}+{','.join(sorted(set(prefs.vastu_focus)))}"})
+    from app.rules.vastu import guidance_key
+
+    profile = prefs.vastu_profile
+    if prefs.vastu_focus and "+" not in profile and "~" not in profile:
+        profile = f"{profile}+{','.join(sorted(set(prefs.vastu_focus)))}"
+    if prefs.vastu_guidance and "~" not in profile:
+        # an accepted AI-guided strategy travels in the profile key too, so every part of the engine steers by it
+        profile += guidance_key([(g.room_type, list(g.zones)) for g in prefs.vastu_guidance])
+    return prefs if profile == prefs.vastu_profile else prefs.model_copy(update={"vastu_profile": profile})
 
 
 def stair_core(inp, floors: int | None) -> bool:
@@ -763,10 +794,7 @@ def _apartment(inp: RequirementsInput, floors: int, unit: str, fp_dims: tuple[fl
     if beds and not any(r.is_master for r in beds):
         master = next((r for r in beds if any(x.attached_to == r.id for x in flat.rooms)), beds[0])
         master.is_master, master.name = True, "Master Bedroom"
-        master.spec = master.spec.model_copy(update={
-            "target_area_m2": max(master.spec.target_area_m2, MASTER_TARGET_M2),
-            "min_area_m2": max(master.spec.min_area_m2, MASTER_MIN_M2),
-            "min_long_mm": max(master.spec.min_long_mm, CATALOG["bedroom"].min_long_mm)})
+        _master_suite(master, flat.rooms)
     lifts, stairs, notes = apartment_core(floors, n, b.lift)
     for i, note in enumerate(notes):
         assume(f"apartment_core_{i}", note, "building.lift")

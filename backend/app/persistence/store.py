@@ -55,6 +55,24 @@ CREATE TABLE IF NOT EXISTS plans (
   owner_id TEXT,
   PRIMARY KEY (plan_id, version)
 );
+CREATE TABLE IF NOT EXISTS layout_recommendations (
+  id TEXT PRIMARY KEY,
+  job_id TEXT NOT NULL,
+  project_id TEXT,
+  owner_id TEXT,
+  status TEXT NOT NULL,
+  provider TEXT NOT NULL,
+  model TEXT,
+  prompt_version TEXT,
+  strategy_json TEXT NOT NULL,
+  notes_json TEXT,
+  fallback TEXT,
+  guided_job_id TEXT,
+  feedback_json TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_recs_job ON layout_recommendations(job_id);
 CREATE INDEX IF NOT EXISTS idx_plans_project ON plans(project_id);
 CREATE INDEX IF NOT EXISTS idx_jobs_project ON jobs(project_id);
 """
@@ -217,6 +235,7 @@ class Store:
     def delete_project(self, pid: str) -> bool:
         with self.db.tx() as tx:
             deleted = tx.run("DELETE FROM projects WHERE id=?", (pid,))
+            tx.run("DELETE FROM layout_recommendations WHERE project_id=?", (pid,))
             tx.run("DELETE FROM plans WHERE project_id=?", (pid,))
             tx.run("DELETE FROM jobs WHERE project_id=?", (pid,))
         return deleted > 0
@@ -286,6 +305,63 @@ class Store:
 
     def plan_versions(self, plan_id: str) -> list[dict]:
         return self._all("SELECT version, created_at, note FROM plans WHERE plan_id=? ORDER BY version", (plan_id,))
+
+
+    def reconcile_interrupted_jobs(self) -> int:
+        """Jobs left queued or running by a process that stopped (a restart, a crash): failed, with an error that says
+        so and can be retried. Plans already saved stay saved. Run once at start-up, by the only process that runs jobs."""
+        err = json.dumps({"code": "JOB_INTERRUPTED", "retryable": True,
+                          "message": "The server restarted while this plan was being generated. Please generate it again."})
+        return self._exec("UPDATE jobs SET state='failed', error_json=?, updated_at=? WHERE state NOT IN "
+                          "('completed','failed','cancelled','needs_clarification')", (err, now()))
+
+    # ------------------------------------------------------------ AI-guided Vastu recommendations
+    REC_STATES = ("proposed", "accepted", "rejected")
+
+    def create_recommendation(self, job_id: str, project_id: str | None, owner_id: str | None, rec: dict) -> dict:
+        rid = uuid.uuid4().hex
+        ts = now()
+        self._exec("INSERT INTO layout_recommendations(id,job_id,project_id,owner_id,status,provider,model,prompt_version,"
+                   "strategy_json,notes_json,fallback,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                   (rid, job_id, project_id, owner_id, "proposed", rec["provider"], rec.get("model"),
+                    rec.get("prompt_version"), json.dumps(rec["strategy"]), json.dumps(rec.get("notes") or []),
+                    rec.get("fallback"), ts, ts))
+        return self.get_recommendation(rid)  # type: ignore[return-value]
+
+    def get_recommendation(self, rid: str) -> dict | None:
+        row = self._one("SELECT * FROM layout_recommendations WHERE id=?", (rid,))
+        return _rec(row) if row else None
+
+    def recommendations_for_job(self, job_id: str) -> list[dict]:
+        return [_rec(r) for r in self._all(
+            "SELECT * FROM layout_recommendations WHERE job_id=? ORDER BY created_at DESC LIMIT 20", (job_id,))]
+
+    def accept_recommendation(self, rid: str, strategy: dict, guided_job_id: str | None = None) -> bool:
+        """Proposed -> accepted, once (two clicks cannot both start a guided job). The accepted strategy (the user may
+        have edited it) replaces the proposed one."""
+        n = self._exec("UPDATE layout_recommendations SET status='accepted', strategy_json=?, guided_job_id=?, updated_at=?"
+                       " WHERE id=? AND status='proposed'", (json.dumps(strategy), guided_job_id, now(), rid))
+        return n > 0
+
+    def set_recommendation(self, rid: str, **fields: Any) -> None:
+        sets, args = [], []
+        for k, v in fields.items():
+            if k in ("feedback",):
+                k, v = f"{k}_json", json.dumps(v)
+            sets.append(f"{k}=?")
+            args.append(v)
+        sets.append("updated_at=?")
+        args += [now(), rid]
+        self._exec(f"UPDATE layout_recommendations SET {', '.join(sets)} WHERE id=?", tuple(args))
+
+
+def _rec(r: dict) -> dict:
+    return {"id": r["id"], "job_id": r["job_id"], "project_id": r["project_id"], "owner_id": r["owner_id"],
+            "status": r["status"], "provider": r["provider"], "model": r["model"], "prompt_version": r["prompt_version"],
+            "strategy": json.loads(r["strategy_json"]), "notes": json.loads(r["notes_json"] or "[]"),
+            "fallback": r["fallback"], "guided_job_id": r["guided_job_id"],
+            "feedback": json.loads(r["feedback_json"]) if r["feedback_json"] else None,
+            "created_at": r["created_at"], "updated_at": r["updated_at"]}
 
 
 def _project(r: dict) -> dict:

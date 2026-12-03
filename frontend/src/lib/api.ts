@@ -1,7 +1,7 @@
 // Typed API client. Base URL comes from VITE_API_BASE_URL (default: same-origin /api/v1).
 import type {
   AuthResult, Capabilities, EditCommand, Job, ParseResponse, PlanResponse, Project, RequirementsInput,
-  RequirementsValidation,
+  RequirementsValidation, LayoutStrategy, VastuRecommendation,
 } from "./types";
 import { looksAsleep, server, wakeServer } from "./server";
 
@@ -162,6 +162,24 @@ export const api = {
     request<{ job_id: string; state: string }>(`/jobs/${jobId}/free-placement`, {
       method: "POST",
       headers: { "Idempotency-Key": idempotencyKey },
+    }),
+  /** AI-guided Vastu placement, step 1: a structured strategy for this job's brief (zones, areas, conflicts). The
+   *  server talks to the model; no key ever reaches the browser. Works without a key (rules strategy). */
+  vastuRecommend: (jobId: string, provider: "auto" | "openai" | "ollama" | "rules" = "auto") =>
+    request<VastuRecommendation>(`/jobs/${jobId}/vastu-recommendations`, {
+      method: "POST", body: JSON.stringify({ provider }), timeoutMs: 100000,
+    }),
+  /** Step 2: the user accepted the strategy; the deterministic engine plans it (a follow-up job). */
+  vastuGuided: (jobId: string, recommendationId: string, idempotencyKey: string, strategy?: LayoutStrategy) =>
+    request<{ job_id: string; state: string; recommendation_id: string }>(`/jobs/${jobId}/ai-vastu-guided`, {
+      method: "POST", body: JSON.stringify({ recommendation_id: recommendationId, strategy }),
+      headers: { "Idempotency-Key": idempotencyKey },
+    }),
+  vastuRecommendation: (id: string) => request<VastuRecommendation>(`/vastu-recommendations/${id}`),
+  vastuReject: (id: string) => request<VastuRecommendation>(`/vastu-recommendations/${id}/reject`, { method: "POST" }),
+  vastuFeedback: (id: string, rating: number, comment?: string) =>
+    request<{ ok: boolean }>(`/vastu-recommendations/${id}/feedback`, {
+      method: "POST", body: JSON.stringify({ rating, comment }),
     }),
   job: (id: string) => request<Job>(`/jobs/${id}`),
   cancelJob: (id: string) => request<{ cancelled: boolean }>(`/jobs/${id}/cancel`, { method: "POST" }),

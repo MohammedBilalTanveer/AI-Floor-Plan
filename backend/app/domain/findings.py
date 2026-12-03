@@ -76,6 +76,75 @@ class VastuOutcome(BaseModel):
     conflict: str | None = None
 
 
+AnchorStatus = Literal["exact", "compromise", "not_met", "infeasible", "not_evaluated"]
+
+
+class EntranceAnchor(BaseModel):
+    """The main door against the exact north-east target, measured on the built geometry (rules/anchors.py). The zone
+    and the pada are separate fields: a good pada never makes a door outside the target zone exact."""
+    scope: Literal["building_main_door", "plot_gate", "unit_entry_door"] = "building_main_door"
+    unit: str | None = None
+    level: int = 0
+    opening_id: str | None = None
+    point_mm: tuple[float, float] | None = None  # the door's centre (world frame) as graded
+    target_zone: str = "NE"
+    actual_zone: str | None = None
+    boundary_side: str | None = None
+    pada: int | None = None
+    good_pada: bool = False
+    accessible_from_road: bool | None = None  # the door's side is a road (or confirmed side-entrance) side
+    target_accessible: bool = True  # an accessible side reaches the target zone at all
+    accessible_sides: list[str] = Field(default_factory=list)
+    general_rule_status: str | None = None  # the active profile's V-ENTRANCE outcome (met / partly_met / not_met)
+    status: AnchorStatus = "not_evaluated"
+    exact_target_met: bool = False
+    reason: str = ""
+
+
+class RoomAnchor(BaseModel):
+    """A kitchen or master bedroom against its exact target zone, from its actual geometry in the frame it is graded in."""
+    anchor: Literal["kitchen", "master_bedroom"]
+    room_id: str
+    room_name: str
+    unit: str | None = None
+    level: int
+    target_zone: str
+    secondary_zones: list[str] = Field(default_factory=list)
+    centre_zone: str | None = None
+    dominant_zone: str | None = None
+    target_share_pct: float = 0.0  # share of the room's clear area in the target zone
+    secondary_share_pct: float = 0.0
+    avoid_share_pct: float = 0.0
+    capacity_share_pct: float = 100.0  # the most a room of this size could have in the target zone of this frame
+    required_share_pct: float = 50.0  # what counts as exact here: the policy share, or the capacity when smaller
+    master_source: Literal["user", "inferred", "not_applicable"] = "not_applicable"
+    open_kitchen: bool = False
+    counter_zone: str | None = None  # an open kitchen: where its cooking counter can stand (reported apart)
+    status: AnchorStatus = "not_evaluated"
+    exact_target_met: bool = False
+    reason: str = ""
+
+
+class AnchorReport(BaseModel):
+    """The three Planwright critical anchors (main entrance NE, kitchen SE, master bedroom SW), separate from the
+    active profile's general Vastu grade: "General Vastu: met" and "anchor: not met" can both be true."""
+    policy_id: str = "planwright-vastu-priority"
+    policy_version: str = "1.0.0"
+    profile_id: str | None = None
+    ranking_active: bool = False  # the active profile ranks plans anchor-first (vastu-planwright-priority)
+    frame: dict | None = None  # the zone frame the anchors were measured in (world mm), for overlays and exports
+    entrance: EntranceAnchor | None = None
+    rooms: list[RoomAnchor] = Field(default_factory=list)
+    met: int = 0  # anchors met exactly
+    feasible: int = 0  # anchors that can be met at all on this plot (inaccessible targets excluded)
+    total: int = 0  # anchors evaluated
+    violations: int = 0  # feasible anchors not met exactly
+    deviation_cost: float = 0.0  # 0 = every anchor exact; grows with each compromise / miss and missing share
+    all_met: bool = False
+    label: str | None = None  # exact_anchor_match / anchor_compromise / best_feasible / functional_alternative
+    conflicts: list[str] = Field(default_factory=list)
+
+
 class VastuReport(BaseModel):
     enabled: bool
     profile_id: str | None = None
@@ -91,6 +160,13 @@ class VastuReport(BaseModel):
     conflicts: list[str] = Field(default_factory=list)
     # every placement not met, then every one partly met, in words ({outcome, title, text}): stated openly with the plan
     gaps: list[dict[str, str]] = Field(default_factory=list)
+    # the NE entrance / SE kitchen / SW master bedroom anchors measured on this plan (rules/anchors.py); None on plans
+    # saved before anchors were reported
+    anchors: AnchorReport | None = None
+    # the zone frames the outcomes were graded in: {"unit": ..., "x", "y", "w", "h"} (world mm); one per home when
+    # each home of a multi-home building is graded over its own part (overlays draw these, not a guess)
+    frames: list[dict] = Field(default_factory=list)
+    orientation_assumed: bool = True  # plot edges taken as facing the cardinal directions (no true-north rotation)
     disclaimer: str = (
         "Vastu is applied as a user-selected design preference using a simplified 3x3 "
         "directional grid over the house (building footprint). Interpretations vary between practitioners; "

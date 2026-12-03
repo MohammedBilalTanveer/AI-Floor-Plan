@@ -183,6 +183,19 @@ SWAP_LIMITS_HIGH = (8, 3, 20)
 SWAP_MIN_GAIN = 0.02  # the estimated Vastu gain (on a -1..1 scale) a swap must promise to be solved
 
 
+PRIORITY_RANK = {"low": 0, "medium": 1, "high": 2}
+
+
+def removal_hint(rooms) -> list:
+    """The one room a "Try without ..." hint names (I-1): an optional room before a required one, then the lowest
+    priority (by rank, never alphabetically: "high" sorts before "low"), then the largest target area. Only rooms of the
+    kinds a family can do without or shrink; none when there is no such room."""
+    pool = [r for r in rooms if r.type in ("bedroom", "study", "pooja", "store", "utility")]
+    return sorted(pool, key=lambda r: (bool(getattr(r.spec, "required", True)),
+                                       PRIORITY_RANK.get(getattr(r.spec, "priority", "medium"), 1),
+                                       -r.spec.target_area_m2, r.id))[:1]
+
+
 class GenerationCancelled(Exception):
     pass
 
@@ -493,6 +506,17 @@ def ground_roots(rooms: list[RoomInstance], entrance: RoomInstance | None) -> se
 
 
 class LayoutGenerator:
+    @property
+    def deadline(self) -> float:
+        """When this search stops. Never later than the job's own end (``Settings.job_deadline_at``), however often a
+        step of the search gives itself a fresh budget (the sized tries, retries, the whole plot's own search)."""
+        return self._deadline
+
+    @deadline.setter
+    def deadline(self, value: float) -> None:
+        hard = self.s.job_deadline_at
+        self._deadline = min(value, hard) if hard else value
+
     def __init__(self, req: NormalizedRequirements, settings: Settings,
                  cancel: Callable[[], bool] | None = None,
                  progress: Callable[[str, dict], None] | None = None,
@@ -1073,7 +1097,7 @@ class LayoutGenerator:
                     floor = build_floor(level, floor_name(level), rooms_try, cells, self.plot, self.wall,
                                         floors=n_floors, vastu=self.req.preferences.vastu_enabled,
                                         ventilation=self.req.preferences.ventilation_priority, lowest=self.lowest,
-                                        steer=self._steer)
+                                        steer=self._steer, vastu_profile=self.req.preferences.vastu_profile)
                     tmp = self._plan([floor], GeneratorInfo(), [])
                     fails = [x for x in validate_floor(tmp, floor, n_floors + (self.lowest < 0)) if x.severity == "fail"]
                     if not fails:
@@ -1265,7 +1289,7 @@ class LayoutGenerator:
         floor = build_floor(level, floor_name(level), new_rooms, self._cells_world(cells_g, below.mirrored), self.plot,
                             self.wall, floors=n_floors, vastu=self.req.preferences.vastu_enabled,
                             ventilation=self.req.preferences.ventilation_priority, lowest=self.lowest,
-                                        steer=self._steer)
+                                        steer=self._steer, vastu_profile=self.req.preferences.vastu_profile)
         tmp = self._plan([floor], GeneratorInfo(), [])
         if any(x.severity == "fail" for x in validate_floor(tmp, floor, n_floors + (self.lowest < 0))):
             return None
@@ -1705,7 +1729,7 @@ class LayoutGenerator:
             floor = build_floor(fc.level, floor_name(fc.level), rooms, self._cells_world(cells_g, fc.mirrored), self.plot,
                                 self.wall, floors=n_floors, vastu=self.req.preferences.vastu_enabled,
                                 ventilation=self.req.preferences.ventilation_priority, lowest=self.lowest,
-                                        steer=self._steer)
+                                        steer=self._steer, vastu_profile=self.req.preferences.vastu_profile)
             tmp = self._plan([floor], GeneratorInfo(), [])
             if any(x.severity == "fail" for x in validate_floor(tmp, floor, n_floors + (self.lowest < 0))):
                 out.append(fc)
@@ -1779,7 +1803,7 @@ class LayoutGenerator:
                             cells[rid] = r.rect if tag == "a" else placed(r.rect, mode)
                     floors.append(build_floor(fl.level, fl.name, rooms, cells, plot, self.wall, floors=above,
                                               vastu=prefs.vastu_enabled, ventilation=prefs.ventilation_priority,
-                                              lowest=lowest))
+                                              lowest=lowest, steer=self._steer, vastu_profile=prefs.vastu_profile))
                 plan = BuildingPlan(
                     id=uuid.uuid4().hex, title=self.req.project_name, house_type="twin", plot=plot, wall_spec=self.wall,
                     floors=floors, display_unit=self.unit, generator=hp.generator.model_copy(update={"family": f"twin-{mode}"}),
@@ -2127,8 +2151,7 @@ class LayoutGenerator:
                                        "or an independent house without stilt parking, can help.")
             elif any(r.type == "parking" for r in rooms):
                 suggestions.append("Remove parking or mark it 'if feasible' (it needs about 2.7 × 5.0 m).")
-            biggest = sorted((r for r in rooms if r.type in ("bedroom", "study", "pooja", "store", "utility")),
-                             key=lambda r: r.spec.priority)[:1]
+            biggest = removal_hint(rooms)
             for r in biggest if not stilt else ():
                 suggestions.append(f"Try without '{r.name}' on {floor_name(lvl)} or lower its target size.")
         kitchens = sorted(lvl for lvl, rooms in floors_req.items() if any(r.type == "kitchen" for r in rooms))

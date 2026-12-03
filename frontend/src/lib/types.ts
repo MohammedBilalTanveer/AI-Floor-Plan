@@ -309,7 +309,9 @@ export interface Candidate {
 export interface CandidateSummary {
   plan_id: string; version: number; label: string; rank: number; score: CandidateScore; valid: boolean;
   validation_counts: Partial<Record<Severity, number>>;
-  vastu: { enabled: boolean; score: number | null; met: number; partly_met: number; not_met: number; total: number; gaps?: VastuGap[] };
+  vastu: { enabled: boolean; score: number | null; met: number; partly_met: number; not_met: number; total: number; gaps?: VastuGap[];
+    /** the three critical anchors (vastu-planwright-priority): main entrance NE, kitchen SE, master bedroom SW */
+    anchors?: AnchorSummary | null };
   highlights: string[]; compromises: string[]; family: string;
   ranking?: string[];
   /** "alternative": shown apart, a better layout that breaks more Vastu placements than the main options */
@@ -366,6 +368,52 @@ export interface Project {
   id: string; name: string; created_at: string; updated_at: string; status: string;
   requirements: RequirementsInput | null;
   summary: null | { plot: string; facing: string; floors: number; best_plan_id: string; best_score: number; candidates: number; last_job_id: string };
+}
+
+export type AnchorStatus = "exact" | "compromise" | "not_met" | "infeasible" | "not_evaluated";
+export type AnchorLabel = "exact_anchor_match" | "anchor_compromise" | "best_feasible" | "functional_alternative";
+export interface AnchorItem {
+  anchor: "main_entrance" | "kitchen" | "master_bedroom";
+  label: string; target: string; actual: string | null; status: AnchorStatus; reason?: string | null;
+  share_pct?: number; level?: number; inferred?: boolean;
+}
+export interface AnchorSummary {
+  label: AnchorLabel; met: number; total: number; feasible: number; ranking_active: boolean;
+  items: AnchorItem[]; conflicts: string[];
+}
+
+/** AI-guided Vastu placement: a strategy names zones only (never coordinates or drawings). */
+export type VastuZone = "NW" | "N" | "NE" | "W" | "C" | "E" | "SW" | "S" | "SE";
+export interface LayoutStrategy {
+  strategy_version: string;
+  summary: string;
+  entrance: { target_zone: VastuZone; side?: string | null; reason: string };
+  zones: { room_type: string; room_name?: string | null; level: number; target_zone: VastuZone; secondary_zones: VastuZone[];
+    avoid_zones: VastuZone[]; priority: "critical" | "high" | "medium" | "low"; reason: string }[];
+  areas: { room_type: string; target_m2: number; reason: string }[];
+  adjacencies: { a: string; b: string; relation: "adjacent" | "near" | "apart"; reason: string }[];
+  conflicts: { description: string; affected: string[]; resolution: string }[];
+  alternatives: { title: string; detail: string }[];
+  confidence: number;
+}
+export interface VastuRecommendation {
+  id: string; job_id: string; project_id: string | null;
+  status: "proposed" | "accepted" | "rejected";
+  provider: string; model: string | null; prompt_version: string | null;
+  strategy: LayoutStrategy; notes: string[]; fallback: string | null;
+  guided_job_id: string | null; feedback: { rating: number; comment?: string | null } | null;
+  created_at: string; updated_at: string;
+  comparison?: StrategyComparison | null; guided_job_state?: string | null;
+}
+export interface StrategyComparison {
+  plan_id: string; version: number;
+  rooms: { room_type: string; recommended: VastuZone; secondary?: VastuZone[]; actual: string | string[] | null;
+    target_share_pct?: number; status: "followed" | "secondary" | "not_followed" | "missing"; priority: string;
+    room_names: string[]; vastu_grade?: string | string[] | null }[];
+  entrance: { recommended: VastuZone; actual: string | null; status: AnchorStatus; reason: string | null };
+  followed: number; secondary?: number; total: number;
+  adjacencies: { a: string; b: string; relation: string; status: "advisory" }[];
+  vastu_score: number | null; validation_valid: boolean;
 }
 
 export interface Capabilities {

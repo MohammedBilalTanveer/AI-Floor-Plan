@@ -239,7 +239,7 @@ def find_better_vastu(inp: RequirementsInput, settings: Settings, base_score: fl
     """Run the Vastu proposals through the engine; keep those whose first plan meets Vastu clearly better (a higher
     score by VASTU_ALT_GAIN, or fewer strict breaks). All tries together take at most one generation's time limit."""
     limit = settings.generation_timeout_seconds
-    deadline = time.monotonic() + limit
+    deadline = min(time.monotonic() + limit, settings.job_deadline_at or float("inf"))  # (never past the job's end)
     found: list[dict] = []
     for alt in vastu_proposals(inp)[:VASTU_ALT_TRIES]:
         left = deadline - time.monotonic()
@@ -274,7 +274,7 @@ def find_working(inp: RequirementsInput, settings: Settings, cancel: Callable[[]
     """Run the proposals through the engine and return those that produce plans. All tries together take at most one
     generation's time limit (each at most half of it), so a failed job never runs on for long."""
     limit = settings.generation_timeout_seconds
-    deadline = time.monotonic() + limit
+    deadline = min(time.monotonic() + limit, settings.job_deadline_at or float("inf"))  # (never past the job's end)
     found: list[dict] = []
     for alt in proposals(inp)[:MAX_TRIED]:
         left = deadline - time.monotonic()

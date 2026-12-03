@@ -29,6 +29,14 @@ class Settings(BaseSettings):
     ollama_timeout_seconds: float = 60.0
 
     generation_timeout_seconds: float = 120.0
+    # one job's whole blocking work (the search, its retries and fallbacks, the narrow-plot run, the fixes checked when
+    # nothing fits): every search inside it stops by this many seconds after the job starts (P-1; 0 = no job limit)
+    job_time_limit_seconds: float = 300.0
+    # at start-up, fail the jobs a previous process left queued or running (API-01). Turn off only when several API
+    # processes share one database and run jobs (each would fail the others' live jobs)
+    reconcile_jobs_on_start: bool = True
+    # (set per job by the job runner: the monotonic clock time every search of that job ends by; never configure it)
+    job_deadline_at: float | None = None
     max_candidates: int = 4
     max_layout_trees: int = 240
     solver_time_limit_seconds: float = 10.0

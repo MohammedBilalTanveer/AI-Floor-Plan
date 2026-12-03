@@ -1,0 +1,100 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { AiVastuGuidedPanel, AnchorStrip, StrategyComparisonPanel } from "../features/generation/AiVastuGuided";
+import { api } from "../lib/api";
+import type { AnchorSummary, VastuRecommendation } from "../lib/types";
+
+vi.mock("../lib/api", async (importOriginal) => {
+  const mod = await importOriginal<typeof import("../lib/api")>();
+  return { ...mod, api: { ...mod.api, vastuRecommend: vi.fn(), vastuGuided: vi.fn(), vastuReject: vi.fn(),
+    vastuRecommendation: vi.fn(), vastuFeedback: vi.fn() } };
+});
+
+const REC: VastuRecommendation = {
+  id: "r1", job_id: "j1", project_id: null, status: "proposed", provider: "rules", model: null, prompt_version: "v",
+  strategy: {
+    strategy_version: "1.0", summary: "Anchors first.", confidence: 0.7,
+    entrance: { target_zone: "NE", reason: "Critical anchor." },
+    zones: [{ room_type: "kitchen", level: 0, target_zone: "SE", secondary_zones: ["NW"], avoid_zones: [], priority: "critical", reason: "" },
+      { room_type: "bedroom", level: 0, target_zone: "W", secondary_zones: [], avoid_zones: [], priority: "medium", reason: "" }],
+    areas: [], adjacencies: [], alternatives: [],
+    conflicts: [{ description: "The road does not reach the north-east.", affected: ["main_entrance"], resolution: "Best reachable zone." }],
+  },
+  notes: [], fallback: "openai: not configured", guided_job_id: null, feedback: null, created_at: "", updated_at: "",
+};
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.mocked(api.vastuRecommend).mockResolvedValue(REC);
+  vi.mocked(api.vastuGuided).mockResolvedValue({ job_id: "j2", state: "queued", recommendation_id: "r1" });
+});
+
+function renderPanel() {
+  render(
+    <MemoryRouter initialEntries={["/jobs/j1"]}>
+      <Routes>
+        <Route path="/jobs/j1" element={<AiVastuGuidedPanel jobId="j1" />} />
+        <Route path="/jobs/j2" element={<p>guided job page</p>} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+describe("AI-guided Vastu placement", () => {
+  it("recommends, shows review cards and conflicts, and starts a guided job only on accept", async () => {
+    renderPanel();
+    fireEvent.click(screen.getByRole("button", { name: "Recommend a Vastu strategy" }));
+    expect(await screen.findByText("Kitchen → South-east")).toBeInTheDocument();
+    expect(screen.getByText("Main entrance → North-east")).toBeInTheDocument();
+    expect(screen.getByText(/does not reach the north-east/)).toBeInTheDocument();
+    expect(screen.getByText(/The AI model was not used/)).toBeInTheDocument();
+    expect(api.vastuGuided).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Accept and generate" }));
+    await waitFor(() => expect(screen.getByText("guided job page")).toBeInTheDocument());
+    expect(api.vastuGuided).toHaveBeenCalledWith("j1", "r1", expect.any(String));
+  });
+
+  it("dismissing never generates", async () => {
+    renderPanel();
+    fireEvent.click(screen.getByRole("button", { name: "Recommend a Vastu strategy" }));
+    fireEvent.click(await screen.findByRole("button", { name: /Dismiss/ }));
+    expect(api.vastuReject).toHaveBeenCalledWith("r1");
+    expect(api.vastuGuided).not.toHaveBeenCalled();
+  });
+
+  it("shows each anchor's target, actual zone and status", () => {
+    const a: AnchorSummary = {
+      label: "best_feasible", met: 2, total: 3, feasible: 2, ranking_active: true, conflicts: ["West-facing plot."],
+      items: [
+        { anchor: "main_entrance", label: "Main entrance", target: "NE", actual: "NW", status: "infeasible" },
+        { anchor: "kitchen", label: "Kitchen", target: "SE", actual: "SE", status: "exact", share_pct: 90 },
+        { anchor: "master_bedroom", label: "Master Bedroom", target: "SW", actual: "SW", status: "exact", inferred: true },
+      ],
+    };
+    render(<AnchorStrip anchors={a} />);
+    expect(screen.getByText(/Best feasible layout · 2 of 3 exact/)).toBeInTheDocument();
+    expect(screen.getByText(/Main entrance: North-east → North-west \(not reachable\)/)).toBeInTheDocument();
+    expect(screen.getByText(/Kitchen: South-east \(exact\)/)).toBeInTheDocument();
+    expect(screen.getByText(/inferred/)).toBeInTheDocument();
+  });
+
+  it("compares recommended against actual and takes a rating", async () => {
+    vi.mocked(api.vastuRecommendation).mockResolvedValue({
+      ...REC, status: "accepted", guided_job_id: "j2", guided_job_state: "completed",
+      comparison: {
+        plan_id: "p", version: 1, followed: 1, total: 2, vastu_score: 88, validation_valid: true, adjacencies: [],
+        entrance: { recommended: "NE", actual: "NE", status: "exact", reason: null },
+        rooms: [
+          { room_type: "kitchen", recommended: "SE", actual: "SE", status: "followed", priority: "critical", room_names: ["Kitchen"], target_share_pct: 92 },
+          { room_type: "bedroom", recommended: "W", actual: "NW", status: "not_followed", priority: "medium", room_names: ["Bedroom 2"] },
+        ],
+      },
+    });
+    render(<StrategyComparisonPanel recId="r1" ready />);
+    expect(await screen.findByText(/1 of 2 room placements in the recommended zone/)).toBeInTheDocument();
+    expect(screen.getByText("not followed")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "4" }));
+    expect(api.vastuFeedback).toHaveBeenCalledWith("r1", 4);
+  });
+});

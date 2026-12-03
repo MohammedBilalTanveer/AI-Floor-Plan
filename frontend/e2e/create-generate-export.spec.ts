@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 test("sign up → create → generate → inspect → export", async ({ page }) => {
+  test.setTimeout(300_000); // generates plans (one job may take up to its 300 s limit on a busy machine)
   // protected route redirects to sign-in; create a fresh account
   await page.goto("/new");
   await expect(page).toHaveURL(/\/login\?next=/);
@@ -10,7 +11,7 @@ test("sign up → create → generate → inspect → export", async ({ page }) 
   await page.getByLabel("Password", { exact: true }).fill("Plan2026x");
   await page.getByLabel("Confirm password").fill("Plan2026x");
   await page.getByRole("button", { name: "Create account" }).click();
-  await expect(page).toHaveURL(/\/new/);
+  await expect(page).toHaveURL(/:\d+\/new$/, { timeout: 30_000 }); // signup finished: the session exists before /new loads again
 
   // Quick plan: one page of answers (setbacks left unknown → the whole plot is used)
   await page.getByLabel("Frontage (along the road)").fill("30");
@@ -60,6 +61,7 @@ test("the five-step form is still available as Advanced, with the same draft", a
   await page.getByLabel("Password", { exact: true }).fill("Plan2026x");
   await page.getByLabel("Confirm password").fill("Plan2026x");
   await page.getByRole("button", { name: "Create account" }).click();
+  await expect(page).toHaveURL(/:\d+\/new$/, { timeout: 30_000 }); // signup finished: the session exists before /new loads again
   await page.goto("/new");
   await page.getByLabel("Frontage (along the road)").fill("35");
   await page.getByRole("link", { name: /Advanced \(5 steps\)/ }).click();

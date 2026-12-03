@@ -12,7 +12,7 @@ export function emptyRequirements(): RequirementsInput {
     building: { floors: 1, building_type: "residential", parking: null, parking_required: false },
     floors: [{ level: 0, rooms: [] }],
     preferences: {
-      vastu_enabled: false, vastu_profile: "vastu-common", vastu_strength: "balanced", vastu_focus: [],
+      vastu_enabled: false, vastu_profile: "vastu-planwright-priority", vastu_strength: "balanced", vastu_focus: [],
       ventilation_priority: "medium", circulation_priority: "medium", privacy_priority: "medium",
     },
     provenance: { "building.floors": "default" },

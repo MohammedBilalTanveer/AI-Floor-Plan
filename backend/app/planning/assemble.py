@@ -9,7 +9,7 @@ from app.domain.orientation import dominant_zone_in
 from app.domain.plan import FloorPlan, Gate, Opening, PlotGeometry, RoomGeometry, StairGeometry, WallSpec
 from app.planning.openings import OpeningPlanner, RoomInfo
 from app.planning.walls import OPEN_TYPES, build_walls, clear_rects, exterior_sides
-from app.rules.vastu import door_spot, main_door_target
+from app.rules.vastu import door_spot, load_profile, main_door_target, pada_overrides
 from app.rules.vastu_detailed import clockwise_first_side
 from app.schemas.requirements import RoomInstance
 
@@ -177,8 +177,10 @@ def entrances_for(rooms: list[RoomInstance], cells: dict[str, Rect], fp: Rect,
 
 def build_floor(level: int, name: str, rooms: list[RoomInstance], cells: dict[str, Rect], plot: PlotGeometry,
                 wall: WallSpec, *, floors: int, vastu: bool, ventilation: str, lowest: int = 0,
-                steer: frozenset[str] = frozenset()) -> FloorPlan:
-    """``steer``: the vastu-detailed rules (``rules.vastu.steered_rules``) the openings and stairs should try to meet."""
+                steer: frozenset[str] = frozenset(), vastu_profile: str = "vastu-common") -> FloorPlan:
+    """``steer``: the vastu-detailed rules (``rules.vastu.steered_rules``) the openings and stairs should try to meet.
+    ``vastu_profile``: the active profile; the main door and the plot gate are aimed by its rules (its own entrance
+    zones and pada table), never by a fixed profile."""
     fp = plot.footprint
     spec = plot.footprint_spec(level)
     types = {r.id: r.type for r in rooms}
@@ -194,8 +196,9 @@ def build_floor(level: int, name: str, rooms: list[RoomInstance], cells: dict[st
     else:  # upstairs (and below ground) each home is entered from its own staircase
         hub = next((r.id for r in rooms if r.type in ("lobby", "family_lounge", "dining", "living")), None)
         starts = [s.id for s in stairs] or ([hub] if hub else [])
-    aim = (lambda w, lo, hi: main_door_target(fp, w, lo, hi)) if vastu and entrances else None
-    good = (lambda w, lo, hi: main_door_target(fp, w, lo, hi, good_only=True)) if vastu and entrances else None
+    aim = (lambda w, lo, hi: main_door_target(fp, w, lo, hi, profile_id=vastu_profile)) if vastu and entrances else None
+    good = (lambda w, lo, hi: main_door_target(fp, w, lo, hi, profile_id=vastu_profile, good_only=True)) \
+        if vastu and entrances and pada_overrides(load_profile(vastu_profile)) else None
     def foot(stair_id: str, first: Opening) -> Rect:  # the floor landing the stair's first opening gives it
         return floor_landing(stair_geometry(stair_id, clears[stair_id], first, level, floors, wall, lowest))
     planner.plan_doors(starts, entrances, vastu, door_target=aim, stair_foot=foot, road=plot.road_side, good_door=good)
@@ -220,7 +223,7 @@ def build_floor(level: int, name: str, rooms: list[RoomInstance], cells: dict[st
     entrance_id = entrances[0][0] if entrances else None
     gate = None
     if entrance_id is not None and types.get(entrance_id) == "staircase":
-        gate = plot_gate(cells, types, fp, plot.road_side, vastu)
+        gate = plot_gate(cells, types, fp, plot.road_side, vastu, vastu_profile)
     return FloorPlan(level=level, name=name, rooms=geoms, walls=walls, openings=planner.openings,
                      stair=geometries[0] if geometries else None, extra_stairs=geometries[1:],
                      access=planner.access, entrance_room_id=entrance_id, gate=gate)
@@ -230,7 +233,8 @@ GATE_END_MM = 300.0  # a gate post's width at each end of the open front
 WICKET_MM = 1000.0  # the leaf people walk in through
 
 
-def plot_gate(cells: dict[str, Rect], types: dict[str, str], fp: Rect, road: str, vastu: bool) -> Gate | None:
+def plot_gate(cells: dict[str, Rect], types: dict[str, str], fp: Rect, road: str, vastu: bool,
+              vastu_profile: str = "vastu-common") -> Gate | None:
     """The gate across an open stilt floor's road front: the whole open (parking) frontage, with the point people
     walk in at on the best Vastu pada that front reaches (else its middle)."""
     along_x = road in ("north", "south")
@@ -242,7 +246,8 @@ def plot_gate(cells: dict[str, Rect], types: dict[str, str], fp: Rect, road: str
     lo, hi = min(s[0] for s in spans), max(s[1] for s in spans)
     at = (lo + hi) / 2
     if vastu and hi - lo >= WICKET_MM + 2 * GATE_END_MM:
-        spot = door_spot(fp, road, "h" if along_x else "v", line, lo + GATE_END_MM, hi - GATE_END_MM, WICKET_MM)  # type: ignore[arg-type]
+        spot = door_spot(fp, road, "h" if along_x else "v", line, lo + GATE_END_MM, hi - GATE_END_MM, WICKET_MM,  # type: ignore[arg-type]
+                         profile_id=vastu_profile)
         if spot is not None:
             at = spot[1]
     pt = (lambda v: (round(v, 1), line)) if along_x else (lambda v: (line, round(v, 1)))

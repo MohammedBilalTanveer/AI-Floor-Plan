@@ -1,7 +1,7 @@
 import { ArrowRight, Check, CircleSlash, Columns3, Loader2, PencilLine, TriangleAlert } from "lucide-react";
 import { VastuGaps } from "../../components/validation/VastuGaps";
 import { useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api, ApiError } from "../../lib/api";
 import { STAGE_LABELS, uid } from "../../lib/format";
 import { saveDraft } from "../../lib/requirements";
@@ -10,6 +10,7 @@ import { PlanThumb } from "../../components/floor-plan/PlanViewer";
 import { Alert, Badge, Button, buttonCls, Card, cx, EmptyState, Skeleton } from "../../components/ui";
 import { useJob } from "../../lib/useJob";
 import { FreePlacementBadge, FreePlacementButton, FreePlacementNotice, NarrowFreeNotice, isFreePlacement } from "./FreePlacement";
+import { AiVastuGuidedPanel, AnchorStrip, StrategyComparisonPanel } from "./AiVastuGuided";
 
 const PIPELINE = ["validating_requirements", "generating_candidates", "validating_candidates", "scoring", "rendering"];
 
@@ -40,6 +41,7 @@ export function GenerationStatusPage() {
   const { jobId } = useParams();
   const { job, error, terminal } = useJob(jobId);
   const [cancelling, setCancelling] = useState(false);
+  const recId = useSearchParams()[0].get("rec");  // (a job started from an accepted AI-guided Vastu strategy)
 
   if (error && !job) {
     return <Page><EmptyState title="Can't load this generation" action={<Link className={buttonCls("secondary")} to="/new">Back to requirements</Link>}>{error.message}</EmptyState></Page>;
@@ -92,6 +94,7 @@ export function GenerationStatusPage() {
             <FreePlacementNotice running={!terminal} found={job.result.free_place?.found} seconds={job.result.free_place?.seconds}
               note={job.result.free_place?.note} />
           )}
+          {recId && <StrategyComparisonPanel recId={recId} ready={job.state === "completed"} />}
           {body(job)}
         </div>
       </div>
@@ -147,7 +150,12 @@ function body(job: Job) {
         <div className="grid gap-4 md:grid-cols-2">
           {cands.map((c, i) => <CandidateCard key={c.plan_id} c={c} jobId={job.id} primary={i === 0} />)}
         </div>
-        {job.result.mode !== "free_place" && job.result.candidates.length > 0 && <FreePlacementButton jobId={job.id} />}
+        {job.result.mode !== "free_place" && job.result.candidates.length > 0 && (
+          <div className="grid gap-4 lg:grid-cols-2">
+            <FreePlacementButton jobId={job.id} />
+            <AiVastuGuidedPanel jobId={job.id} />
+          </div>
+        )}
         {job.result.vastu_alternatives_pending && (
           <p className="flex items-center gap-2 text-sm text-muted">
             <Loader2 className="h-4 w-4 animate-spin" /> Checking changes that could meet Vastu better…
@@ -236,6 +244,7 @@ function CandidateCard({ c, jobId, primary = false }: { c: CandidateSummary; job
       </div>
       <div className="p-4">
         {c.highlights.length > 0 && <p className="text-xs text-muted">{c.highlights.join(" · ")}</p>}
+        {c.vastu.enabled && c.vastu.anchors && <div className="mt-2"><AnchorStrip anchors={c.vastu.anchors} /></div>}
         {c.vastu.enabled && c.vastu.gaps && <div className="mt-2"><VastuGaps gaps={c.vastu.gaps} limit={3} /></div>}
         {c.compromises.length > 0 && (
           <p className="mt-1 line-clamp-2 text-xs text-warn">Trade-offs: {c.compromises.slice(0, 2).join("; ")}</p>

@@ -50,7 +50,11 @@ class OllamaRequirementParser:
                     r = await client.post(f"{self.s.ollama_base_url}/api/chat", json=body)
                 if r.status_code != 200:
                     raise AppError(ErrorCode.LLM_UNAVAILABLE, f"Ollama returned HTTP {r.status_code}", 503)
-                data = decode_model_json(r.json().get("message", {}).get("content", ""))
+                try:
+                    content = r.json().get("message", {}).get("content", "")
+                except (ValueError, AttributeError):
+                    raise AppError(ErrorCode.LLM_OUTPUT_INVALID, "Local model returned a malformed response", 502)
+                data = decode_model_json(content if isinstance(content, str) else "")
                 notes: list[str] = []
                 data = guard_numbers(data, prompt, notes)
                 return ParseResult(data=data, fields=extracted_fields(data), notes=notes, provider="ollama",

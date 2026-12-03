@@ -103,13 +103,23 @@ class BuildingRequirements(BaseModel):
     basement_use: Literal["parking", "storage"] = "storage"
 
 
+class ZoneGuidance(BaseModel):
+    """One placement of an accepted AI-guided Vastu strategy: a room type and the zones it should lie in (best first).
+    Zones only, never coordinates: the deterministic engine decides where the room actually goes."""
+    model_config = ConfigDict(extra="forbid")
+    room_type: Literal["bedroom", "pooja", "staircase", "bathroom", "living", "dining", "parking", "utility", "study"]
+    zones: list[Literal["NW", "N", "NE", "W", "C", "E", "SW", "S", "SE"]] = Field(min_length=1, max_length=3)
+
+
 class Preferences(BaseModel):
     model_config = ConfigDict(extra="forbid")
     vastu_enabled: bool = False
-    vastu_profile: str = "vastu-common"
+    vastu_profile: str = Field("vastu-common", max_length=200, pattern=r"^[a-z0-9-]+(\+[a-z_,]*)?(~[a-zA-Z_=.|]*)?$")
     vastu_strength: Literal["low", "balanced", "high"] = "balanced"
     # the Vastu placements that matter most to the user: their rules count double in the grade and the search
     vastu_focus: list[VastuFocus] = Field(default_factory=list, max_length=6)
+    # zones from an accepted AI-guided Vastu strategy (services/vastu_recommendations.py); empty for ordinary plans
+    vastu_guidance: list[ZoneGuidance] = Field(default_factory=list, max_length=9)
     ventilation_priority: Level3 = "medium"
     circulation_priority: Level3 = "medium"
     privacy_priority: Level3 = "medium"

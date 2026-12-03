@@ -91,12 +91,29 @@ def _non_area_numbers(text: str) -> set[float]:
     return _numbers_in(AREA_NUMBER.sub(" ", text.lower()))
 
 
+def _as_number(v) -> float | None:
+    """A model value as a number, or None when it is not one ("40ft", "forty", a list...). Booleans are not numbers."""
+    if isinstance(v, bool):
+        return None
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
 def guard_numbers(data: dict, prompt: str, notes: list[str]) -> dict:
     nums = _numbers_in(prompt)
     linear = _non_area_numbers(prompt)
-    plot = data.get("plot") or {}
+    plot = data.get("plot") if isinstance(data.get("plot"), dict) else {}
+    if "plot" in data and not isinstance(data.get("plot"), dict):
+        notes.append("Ignored the model's plot: it was not an object.")
+        data.pop("plot")
     for key in ("width", "length", "stated_area"):
         v = plot.get(key)
+        if v is not None and _as_number(v) is None:  # (API-06: never float() a value that is not a number)
+            notes.append(f"Ignored model value plot.{key}={str(v)[:20]}: it is not a number.")
+            plot.pop(key)
+            continue
         if v is not None and float(v) not in nums:
             notes.append(f"Ignored model value plot.{key}={v}: it does not appear in your text.")
             plot.pop(key)
@@ -108,7 +125,7 @@ def guard_numbers(data: dict, prompt: str, notes: list[str]) -> dict:
     if isinstance(sb, dict):
         for k, v in list(sb.items()):
             # zeros too: "no setbacks mentioned" must not become "setbacks known to be zero"
-            if v is None or float(v) not in nums:
+            if v is None or _as_number(v) is None or float(v) not in nums:
                 notes.append(f"Ignored model setback {k}={v}: it does not appear in your text.")
                 sb.pop(k)
         if not sb:

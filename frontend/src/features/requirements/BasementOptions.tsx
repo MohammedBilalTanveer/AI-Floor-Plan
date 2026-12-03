@@ -13,8 +13,8 @@ const HINTS: Record<"ground" | "below", Record<BasementChoice, string>> = {
     storage: "The ground floor holds open storage and stores (with the entrance lobby and stairs); your floors start on the first floor.",
   },
   below: {
-    parking: "The basement is only for parking: cars go down by a ramp when the plot is long enough, otherwise by a car lift from a ground-floor bay.",
-    parking_store: "Parking below ground with a store beside the cars; cars go down by a ramp or a car lift from a ground-floor bay.",
+    parking: "The basement is only for parking: cars go down by a car lift from a ground-floor bay (a ramp is not planned: it would need more length than most plots have).",
+    parking_store: "Parking below ground with a store beside the cars; cars go down by a car lift from a ground-floor bay.",
     storage: "Stores below ground, reached by the same staircase (and lift). No windows.",
   },
 };

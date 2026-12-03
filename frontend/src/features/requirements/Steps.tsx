@@ -336,6 +336,7 @@ export function PreferencesStep({ req, patch }: { req: RequirementsInput; patch:
         {p.vastu_enabled && (
           <div className="mt-4 grid gap-4 sm:grid-cols-2">
             <Field label="Rule profile"><Select value={p.vastu_profile} onChange={(e) => patch((d) => { d.preferences.vastu_profile = e.target.value; })}>
+              <option value="vastu-planwright-priority">Planwright priority: entrance NE, kitchen SE, master SW first</option>
               <option value="vastu-common">Common residential preferences (v1)</option>
               <option value="vastu-detailed">Detailed (v1): also open centre, stair turn, openings, mass, open space</option></Select></Field>
             <Field label="Vastu mode" info="vastu-strength" hint={VASTU_MODES[p.vastu_strength].hint}>

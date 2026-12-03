@@ -32,6 +32,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.settings = settings
         app.state.store = Store(settings.database_target)
         log.info("plan store: %s", app.state.store.backend)
+        if settings.reconcile_jobs_on_start:
+            n = app.state.store.reconcile_interrupted_jobs()
+            if n:
+                log.warning("%d job(s) interrupted by the last shutdown were marked failed (retryable)", n)
         app.state.jobs = JobManager(app.state.store, settings)
         app.state.limiter = RateLimiter()
         users = make_store(settings)

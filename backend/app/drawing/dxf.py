@@ -4,6 +4,8 @@ ENTRANCE (main-entrance arrow and tag), ANNOTATION.
 Floors are placed side by side along +X. Consumes the shared drawing primitives."""
 from __future__ import annotations
 
+import dataclasses
+
 import io
 
 import ezdxf
@@ -27,8 +29,8 @@ LAYER_COLORS = {"PLOT": 8, "SETBACK": 9, "ROOMS": 254, "OPEN_PARKING": 8, "OPEN_
 
 
 def render_dxf(plan, levels: list[int] | None = None, opts: DrawOptions | None = None) -> bytes:
-    opts = opts or DrawOptions()
-    opts.room_fills = True
+    # a copy: the caller's options are never changed (VASTU-12)
+    opts = dataclasses.replace(opts or DrawOptions(), room_fills=True)
     doc = ezdxf.new("R2018", setup=True)
     doc.units = ezdxf.units.MM
     doc.header["$INSUNITS"] = 4
