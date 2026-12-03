@@ -255,3 +255,19 @@ def test_stilt_house_with_a_basement_parking_keeps_its_door_off_the_corner():
     assert c.validation.valid
     assert len({tuple(v) for v in _stairs(c).values()}) == 1  # one staircase cell from the basement up
     assert c.vastu.score >= 72.0 and c.score.total >= 75.8  # the usual arrangement scored 72.0 Vastu / 75.8
+
+# ---------------------------------------------------------------- a door house of a sized try never hides the whole plot
+def test_door_houses_of_a_sized_try_do_not_stand_in_for_the_whole_plot_search():
+    # a 60 x 40 plot is larger than the rooms need, so a house sized to them is tried first; there only the door
+    # arrangement planned (Vastu 62.0 / score 71.0) and was returned at once, so the whole plot was never searched, where
+    # the usual arrangement plans at 83.2 / 81.9. The door houses of a sized try now stand beside the whole plot's houses.
+    b = _brief(60, 40, upper_floors=3)
+    b["building"].update(lift=True, basement=True, basement_level="ground", basement_use="parking")
+    b["floors"].insert(0, {"level": -1, "rooms": []})
+    v = validate_requirements(RequirementsInput.model_validate(b))
+    assert v.status == "ok", v.findings
+    out = G.LayoutGenerator(v.normalized, settings()).run()
+    assert out.candidates
+    c = out.candidates[0]
+    assert c.validation.valid
+    assert c.vastu.score >= 83.2 and c.score.total >= 81.9, (c.vastu.score, c.score.total)

@@ -1302,6 +1302,7 @@ class LayoutGenerator:
                                          {}, [])
         # a plot far larger than the rooms need: the house sized to them first, the rest of the plot left open
         tried: set[tuple] = set()
+        held: list[Candidate] = []  # door-arrangement houses of a sized try, kept beside the searches that follow
         limit = self.s.generation_timeout_seconds
         sizing_until = time.monotonic() + SIZING_BUDGET_SHARE * limit
         for factor in ((SIZED_HOUSE_FACTORS[:1] if self.free_place else SIZED_HOUSE_FACTORS) if self._fallbacks else ()):
@@ -1316,18 +1317,24 @@ class LayoutGenerator:
             # (a nicety: the tries share part of the time, and the whole plot keeps its full search below)
             alt = self._retry(sized, min(FREE_SIZED_SHARE if self.free_place else SIZED_TIME_SHARE, left / limit))
             if alt.candidates:
-                return alt
+                if all(self._is_door(c) for c in alt.candidates):
+                    # only door arrangements: they come on top of the usual ones, never in their place, so the other
+                    # sizes and the whole plot are still searched and these stand beside what they find (_door_guard)
+                    held += alt.candidates
+                    continue
+                return self._with_held(alt, held)
         if tried and not self.free_place:  # (a free-placement run keeps its one time limit, the sized try included)
             self.deadline = time.monotonic() + limit  # the whole plot's own search: its full time, after the tries
         if self.req.house_type == "twin":
-            return self._run_twin()
+            return self._with_held(self._run_twin(), held)
         if self.req.apartment is not None:
             from app.planning.apartment import ApartmentPlanner
 
-            return ApartmentPlanner(self).run()
+            return self._with_held(ApartmentPlanner(self).run(), held)
         out = self._run_house()
         for c in out.candidates:
             c.trace = explain(c, self.explored)
+        out = self._with_held(out, held)
         if out.candidates or not self._fallbacks or self.free_place:
             return out
         # an irregular plot whose shape no arrangement could follow: the house in the largest rectangle, as before
@@ -1393,6 +1400,16 @@ class LayoutGenerator:
             out.infeasibility["suggestions"] = rep.get("suggestions", out.infeasibility.get("suggestions"))
         return out
 
+    def _with_held(self, out: GenerationOutcome, held: list[Candidate]) -> GenerationOutcome:
+        """``out`` with the held door-arrangement houses of a sized try beside its own: they stay only where they cost
+        neither Vastu nor overall score against the best usual house (_door_guard); alone when nothing else planned."""
+        if not held:
+            return out
+        if not out.candidates:
+            return GenerationOutcome(held, None, out.stats, out.dropped_rooms)
+        return dataclasses.replace(out, candidates=select_final(self._door_guard(out.candidates + held),
+                                                                 self.s.max_candidates))
+
     def _narrow_stair_hint(self) -> str:
         """For separate homes on a narrow footprint, what the width cannot hold, in numbers (empty when the plot is wide
         enough for the staircase beside the hall, or not narrow): the shared staircase at its narrowest and the living
@@ -1422,6 +1439,7 @@ class LayoutGenerator:
         sub = LayoutGenerator(req, s, self.cancel, self.progress, fallbacks=False, free_place=self.free_place)
         alt = sub.run()
         self.free_reports += sub.free_reports
+        self._door_cands += sub._door_cands  # (so _is_door still knows them here)
         for c in alt.candidates:
             c.plan.requirements_fingerprint = self.fingerprint
         return alt
