@@ -1,0 +1,11 @@
+# GitGuardian / ggshield settings for this repository.
+# Keep ignores narrow: one entry per known fake value, by hash, never whole folders, so a real key pasted into a test
+# is still caught.
+version: 2
+
+secret:
+  ignored_matches:
+    # "Plan2026x": the throwaway password the backend tests and the Playwright specs use to sign up test accounts
+    # (in-memory or throwaway stores only; never a real account).
+    - name: test-signup-password
+      match: 441f8a4825dd8998f9adde0e2b752529e2bb5407507ffc560189de364ee6d6f7
