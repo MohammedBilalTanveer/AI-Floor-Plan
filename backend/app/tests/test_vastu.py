@@ -61,3 +61,16 @@ def test_report_names_rooms_and_grades_the_stair_once(two_floor_outcome):
         if o.outcome == "not_met":
             assert o.room_name in not_met_text(o) and "preferred" in not_met_text(o)
     assert 0 <= rep.score <= 100
+
+
+def test_not_met_names_the_avoided_zone_a_room_spills_into():
+    """A bedroom mostly in the east (acceptable) that spills into the avoided north-east is not met, and says why."""
+    from app.domain.findings import VastuOutcome
+    from app.rules.vastu import gap_text
+    o = VastuOutcome(rule_id="V-BEDROOM", title="Bedroom 1 (Ground Floor)", room_ids=["r"], level=0, outcome="not_met",
+                     preferred_zones=["S", "W", "NW", "SW"], acceptable_zones=["N", "E"], avoid_zones=["NE", "SE"],
+                     actual_zone="E", weight=1.0, explanation="", share_pct=0, avoid_pct=46, acceptable_pct=54, avoid_hit=["NE"],
+                     room_name="Bedroom 1")
+    text = gap_text(o)
+    assert "an acceptable zone" in text and "46%" in text and "in the north-east," in text and "advises against" in text
+    assert "preferred" in not_met_text(o)
