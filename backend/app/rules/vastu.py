@@ -472,6 +472,10 @@ def _outcomes(plan: BuildingPlan, prof: dict, g: dict, frame: Rect, unit: str | 
                     continue
                 credit, share = room_credit(r.rect, frame, pref, acc, g, avoid)
                 res = _outcome_of(credit, g)
+                shares = zone_area_shares_in(r.rect, frame)
+                avoid_hit = [z for z in avoid if shares.get(z, 0.0) > 0.02]
+                avoid_pct = round(100 * sum(shares.get(z, 0.0) for z in avoid))
+                acc_pct = round(100 * sum(shares.get(z, 0.0) for z in acc))
                 actual = dominant_zone_in(r.rect, frame)
                 warn = f" Vastu advises against the {ZONE_NAMES[actual]}." if actual in avoid else ""
                 weight = rule["weight"] * (g["stair_multi_storey_factor"] if target == "staircase" and multi else 1.0)
@@ -480,7 +484,8 @@ def _outcomes(plan: BuildingPlan, prof: dict, g: dict, frame: Rect, unit: str | 
                     rule_id=rule["id"], title=prefix + (f"{r.name} ({where})" if multi else r.name), room_ids=[r.id],
                     level=None if target == "staircase" and multi else fl.level, outcome=res,  # type: ignore[arg-type]
                     preferred_zones=pref, acceptable_zones=acc, avoid_zones=avoid, actual_zone=actual, weight=weight,
-                    credit=round(credit, 3), share_pct=round(100 * share), room_name=r.name,
+                    credit=round(credit, 3), share_pct=round(100 * share), avoid_pct=avoid_pct, acceptable_pct=acc_pct, avoid_hit=avoid_hit,
+                    room_name=r.name,
                     explanation=f"{100 * share:.0f}% of the {r.name.lower()} is in the {zones_text(pref)} part of the "
                                 f"house; most of it is in the {ZONE_NAMES[actual]}.{warn} {rule['note']}"))
     _why_not(plan, frame, outcomes, mine, lowest)
@@ -830,6 +835,19 @@ def _entrance_why_not(plan: BuildingPlan, frame: Rect, o: VastuOutcome, mine) ->
     return None
 
 
+def _not_met_reason(o: VastuOutcome) -> str:
+    """Why a room is graded not met, so a room mostly in an acceptable zone never reads as if that alone failed it."""
+    if o.actual_zone in o.avoid_zones:
+        return ", a zone Vastu advises against"
+    acceptable = o.actual_zone in o.acceptable_zones
+    if o.avoid_pct and o.avoid_pct >= 10:
+        spill = f"{o.avoid_pct:.0f}% of it lies in the {zones_text(o.avoid_hit or o.avoid_zones)}, which Vastu advises against"
+        return f" (an acceptable zone), but {spill}" if acceptable else f", and {spill}"
+    if acceptable:
+        return " (an acceptable zone), but too little of it is in a preferred one"
+    return ""
+
+
 def gap_text(o: VastuOutcome) -> str:
     """One plain line for a placement that is not, or only partly, met (no "Vastu:" prefix). Named by the rule's title,
     which carries the floor and the home, so a kitchen on each floor reads as three different lines."""
@@ -844,8 +862,7 @@ def gap_text(o: VastuOutcome) -> str:
         return f"{who} is in the {zone} (preferred: {pref})"
     if o.room_name and zone:
         if o.outcome == "not_met":
-            avoided = ", a zone Vastu advises against" if o.actual_zone in o.avoid_zones else ""
-            return f"{who} is mostly in the {zone}{avoided} (preferred: {pref})"
+            return f"{who} is mostly in the {zone}{_not_met_reason(o)} (preferred: {pref})"
         share = f"only {o.share_pct:.0f}% of it is" if o.share_pct is not None else "it is only partly"
         return f"{who}: {share} in the {pref}; most of it is in the {zone}"
     return f"{who}: {o.explanation.split('. ')[0]}"
@@ -900,7 +917,6 @@ def not_met_text(o: VastuOutcome) -> str:
     if o.room_name == "Main entrance" and o.actual_zone:
         return f"Vastu: main entrance is in the {ZONE_NAMES[o.actual_zone]} (preferred: {zones_text(o.preferred_zones)})"
     if o.room_name and o.actual_zone:
-        avoided = " (a zone Vastu advises against)" if o.actual_zone in o.avoid_zones else ""
-        return (f"Vastu: {o.room_name} is mostly in the {ZONE_NAMES[o.actual_zone]}{avoided} "
+        return (f"Vastu: {o.room_name} is mostly in the {ZONE_NAMES[o.actual_zone]}{_not_met_reason(o)} "
                 f"(preferred: {zones_text(o.preferred_zones)})")
     return f"Vastu: {o.title} — {o.explanation.split('. ')[0]}"

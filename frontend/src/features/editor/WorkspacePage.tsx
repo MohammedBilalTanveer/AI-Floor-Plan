@@ -129,9 +129,9 @@ export function WorkspacePage({ demoMode = false }: { demoMode?: boolean }) {
   if (!resp || !plan || !floor) return <div className="mx-auto max-w-7xl px-4 py-8"><Skeleton className="h-[70vh]" /></div>;
 
   return (
-    <div className="flex min-h-[calc(100vh-4rem)] flex-col">
+    <div className="flex min-h-[calc(100dvh-65px)] flex-col lg:h-[calc(100dvh-65px)] lg:overflow-hidden">
       {/* toolbar */}
-      <div className="border-b border-line bg-surface">
+      <div className="shrink-0 border-b border-line bg-surface">
         <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-3 px-4 py-3">
           <div className="flex min-w-0 items-center gap-3">
             <Link to={jobId ? `/jobs/${jobId}` : demoMode ? "/" : "/projects"} className="rounded-md p-1.5 text-muted hover:bg-sunken hover:text-ink" aria-label="Back"><ArrowLeft className="h-4 w-4" /></Link>
@@ -165,9 +165,9 @@ export function WorkspacePage({ demoMode = false }: { demoMode?: boolean }) {
         </div>
       </div>
 
-      <div className="mx-auto grid w-full max-w-[1600px] flex-1 gap-4 p-4 lg:grid-cols-[250px_minmax(0,1fr)_340px]">
+      <div className="mx-auto grid w-full max-w-[1600px] flex-1 gap-4 p-4 lg:min-h-0 lg:grid-cols-[250px_minmax(0,1fr)_340px] lg:grid-rows-[minmax(0,1fr)]">
         {/* left panel */}
-        <aside className="order-2 space-y-4 lg:order-1">
+        <aside className="order-2 space-y-4 lg:order-1 lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain lg:pr-1">
           {plan.floors.length > 1 && (
             <Panel title="Floor">
               <Segmented ariaLabel="Floor" value={String(floor.level)} onChange={(v) => { setLevel(Number(v)); setSelected(null); }}
@@ -233,7 +233,7 @@ export function WorkspacePage({ demoMode = false }: { demoMode?: boolean }) {
         {/* canvas: the 2D sheet */}
         <section className={cx("flex flex-col gap-2",
           maximized ? "fixed inset-0 z-40 bg-canvas p-3"
-            : "order-1 h-[60vh] min-h-[380px] sm:h-[70vh] sm:min-h-[460px] lg:sticky lg:top-20 lg:order-2 lg:h-[calc(100vh-9rem)] lg:self-start")}>
+            : "order-1 h-[60vh] min-h-[380px] sm:h-[70vh] sm:min-h-[460px] lg:order-2 lg:h-full lg:min-h-0")}>
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs text-muted">{floor.name} · version {version}</span>
             <button type="button" onClick={() => setMaximized((m) => !m)} aria-label={maximized ? "Restore the view" : "Maximise the view"}
@@ -256,8 +256,8 @@ export function WorkspacePage({ demoMode = false }: { demoMode?: boolean }) {
         </section>
 
         {/* right panel */}
-        <aside className="order-3 min-w-0">
-          <div className="card flex h-full flex-col">
+        <aside className="order-3 min-w-0 lg:min-h-0">
+          <div className="card flex h-full max-h-[80vh] min-h-0 flex-col lg:max-h-none">
             <div className="border-b border-line p-2">
               <Segmented ariaLabel="Panel" size="sm" value={tab} onChange={setTab}
                 options={[
@@ -267,7 +267,7 @@ export function WorkspacePage({ demoMode = false }: { demoMode?: boolean }) {
                   { value: "score", label: "Score" },
                 ]} />
             </div>
-            <div className="flex-1 overflow-y-auto p-4">
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4">
               {tab === "properties" && (room
                 ? <RoomProperties key={room.id + version} room={room} unit={unit} floorRooms={floor.rooms} disabled={demoMode || busy} step={step}
                     onRename={(name) => runEdit({ type: "rename_room", level: floor.level, room_id: room.id, name }, (c) => {

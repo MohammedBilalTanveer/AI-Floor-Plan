@@ -69,6 +69,11 @@ class VastuOutcome(BaseModel):
     # -1..1 credit behind the outcome (negative in an avoided zone), share (%) of the room inside its preferred zones, and the room's name
     credit: float | None = None
     share_pct: float | None = None
+    # % of the room inside zones Vastu advises against, and inside acceptable (not preferred) ones: why a room mostly in an
+    # acceptable zone can still be graded not met
+    avoid_pct: float | None = None
+    acceptable_pct: float | None = None
+    avoid_hit: list[str] = Field(default_factory=list)  # the avoided zones the room actually overlaps
     room_name: str | None = None
     # a key room not fully in its preferred zone: what stands there instead, in words
     why_not: str | None = None

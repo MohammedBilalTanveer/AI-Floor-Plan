@@ -48,8 +48,8 @@ export function GenerationStatusPage() {
 
   return (
     <Page>
-      <div className="grid gap-6 lg:grid-cols-[320px_1fr]">
-        <Card className="h-fit p-5">
+      <div className="grid gap-6 lg:h-full lg:min-h-0 lg:grid-cols-[320px_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)]">
+        <Card className="h-fit max-h-full overflow-y-auto p-5">
           <p className="eyebrow">Generation</p>
           <h1 className="mt-1 font-display text-2xl">{headline(job)}</h1>
           <ol className="mt-5 space-y-3">
@@ -87,7 +87,7 @@ export function GenerationStatusPage() {
           )}
           {error && <p className="mt-3 text-xs text-warn">Connection issue, retrying… ({error.message})</p>}
         </Card>
-        <div className="space-y-4">
+        <div className="space-y-4 lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain lg:pr-2">
           {job.result?.mode === "free_place" && (
             <FreePlacementNotice running={!terminal} found={job.result.free_place?.found} seconds={job.result.free_place?.seconds}
               note={job.result.free_place?.note} />
@@ -100,7 +100,7 @@ export function GenerationStatusPage() {
 }
 
 function Page({ children }: { children: React.ReactNode }) {
-  return <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:py-10">{children}</div>;
+  return <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:h-[calc(100dvh-65px)] lg:overflow-hidden lg:py-6">{children}</div>;
 }
 
 function headline(job: Job): string {
