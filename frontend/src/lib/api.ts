@@ -1,5 +1,5 @@
 // Typed API client. Base URL comes from VITE_API_BASE_URL (default: same-origin /api/v1).
-import type {
+import type { DesignResponse,
   AuthResult, Capabilities, EditCommand, Job, ParseResponse, PlanResponse, Project, RequirementsInput,
   RequirementsValidation, LayoutStrategy, VastuRecommendation,
 } from "./types";
@@ -184,6 +184,12 @@ export const api = {
   job: (id: string) => request<Job>(`/jobs/${id}`),
   cancelJob: (id: string) => request<{ cancelled: boolean }>(`/jobs/${id}/cancel`, { method: "POST" }),
   plan: (id: string, version?: number) => request<PlanResponse>(`/plans/${id}${version ? `?version=${version}` : ""}`),
+  /** the plan's design document (how it looks), separate from its geometry versions */
+  design: (id: string) => request<DesignResponse>(`/plans/${id}/design`),
+  saveDesign: (id: string, baseDesignVersion: number, planVersion: number, design: unknown) =>
+    request<DesignResponse>(`/plans/${id}/design`, {
+      method: "PUT", body: JSON.stringify({ base_design_version: baseDesignVersion, plan_version: planVersion, design }),
+    }),
   edit: (id: string, baseVersion: number, command: EditCommand) =>
     request<PlanResponse>(`/plans/${id}/edits`, { method: "POST", body: JSON.stringify({ base_version: baseVersion, command }) }),
   planSvgUrl: (id: string, level: number, version: number, zones = false) =>

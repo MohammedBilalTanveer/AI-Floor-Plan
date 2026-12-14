@@ -18,7 +18,7 @@ export const PRESETS: { value: Preset; label: string; hint: string }[] = [
   { value: "traditional", label: "Traditional", hint: "Ochre walls, terracotta, carved teak" },
 ];
 
-interface Spec {
+export interface Spec {
   /** the colour without textures, and the paint colour of a tinted scan */
   color: string;
   roughness: number;
@@ -139,15 +139,21 @@ function scanColor(s: Spec, key: TextureKey): THREE.Color {
   return new THREE.Color(Math.min(4, c.r / Math.max(m[0], 0.02)), Math.min(4, c.g / Math.max(m[1], 0.02)), Math.min(4, c.b / Math.max(m[2], 0.02)));
 }
 
-function dress(m: THREE.MeshStandardMaterial, s: Spec) {
+/** Texture scale (1: the scan's real size; 2: twice as large) and turn in degrees, for one finish's variant. */
+export interface UvAdjust { scale?: number; rotation?: number }
+
+function dress(m: THREE.MeshStandardMaterial, s: Spec, uv: UvAdjust = {}) {
   const key = s.tex!;
   const meta = TEXTURE_META[key];
   if (!meta) return;
-  const repeat = new THREE.Vector2(1 / meta.size[0], 1 / meta.size[1]);
+  const scale = uv.scale && uv.scale > 0 ? uv.scale : 1;
+  const repeat = new THREE.Vector2(1 / (meta.size[0] * scale), 1 / (meta.size[1] * scale));
+  const turn = (s.turn ? Math.PI / 2 : 0) + ((uv.rotation ?? 0) * Math.PI) / 180;
   const use = (t: THREE.Texture) => {
+    // each material takes its own copy (its own repeat and turn) of the shared, cached image
     const c = t.clone();
     c.repeat.copy(repeat);
-    if (s.turn) c.rotation = Math.PI / 2;
+    c.rotation = turn;
     c.needsUpdate = true;
     return c;
   };
@@ -170,19 +176,23 @@ function dress(m: THREE.MeshStandardMaterial, s: Spec) {
   }, () => undefined);
 }
 
+/** A physical material for a specification (and its texture variant), named ``name``. */
+export function materialFromSpec(name: string, s: Spec, uv: UvAdjust = {}): THREE.MeshStandardMaterial {
+  const m = new THREE.MeshStandardMaterial({
+    color: new THREE.Color(s.color), roughness: s.roughness, metalness: s.metalness ?? 0,
+    transparent: s.opacity !== undefined, opacity: s.opacity ?? 1, side: s.side ?? THREE.FrontSide,
+    depthWrite: s.opacity === undefined, envMapIntensity: s.envMapIntensity ?? 1,
+  });
+  m.name = name;
+  if (s.tex) dress(m, s, uv);
+  return m;
+}
+
 /** One material set per preset; shared by every mesh (dispose with `disposeMaterials`). */
 export function makeMaterials(preset: Preset): Record<MaterialKey, THREE.MeshStandardMaterial> {
   const out = {} as Record<MaterialKey, THREE.MeshStandardMaterial>;
   for (const key of Object.keys(BASE) as MaterialKey[]) {
-    const s = { ...BASE[key], ...(PRESET_CHANGES[preset][key] ?? {}) };
-    const m = new THREE.MeshStandardMaterial({
-      color: new THREE.Color(s.color), roughness: s.roughness, metalness: s.metalness ?? 0,
-      transparent: s.opacity !== undefined, opacity: s.opacity ?? 1, side: s.side ?? THREE.FrontSide,
-      depthWrite: s.opacity === undefined, envMapIntensity: s.envMapIntensity ?? 1,
-    });
-    m.name = key;
-    if (s.tex) dress(m, s);
-    out[key] = m;
+    out[key] = materialFromSpec(key, { ...BASE[key], ...(PRESET_CHANGES[preset][key] ?? {}) });
   }
   return out;
 }

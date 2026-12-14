@@ -15,8 +15,12 @@ import type { BuildingPlan, Unit } from "../../lib/types";
 import { buildModel } from "./build";
 import { clockLabel, DEFAULT_HOUR, daylight, HOURS, TIMES } from "./daylight";
 import { disposeScene, exportGlb, exportScene } from "./exportGlb";
-import { applyLighting, disposeMaterials, makeMaterials, type Preset, PRESETS } from "./materials";
-import { mergeParts } from "./mesh";
+import { type Preset, PRESETS } from "./materials";
+import { THEME_BY_ID } from "./design/catalog";
+import { type DesignDocument, emptyDesign } from "./design/document";
+import { MaterialLibrary } from "./design/library";
+import { MergeCache, mergeResolved } from "./design/merge";
+import { makeResolver } from "./design/resolve";
 import type { SceneSelection } from "./identity";
 import { Minimap } from "./Minimap";
 import type { Layer, RoomInfo } from "./model";
@@ -40,6 +44,8 @@ export interface Live3DViewProps {
   /** the object selected in the scene (a wall, a door's leaf, a furniture item ...) */
   selection?: SceneSelection | null;
   onSelect?: (selection: SceneSelection | null) => void;
+  /** how the plan looks: themes, finishes and furniture (design/document.ts); none: the original look */
+  design?: DesignDocument | null;
 }
 
 const MODES: { value: Mode; label: string; icon: ReactNode; hint: string }[] = [
@@ -168,7 +174,9 @@ type PhotoState =
 
 const toolBtn = "flex items-center gap-1 rounded-md border border-line px-2 py-1 text-xs font-medium hover:bg-sunken";
 
-function Viewer({ plan, revision, level, onLevel, selectedRoom, onSelectRoom, unit, title, selection = null, onSelect }: Live3DViewProps) {
+const NO_DESIGN = emptyDesign();
+
+function Viewer({ plan, revision, level, onLevel, selectedRoom, onSelectRoom, unit, title, selection = null, onSelect, design }: Live3DViewProps) {
   const [prefs, setPrefs] = useState<Prefs>(loadPrefs);
   const [mode, setMode] = useState<Mode>("exterior");
   const [focus, setFocus] = useState(level);
@@ -218,15 +226,26 @@ function Viewer({ plan, revision, level, onLevel, selectedRoom, onSelectRoom, un
     () => buildModel(shown.plan, { cut: cutting ? { storey: focus, height: mode === "top" ? 1.4 : 1.2 } : null }),
     [shown.plan, cutting, focus, mode],
   );
+  // the look: the design's theme style (else the style chosen here), its finishes resolved per part and storey;
+  // merged groups are cached, so a finish change re-merges only the groups it touches
+  const doc = design ?? NO_DESIGN;
+  const preset: Preset = (doc.theme && THEME_BY_ID.get(doc.theme)?.preset) || prefs.preset;
+  const library = useMemo(() => new MaterialLibrary(preset), [preset]);
+  useEffect(() => () => library.dispose(), [library]);
+  const cache = useRef<MergeCache | null>(null);
+  cache.current ??= new MergeCache();
+  useEffect(() => () => cache.current?.dispose(), []);
+  const resolve = useMemo(() => makeResolver(doc, shown.plan, model), [doc, shown.plan, model]);
   // furniture models draw themselves (see Scene); their boxes stand in where models are not drawn
   // (the street round the plot is drawn by the scene, a neighbour at a time, so one in the way can be hidden)
-  const merged = useMemo(() => mergeParts(model.parts.filter((x) => !x.model && x.layer !== "context")), [model]);
-  const fallback = useMemo(() => mergeParts(model.parts.filter((x) => x.model)), [model]);
-  useEffect(() => () => [...merged, ...fallback].forEach((m) => m.geometry.dispose()), [merged, fallback]);
-  const materials = useMemo(() => makeMaterials(prefs.preset), [prefs.preset]);
-  useEffect(() => () => disposeMaterials(materials), [materials]);
+  const merged = useMemo(() => mergeResolved(model, model.parts, resolve, cache.current!), [model, resolve]);
+  const materials = useMemo(() => {
+    for (const id of merged.materials) library.get(id);
+    return library.all();
+  }, [merged, library]);
+  useEffect(() => library.prune(merged.materials), [library, merged]);
   const light = useMemo(() => daylight(prefs.hour), [prefs.hour]);
-  useEffect(() => applyLighting(materials, light.lamps), [materials, light.lamps]);
+  useEffect(() => library.applyLighting(light.lamps), [library, materials, light.lamps]);
 
   const storeys = model.storeys;
   levelOf.current = new Map(storeys.map((s) => [s.storey, s.level]));
@@ -248,7 +267,7 @@ function Viewer({ plan, revision, level, onLevel, selectedRoom, onSelectRoom, un
     setExportError(null);
     let scene: THREE.Scene | null = null;
     try {
-      scene = exportScene(model, materials, layerOn);
+      scene = exportScene(model, materials, layerOn, resolve);
       const glb = await exportGlb(scene);
       const url = URL.createObjectURL(new Blob([glb], { type: "model/gltf-binary" }));
       const a = document.createElement("a");
@@ -543,7 +562,7 @@ function Viewer({ plan, revision, level, onLevel, selectedRoom, onSelectRoom, un
               onSelectRoom(null, storeys.find((s) => s.storey === focusStorey)?.level ?? 0);
               onSelect?.(null);
             }}>
-            <Scene plan={shown.plan} model={model} merged={merged} fallback={fallback} materials={materials} mode={mode} daylight={light}
+            <Scene plan={shown.plan} model={model} merged={merged} materials={materials} mode={mode} daylight={light}
               toggles={prefs.toggles} focus={focusStorey} selected={selectedRoom} inside={inside} unit={unit} quality={prefs.quality} resetKey={resetKey}
               walk={walk} view={view} teleport={teleport} onWalkRoom={setWalkRoom} photo={busy} pose={pose} onWalkStorey={setStorey}
               selection={selection} onPickObject={(sel) => {

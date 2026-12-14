@@ -8,17 +8,20 @@ import * as THREE from "three";
 import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter.js";
 import { loadedModel, placeModel } from "./assets";
 import { partsGeometry } from "./mesh";
-import type { BuiltModel, Layer, MaterialKey, Part } from "./model";
+import type { BuiltModel, Layer, Part } from "./model";
 import { storeyWord } from "./model";
 
 const PER_PART_LIMIT = 8000; // beyond this, parts are exported merged per storey, layer and material
 
-export function exportScene(model: BuiltModel, materials: Record<MaterialKey, THREE.Material>, layerOn: (l: Layer) => boolean): THREE.Scene {
+/** ``resolve``: the finish each part shows on a storey (design/resolve.ts); without it, its base material. */
+export function exportScene(model: BuiltModel, materials: Record<string, THREE.Material>, layerOn: (l: Layer) => boolean,
+  resolve: (part: Part, storey: number) => string = (p) => p.material): THREE.Scene {
   const scene = new THREE.Scene();
   scene.name = "Planwright_Model";
   const parts = model.parts.filter((p) => layerOn(p.layer));
   const perPart = parts.length <= PER_PART_LIMIT;
-  const geometries = new Map<string, { g: THREE.BufferGeometry; name: string; material: MaterialKey }[]>();
+  // one geometry per part (or per group), shared by every storey that repeats it; the finish is each storey's own
+  const partGeometry = new Map<string, THREE.BufferGeometry>();
   const bySource = new Map<number, Part[]>();
   for (const p of parts) {
     const k = p.layer === "site" || p.layer === "roof" || p.layer === "context" ? Number.NaN : p.storey;
@@ -26,28 +29,28 @@ export function exportScene(model: BuiltModel, materials: Record<MaterialKey, TH
     list.push(p);
     bySource.set(k, list);
   }
-  const meshesFor = (key: number, list: Part[]) => {
-    const cacheKey = String(key);
-    if (!geometries.has(cacheKey)) {
-      if (perPart) {
-        geometries.set(cacheKey, list.filter((p) => !p.model || !loadedModel(p.model.key))
-          .map((p) => ({ g: partsGeometry([p]).geometry, name: p.name, material: p.material })));
-      } else {
-        const groups = new Map<string, Part[]>();
-        for (const p of list) {
-          const gk = `${p.layer}|${p.material}`;
-          groups.set(gk, [...(groups.get(gk) ?? []), p]);
-        }
-        geometries.set(cacheKey, [...groups.entries()].map(([gk, ps]) => ({ g: partsGeometry(ps).geometry, name: gk.replace("|", "_"), material: ps[0].material })));
-      }
+  const meshesFor = (list: Part[], storey: number): { g: THREE.BufferGeometry; name: string; material: string }[] => {
+    if (perPart) {
+      return list.filter((p) => !p.model || !loadedModel(p.model.key)).map((p) => {
+        let g = partGeometry.get(p.id);
+        if (!g) partGeometry.set(p.id, (g = partsGeometry([p]).geometry));
+        return { g, name: p.name, material: resolve(p, storey) };
+      });
     }
-    return geometries.get(cacheKey)!;
+    const groups = new Map<string, Part[]>();
+    for (const p of list) {
+      const gk = `${p.layer}|${resolve(p, storey)}`;
+      groups.set(gk, [...(groups.get(gk) ?? []), p]);
+    }
+    return [...groups.entries()].map(([gk, ps]) => ({ g: partsGeometry(ps).geometry, name: gk.replace("|", "_"), material: gk.slice(gk.indexOf("|") + 1) }));
   };
+  const matOf = (id: string) => materials[id] ?? materials[id.split("~")[0]] ?? materials.plaster_interior;
   const fixed = bySource.get(Number.NaN) ?? [];
   if (fixed.length) {
     const g = new THREE.Group();
     g.name = "Site_And_Roof";
-    for (const m of meshesFor(Number.NaN, fixed)) g.add(named(new THREE.Mesh(m.g, materials[m.material]), m.name));
+    const top = model.storeys[model.storeys.length - 1]?.storey ?? 0;
+    for (const m of meshesFor(fixed, top)) g.add(named(new THREE.Mesh(m.g, matOf(m.material)), m.name));
     scene.add(g);
   }
   for (const s of model.storeys) {
@@ -57,7 +60,7 @@ export function exportScene(model: BuiltModel, materials: Record<MaterialKey, TH
     g.name = storeyWord(s.storey);
     g.position.y = (s.storey - s.source) * model.heights.storey;
     const rename = (name: string) => (s.storey === s.source ? name : name.replace(storeyWord(s.source), storeyWord(s.storey)));
-    for (const m of meshesFor(s.source, list)) g.add(named(new THREE.Mesh(m.g, materials[m.material]), rename(m.name)));
+    for (const m of meshesFor(list, s.storey)) g.add(named(new THREE.Mesh(m.g, matOf(m.material)), rename(m.name)));
     if (perPart) {
       for (const p of list) {
         const gltf = p.model ? loadedModel(p.model.key) : null;

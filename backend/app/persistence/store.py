@@ -73,6 +73,15 @@ CREATE TABLE IF NOT EXISTS layout_recommendations (
   updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_recs_job ON layout_recommendations(job_id);
+CREATE TABLE IF NOT EXISTS plan_designs (
+  plan_id TEXT PRIMARY KEY,
+  owner_id TEXT,
+  design_version INTEGER NOT NULL,
+  plan_version INTEGER NOT NULL,
+  design_json TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
 CREATE INDEX IF NOT EXISTS idx_plans_project ON plans(project_id);
 CREATE INDEX IF NOT EXISTS idx_jobs_project ON jobs(project_id);
 """
@@ -236,6 +245,7 @@ class Store:
         with self.db.tx() as tx:
             deleted = tx.run("DELETE FROM projects WHERE id=?", (pid,))
             tx.run("DELETE FROM layout_recommendations WHERE project_id=?", (pid,))
+            tx.run("DELETE FROM plan_designs WHERE plan_id IN (SELECT plan_id FROM plans WHERE project_id=?)", (pid,))
             tx.run("DELETE FROM plans WHERE project_id=?", (pid,))
             tx.run("DELETE FROM jobs WHERE project_id=?", (pid,))
         return deleted > 0
@@ -306,6 +316,34 @@ class Store:
     def plan_versions(self, plan_id: str) -> list[dict]:
         return self._all("SELECT version, created_at, note FROM plans WHERE plan_id=? ORDER BY version", (plan_id,))
 
+
+    # ------------------------------------------------------------ plan designs (how a plan looks, not its geometry)
+    def get_design(self, plan_id: str) -> dict | None:
+        row = self._one("SELECT * FROM plan_designs WHERE plan_id=?", (plan_id,))
+        if not row:
+            return None
+        return {"plan_id": row["plan_id"], "owner_id": row["owner_id"], "design_version": row["design_version"],
+                "plan_version": row["plan_version"], "design": json.loads(row["design_json"]),
+                "created_at": row["created_at"], "updated_at": row["updated_at"]}
+
+    def save_design(self, plan_id: str, base_version: int, plan_version: int, design: dict, owner_id: str | None) -> int | None:
+        """Compare-and-set: saves the design as version ``base_version + 1`` only if the stored one is still
+        ``base_version`` (0: none stored). Returns the new version, or None when someone saved first."""
+        ts = now()
+        doc = json.dumps(design)
+        with self.db.tx() as tx:
+            self.db.lock_key(tx, f"design:{plan_id}")
+            row = tx.one("SELECT design_version FROM plan_designs WHERE plan_id=?", (plan_id,))
+            current = row["design_version"] if row else 0
+            if current != base_version:
+                return None
+            if row:
+                tx.run("UPDATE plan_designs SET design_version=?, plan_version=?, design_json=?, updated_at=? WHERE plan_id=?",
+                       (current + 1, plan_version, doc, ts, plan_id))
+            else:
+                tx.run("INSERT INTO plan_designs(plan_id,owner_id,design_version,plan_version,design_json,created_at,updated_at)"
+                       " VALUES (?,?,?,?,?,?,?)", (plan_id, owner_id, 1, plan_version, doc, ts, ts))
+        return current + 1
 
     def reconcile_interrupted_jobs(self) -> int:
         """Jobs left queued or running by a process that stopped (a restart, a crash): failed, with an error that says

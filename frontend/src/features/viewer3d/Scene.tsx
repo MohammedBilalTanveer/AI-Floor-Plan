@@ -9,8 +9,9 @@ import * as THREE from "three";
 import { formatArea, formatLength } from "../../lib/format";
 import type { BuildingPlan, Unit } from "../../lib/types";
 import { placeModel, type Sky as SkyAsset, useModels, useSky } from "./assets";
-import type { BuiltModel, Layer, MaterialKey, Part, RoomInfo } from "./model";
+import type { BuiltModel, Layer, Part, RoomInfo } from "./model";
 import { boxesGeometry, type MergedMesh, mergeParts, partAt } from "./mesh";
+import type { MergedScene } from "./design/merge";
 import { partsOfSelection, type SceneSelection, selectionOf } from "./identity";
 
 import { CameraRig, type Teleport, type WalkInput } from "./CameraRigs";
@@ -53,10 +54,10 @@ export function visibleStoreys(model: BuiltModel, mode: Mode, focus: number): Se
 export interface SceneProps {
   plan: BuildingPlan;
   model: BuiltModel;
-  merged: MergedMesh[];
-  /** the furniture models' parts as boxes, for storeys drawn without models */
-  fallback: MergedMesh[];
-  materials: Record<MaterialKey, THREE.MeshStandardMaterial>;
+  /** the building's merged meshes with their finishes (design/merge.ts) */
+  merged: MergedScene;
+  /** every material in use, by id (base keys and design finishes) */
+  materials: Record<string, THREE.MeshStandardMaterial>;
   mode: Mode;
   daylight: Daylight;
   toggles: Toggles;
@@ -170,19 +171,19 @@ export function Scene(p: SceneProps) {
 
       {layerOn("context") && <Street model={model} materials={materials} />}
       {/* site and roof: drawn once, where they are */}
-      {merged.filter((m) => (m.layer === "site" || m.layer === "roof") && layerOn(m.layer)).map((m) => (
+      {merged.shared.filter((m) => layerOn(m.layer)).map((m) => (
         <mesh key={m.key} geometry={m.geometry} material={materials[m.material]} castShadow receiveShadow />
       ))}
       {/* each storey shows its own parts, or those of the storey it repeats */}
       {model.storeys.filter((s) => shown.has(s.storey)).map((s) => (
         <group key={s.storey} position={[0, (s.storey - s.source) * H, 0]}>
-          {merged.filter((m) => m.storey === s.source && m.layer !== "site" && m.layer !== "roof" && layerOn(m.layer)).map((m) => (
+          {(merged.byStorey.get(s.storey) ?? []).filter((m) => layerOn(m.layer)).map((m) => (
             <mesh key={m.key} geometry={m.geometry} material={materials[m.material]} castShadow={m.layer !== "glass"}
               receiveShadow onClick={pick(m, s.storey)} />
           ))}
           {detailed(s.storey) ? (
             <StoreyModels parts={modelParts.get(s.source) ?? []} materials={materials} onPick={(part) => pickPart(part, s.storey)} />
-          ) : layerOn("furniture") && p.fallback.filter((m) => m.storey === s.source).map((m) => (
+          ) : layerOn("furniture") && (merged.fallback.get(s.storey) ?? []).map((m) => (
             <mesh key={m.key} geometry={m.geometry} material={materials[m.material]} castShadow receiveShadow onClick={pick(m, s.storey)} />
           ))}
         </group>
@@ -269,7 +270,7 @@ function HazeRing({ color }: { color: THREE.Color }) {
 
 /** One storey's furniture models, each a copy fitted to its part; boxes stand in for models still loading. */
 function StoreyModels({ parts, materials, onPick }: {
-  parts: Part[]; materials: Record<MaterialKey, THREE.MeshStandardMaterial>; onPick: (part: Part) => (e: ThreeEvent<MouseEvent>) => void;
+  parts: Part[]; materials: Record<string, THREE.MeshStandardMaterial>; onPick: (part: Part) => (e: ThreeEvent<MouseEvent>) => void;
 }) {
   const gltfs = useModels(parts.map((x) => x.model!.key));
   const placed = useMemo(() => parts.flatMap((part) => {
@@ -290,7 +291,7 @@ function StoreyModels({ parts, materials, onPick }: {
 
 /** The street round the plot, a neighbour at a time: a neighbouring house that stands between the camera and the
  * house (or round the camera) is hidden for that frame, so the street never blocks the view of the plan. */
-function Street({ model, materials }: { model: BuiltModel; materials: Record<MaterialKey, THREE.MeshStandardMaterial> }) {
+function Street({ model, materials }: { model: BuiltModel; materials: Record<string, THREE.MeshStandardMaterial> }) {
   const groups = useMemo(() => {
     const by = new Map<string, Part[]>();
     for (const p of model.parts) {

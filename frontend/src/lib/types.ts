@@ -447,3 +447,14 @@ export type EditCommand =
   | { type: "move_wall"; level: number; room_id: string; side: Direction; delta_mm: number };
 
 export type VastuFocus = "main_entrance" | "kitchen" | "master_bedroom" | "staircase" | "pooja" | "living";
+
+/** GET / PUT /plans/{id}/design: the design document (shape in features/viewer3d/design/document.ts) and its version */
+export interface DesignResponse {
+  plan_id: string;
+  /** 0: no design saved yet */
+  design_version: number;
+  /** the plan version the design was last saved against */
+  plan_version: number;
+  design: unknown | null;
+  updated_at: string | null;
+}

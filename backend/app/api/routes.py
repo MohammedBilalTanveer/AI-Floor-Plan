@@ -14,6 +14,7 @@ from app.core.config import Settings
 from app.core.errors import AppError, ErrorCode
 from app.domain.catalog import CATALOG, USER_ROOM_TYPES
 from app.domain.findings import Candidate
+from app.design.schema import DesignPut
 from app.domain.house_types import FEATURES_COMING, HOUSE_TYPES
 from app.drawing.dxf import render_dxf
 from app.drawing.pdf import PAGES, render_pdf
@@ -271,6 +272,35 @@ def edit_plan(plan_id: str, body: EditRequest, store: Store = Depends(get_store)
     return {"plan_id": plan_id, "version": version, "versions": store.plan_versions(plan_id),
             "candidate": new.model_dump(mode="json"),
             "summary": candidate_summary(new, plan_id, version, with_previews=False)}
+
+
+# ---------------------------------------------------------------- how a plan looks (its design document)
+@router.get("/plans/{plan_id}/design", tags=["design"])
+def get_design(plan_id: str, store: Store = Depends(get_store), user: UserPublic = Depends(current_user)) -> dict:
+    """The plan's design document (themes, finishes, furniture, saved views), or an empty one at version 0. It is
+    separate from the plan's geometry versions: saving a design never creates a plan version."""
+    row, _cand = _load(store, plan_id, None, user)
+    saved = store.get_design(plan_id)
+    if saved is None:
+        return {"plan_id": plan_id, "design_version": 0, "plan_version": row["version"], "design": None, "updated_at": None}
+    return {k: v for k, v in saved.items() if k != "owner_id"}
+
+
+@router.put("/plans/{plan_id}/design", tags=["design"])
+def put_design(plan_id: str, body: DesignPut, store: Store = Depends(get_store), user: UserPublic = Depends(current_user)) -> dict:
+    """Save the design as a new design version. Refused (409) when another save came first, so a stale browser tab
+    never overwrites newer work; refused (422) when it names anything outside the trusted catalogue."""
+    row, _cand = _load(store, plan_id, None, user)
+    if body.plan_version > row["version"]:
+        raise AppError(ErrorCode.INVALID_INPUT, "That plan version does not exist.", 422)
+    version = store.save_design(plan_id, body.base_design_version, body.plan_version, body.design.model_dump(mode="json",
+                                exclude_none=True), user.id)
+    if version is None:
+        current = store.get_design(plan_id)
+        raise AppError(ErrorCode.CONFLICT, "The design was changed elsewhere (another tab or device). Reload to see it.",
+                       409, details={"design_version": current["design_version"] if current else 0})
+    saved = store.get_design(plan_id)
+    return {k: v for k, v in saved.items() if k != "owner_id"}  # type: ignore[union-attr]
 
 
 @router.get("/plans/{plan_id}/report", tags=["plans"])
