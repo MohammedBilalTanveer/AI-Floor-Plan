@@ -1,0 +1,1249 @@
+{
+  "timeout_seconds": 10,
+  "cases": [
+    {
+      "id": "15x30-north",
+      "input": {
+        "plot": {
+          "width": 15,
+          "length": 30,
+          "unit": "ft",
+          "facing": "north",
+          "road_sides": [
+            "north"
+          ],
+          "setbacks": {
+            "front": 0,
+            "rear": 0,
+            "left": 0,
+            "right": 0
+          },
+          "setbacks_known": true
+        },
+        "building": {
+          "floors": 1,
+          "parking": false,
+          "house_type": "independent"
+        },
+        "floors": [
+          {
+            "level": 0,
+            "rooms": [
+              {
+                "type": "living"
+              },
+              {
+                "type": "kitchen"
+              },
+              {
+                "type": "bedroom"
+              },
+              {
+                "type": "bathroom"
+              }
+            ]
+          }
+        ],
+        "preferences": {
+          "vastu_enabled": true,
+          "vastu_strength": "high",
+          "vastu_profile": "vastu-planwright-priority"
+        }
+      }
+    },
+    {
+      "id": "15x30-south",
+      "input": {
+        "plot": {
+          "width": 15,
+          "length": 30,
+          "unit": "ft",
+          "facing": "south",
+          "road_sides": [
+            "south"
+          ],
+          "setbacks": {
+            "front": 0,
+            "rear": 0,
+            "left": 0,
+            "right": 0
+          },
+          "setbacks_known": true
+        },
+        "building": {
+          "floors": 1,
+          "parking": false,
+          "house_type": "independent"
+        },
+        "floors": [
+          {
+            "level": 0,
+            "rooms": [
+              {
+                "type": "living"
+              },
+              {
+                "type": "kitchen"
+              },
+              {
+                "type": "bedroom"
+              },
+              {
+                "type": "bathroom"
+              }
+            ]
+          }
+        ],
+        "preferences": {
+          "vastu_enabled": true,
+          "vastu_strength": "high",
+          "vastu_profile": "vastu-planwright-priority"
+        }
+      }
+    },
+    {
+      "id": "15x30-east",
+      "input": {
+        "plot": {
+          "width": 15,
+          "length": 30,
+          "unit": "ft",
+          "facing": "east",
+          "road_sides": [
+            "east"
+          ],
+          "setbacks": {
+            "front": 0,
+            "rear": 0,
+            "left": 0,
+            "right": 0
+          },
+          "setbacks_known": true
+        },
+        "building": {
+          "floors": 1,
+          "parking": false,
+          "house_type": "independent"
+        },
+        "floors": [
+          {
+            "level": 0,
+            "rooms": [
+              {
+                "type": "living"
+              },
+              {
+                "type": "kitchen"
+              },
+              {
+                "type": "bedroom"
+              },
+              {
+                "type": "bathroom"
+              }
+            ]
+          }
+        ],
+        "preferences": {
+          "vastu_enabled": true,
+          "vastu_strength": "high",
+          "vastu_profile": "vastu-planwright-priority"
+        }
+      }
+    },
+    {
+      "id": "15x30-west",
+      "input": {
+        "plot": {
+          "width": 15,
+          "length": 30,
+          "unit": "ft",
+          "facing": "west",
+          "road_sides": [
+            "west"
+          ],
+          "setbacks": {
+            "front": 0,
+            "rear": 0,
+            "left": 0,
+            "right": 0
+          },
+          "setbacks_known": true
+        },
+        "building": {
+          "floors": 1,
+          "parking": false,
+          "house_type": "independent"
+        },
+        "floors": [
+          {
+            "level": 0,
+            "rooms": [
+              {
+                "type": "living"
+              },
+              {
+                "type": "kitchen"
+              },
+              {
+                "type": "bedroom"
+              },
+              {
+                "type": "bathroom"
+              }
+            ]
+          }
+        ],
+        "preferences": {
+          "vastu_enabled": true,
+          "vastu_strength": "high",
+          "vastu_profile": "vastu-planwright-priority"
+        }
+      }
+    },
+    {
+      "id": "20x30-north",
+      "input": {
+        "plot": {
+          "width": 20,
+          "length": 30,
+          "unit": "ft",
+          "facing": "north",
+          "road_sides": [
+            "north"
+          ],
+          "setbacks": {
+            "front": 0,
+            "rear": 0,
+            "left": 0,
+            "right": 0
+          },
+          "setbacks_known": true
+        },
+        "building": {
+          "floors": 1,
+          "parking": false,
+          "house_type": "independent"
+        },
+        "floors": [
+          {
+            "level": 0,
+            "rooms": [
+              {
+                "type": "living"
+              },
+              {
+                "type": "kitchen"
+              },
+              {
+                "type": "bedroom"
+              },
+              {
+                "type": "bathroom"
+              }
+            ]
+          }
+        ],
+        "preferences": {
+          "vastu_enabled": true,
+          "vastu_strength": "high",
+          "vastu_profile": "vastu-planwright-priority"
+        }
+      }
+    },
+    {
+      "id": "20x30-south",
+      "input": {
+        "plot": {
+          "width": 20,
+          "length": 30,
+          "unit": "ft",
+          "facing": "south",
+          "road_sides": [
+            "south"
+          ],
+          "setbacks": {
+            "front": 0,
+            "rear": 0,
+            "left": 0,
+            "right": 0
+          },
+          "setbacks_known": true
+        },
+        "building": {
+          "floors": 1,
+          "parking": false,
+          "house_type": "independent"
+        },
+        "floors": [
+          {
+            "level": 0,
+            "rooms": [
+              {
+                "type": "living"
+              },
+              {
+                "type": "kitchen"
+              },
+              {
+                "type": "bedroom"
+              },
+              {
+                "type": "bathroom"
+              }
+            ]
+          }
+        ],
+        "preferences": {
+          "vastu_enabled": true,
+          "vastu_strength": "high",
+          "vastu_profile": "vastu-planwright-priority"
+        }
+      }
+    },
+    {
+      "id": "20x30-east",
+      "input": {
+        "plot": {
+          "width": 20,
+          "length": 30,
+          "unit": "ft",
+          "facing": "east",
+          "road_sides": [
+            "east"
+          ],
+          "setbacks": {
+            "front": 0,
+            "rear": 0,
+            "left": 0,
+            "right": 0
+          },
+          "setbacks_known": true
+        },
+        "building": {
+          "floors": 1,
+          "parking": false,
+          "house_type": "independent"
+        },
+        "floors": [
+          {
+            "level": 0,
+            "rooms": [
+              {
+                "type": "living"
+              },
+              {
+                "type": "kitchen"
+              },
+              {
+                "type": "bedroom"
+              },
+              {
+                "type": "bathroom"
+              }
+            ]
+          }
+        ],
+        "preferences": {
+          "vastu_enabled": true,
+          "vastu_strength": "high",
+          "vastu_profile": "vastu-planwright-priority"
+        }
+      }
+    },
+    {
+      "id": "20x30-west",
+      "input": {
+        "plot": {
+          "width": 20,
+          "length": 30,
+          "unit": "ft",
+          "facing": "west",
+          "road_sides": [
+            "west"
+          ],
+          "setbacks": {
+            "front": 0,
+            "rear": 0,
+            "left": 0,
+            "right": 0
+          },
+          "setbacks_known": true
+        },
+        "building": {
+          "floors": 1,
+          "parking": false,
+          "house_type": "independent"
+        },
+        "floors": [
+          {
+            "level": 0,
+            "rooms": [
+              {
+                "type": "living"
+              },
+              {
+                "type": "kitchen"
+              },
+              {
+                "type": "bedroom"
+              },
+              {
+                "type": "bathroom"
+              }
+            ]
+          }
+        ],
+        "preferences": {
+          "vastu_enabled": true,
+          "vastu_strength": "high",
+          "vastu_profile": "vastu-planwright-priority"
+        }
+      }
+    },
+    {
+      "id": "20x40-north",
+      "input": {
+        "plot": {
+          "width": 20,
+          "length": 40,
+          "unit": "ft",
+          "facing": "north",
+          "road_sides": [
+            "north"
+          ],
+          "setbacks": {
+            "front": 0,
+            "rear": 0,
+            "left": 0,
+            "right": 0
+          },
+          "setbacks_known": true
+        },
+        "building": {
+          "floors": 1,
+          "parking": false,
+          "house_type": "independent"
+        },
+        "floors": [
+          {
+            "level": 0,
+            "rooms": [
+              {
+                "type": "living"
+              },
+              {
+                "type": "kitchen"
+              },
+              {
+                "type": "bedroom"
+              },
+              {
+                "type": "bathroom"
+              }
+            ]
+          }
+        ],
+        "preferences": {
+          "vastu_enabled": true,
+          "vastu_strength": "high",
+          "vastu_profile": "vastu-planwright-priority"
+        }
+      }
+    },
+    {
+      "id": "20x40-south",
+      "input": {
+        "plot": {
+          "width": 20,
+          "length": 40,
+          "unit": "ft",
+          "facing": "south",
+          "road_sides": [
+            "south"
+          ],
+          "setbacks": {
+            "front": 0,
+            "rear": 0,
+            "left": 0,
+            "right": 0
+          },
+          "setbacks_known": true
+        },
+        "building": {
+          "floors": 1,
+          "parking": false,
+          "house_type": "independent"
+        },
+        "floors": [
+          {
+            "level": 0,
+            "rooms": [
+              {
+                "type": "living"
+              },
+              {
+                "type": "kitchen"
+              },
+              {
+                "type": "bedroom"
+              },
+              {
+                "type": "bathroom"
+              }
+            ]
+          }
+        ],
+        "preferences": {
+          "vastu_enabled": true,
+          "vastu_strength": "high",
+          "vastu_profile": "vastu-planwright-priority"
+        }
+      }
+    },
+    {
+      "id": "20x40-east",
+      "input": {
+        "plot": {
+          "width": 20,
+          "length": 40,
+          "unit": "ft",
+          "facing": "east",
+          "road_sides": [
+            "east"
+          ],
+          "setbacks": {
+            "front": 0,
+            "rear": 0,
+            "left": 0,
+            "right": 0
+          },
+          "setbacks_known": true
+        },
+        "building": {
+          "floors": 1,
+          "parking": false,
+          "house_type": "independent"
+        },
+        "floors": [
+          {
+            "level": 0,
+            "rooms": [
+              {
+                "type": "living"
+              },
+              {
+                "type": "kitchen"
+              },
+              {
+                "type": "bedroom"
+              },
+              {
+                "type": "bathroom"
+              }
+            ]
+          }
+        ],
+        "preferences": {
+          "vastu_enabled": true,
+          "vastu_strength": "high",
+          "vastu_profile": "vastu-planwright-priority"
+        }
+      }
+    },
+    {
+      "id": "20x40-west",
+      "input": {
+        "plot": {
+          "width": 20,
+          "length": 40,
+          "unit": "ft",
+          "facing": "west",
+          "road_sides": [
+            "west"
+          ],
+          "setbacks": {
+            "front": 0,
+            "rear": 0,
+            "left": 0,
+            "right": 0
+          },
+          "setbacks_known": true
+        },
+        "building": {
+          "floors": 1,
+          "parking": false,
+          "house_type": "independent"
+        },
+        "floors": [
+          {
+            "level": 0,
+            "rooms": [
+              {
+                "type": "living"
+              },
+              {
+                "type": "kitchen"
+              },
+              {
+                "type": "bedroom"
+              },
+              {
+                "type": "bathroom"
+              }
+            ]
+          }
+        ],
+        "preferences": {
+          "vastu_enabled": true,
+          "vastu_strength": "high",
+          "vastu_profile": "vastu-planwright-priority"
+        }
+      }
+    },
+    {
+      "id": "30x40-north",
+      "input": {
+        "plot": {
+          "width": 30,
+          "length": 40,
+          "unit": "ft",
+          "facing": "north",
+          "road_sides": [
+            "north"
+          ],
+          "setbacks": {
+            "front": 0,
+            "rear": 0,
+            "left": 0,
+            "right": 0
+          },
+          "setbacks_known": true
+        },
+        "building": {
+          "floors": 1,
+          "parking": false,
+          "house_type": "independent"
+        },
+        "floors": [
+          {
+            "level": 0,
+            "rooms": [
+              {
+                "type": "living"
+              },
+              {
+                "type": "kitchen"
+              },
+              {
+                "type": "bedroom"
+              },
+              {
+                "type": "bathroom"
+              }
+            ]
+          }
+        ],
+        "preferences": {
+          "vastu_enabled": true,
+          "vastu_strength": "high",
+          "vastu_profile": "vastu-planwright-priority"
+        }
+      }
+    },
+    {
+      "id": "30x40-south",
+      "input": {
+        "plot": {
+          "width": 30,
+          "length": 40,
+          "unit": "ft",
+          "facing": "south",
+          "road_sides": [
+            "south"
+          ],
+          "setbacks": {
+            "front": 0,
+            "rear": 0,
+            "left": 0,
+            "right": 0
+          },
+          "setbacks_known": true
+        },
+        "building": {
+          "floors": 1,
+          "parking": false,
+          "house_type": "independent"
+        },
+        "floors": [
+          {
+            "level": 0,
+            "rooms": [
+              {
+                "type": "living"
+              },
+              {
+                "type": "kitchen"
+              },
+              {
+                "type": "bedroom"
+              },
+              {
+                "type": "bathroom"
+              }
+            ]
+          }
+        ],
+        "preferences": {
+          "vastu_enabled": true,
+          "vastu_strength": "high",
+          "vastu_profile": "vastu-planwright-priority"
+        }
+      }
+    },
+    {
+      "id": "30x40-east",
+      "input": {
+        "plot": {
+          "width": 30,
+          "length": 40,
+          "unit": "ft",
+          "facing": "east",
+          "road_sides": [
+            "east"
+          ],
+          "setbacks": {
+            "front": 0,
+            "rear": 0,
+            "left": 0,
+            "right": 0
+          },
+          "setbacks_known": true
+        },
+        "building": {
+          "floors": 1,
+          "parking": false,
+          "house_type": "independent"
+        },
+        "floors": [
+          {
+            "level": 0,
+            "rooms": [
+              {
+                "type": "living"
+              },
+              {
+                "type": "kitchen"
+              },
+              {
+                "type": "bedroom"
+              },
+              {
+                "type": "bathroom"
+              }
+            ]
+          }
+        ],
+        "preferences": {
+          "vastu_enabled": true,
+          "vastu_strength": "high",
+          "vastu_profile": "vastu-planwright-priority"
+        }
+      }
+    },
+    {
+      "id": "30x40-west",
+      "input": {
+        "plot": {
+          "width": 30,
+          "length": 40,
+          "unit": "ft",
+          "facing": "west",
+          "road_sides": [
+            "west"
+          ],
+          "setbacks": {
+            "front": 0,
+            "rear": 0,
+            "left": 0,
+            "right": 0
+          },
+          "setbacks_known": true
+        },
+        "building": {
+          "floors": 1,
+          "parking": false,
+          "house_type": "independent"
+        },
+        "floors": [
+          {
+            "level": 0,
+            "rooms": [
+              {
+                "type": "living"
+              },
+              {
+                "type": "kitchen"
+              },
+              {
+                "type": "bedroom"
+              },
+              {
+                "type": "bathroom"
+              }
+            ]
+          }
+        ],
+        "preferences": {
+          "vastu_enabled": true,
+          "vastu_strength": "high",
+          "vastu_profile": "vastu-planwright-priority"
+        }
+      }
+    },
+    {
+      "id": "corner",
+      "input": {
+        "plot": {
+          "width": 30,
+          "length": 40,
+          "unit": "ft",
+          "facing": "north",
+          "road_sides": [
+            "north",
+            "east"
+          ],
+          "setbacks": {
+            "front": 0,
+            "rear": 0,
+            "left": 0,
+            "right": 0
+          },
+          "setbacks_known": true
+        },
+        "building": {
+          "floors": 1,
+          "parking": false,
+          "house_type": "independent"
+        },
+        "floors": [
+          {
+            "level": 0,
+            "rooms": [
+              {
+                "type": "living"
+              },
+              {
+                "type": "kitchen"
+              },
+              {
+                "type": "bedroom"
+              },
+              {
+                "type": "bathroom"
+              }
+            ]
+          }
+        ],
+        "preferences": {
+          "vastu_enabled": true,
+          "vastu_strength": "high",
+          "vastu_profile": "vastu-planwright-priority"
+        }
+      }
+    },
+    {
+      "id": "setback-attached",
+      "input": {
+        "project_name": "30x40 G 2BHK north",
+        "plot": {
+          "width": 30,
+          "length": 40,
+          "unit": "ft",
+          "facing": "north",
+          "road_sides": [
+            "north"
+          ],
+          "setbacks": {
+            "front": 5,
+            "rear": 3,
+            "left": 3,
+            "right": 3
+          },
+          "setbacks_known": true
+        },
+        "building": {
+          "floors": 1,
+          "parking": false,
+          "house_type": "independent"
+        },
+        "floors": [
+          {
+            "level": 0,
+            "rooms": [
+              {
+                "type": "living",
+                "count": 1
+              },
+              {
+                "type": "kitchen",
+                "count": 1
+              },
+              {
+                "type": "bedroom",
+                "count": 1,
+                "is_master": true,
+                "attached_bathroom": true
+              },
+              {
+                "type": "bedroom",
+                "count": 1
+              },
+              {
+                "type": "bathroom",
+                "count": 1
+              }
+            ]
+          }
+        ],
+        "preferences": {
+          "vastu_enabled": true,
+          "vastu_strength": "high",
+          "vastu_profile": "vastu-planwright-priority"
+        }
+      }
+    },
+    {
+      "id": "open-kitchen",
+      "input": {
+        "project_name": "30x40 G 2BHK north",
+        "plot": {
+          "width": 30,
+          "length": 40,
+          "unit": "ft",
+          "facing": "north",
+          "road_sides": [
+            "north"
+          ],
+          "setbacks": {
+            "front": 5,
+            "rear": 3,
+            "left": 3,
+            "right": 3
+          },
+          "setbacks_known": true
+        },
+        "building": {
+          "floors": 1,
+          "parking": false,
+          "house_type": "independent"
+        },
+        "floors": [
+          {
+            "level": 0,
+            "rooms": [
+              {
+                "type": "living",
+                "count": 1
+              },
+              {
+                "type": "kitchen",
+                "count": 1,
+                "open_kitchen": true
+              },
+              {
+                "type": "bedroom",
+                "count": 1,
+                "is_master": true,
+                "attached_bathroom": true
+              },
+              {
+                "type": "bedroom",
+                "count": 1
+              },
+              {
+                "type": "bathroom",
+                "count": 1
+              }
+            ]
+          }
+        ],
+        "preferences": {
+          "vastu_enabled": true,
+          "vastu_strength": "high",
+          "vastu_profile": "vastu-planwright-priority"
+        }
+      }
+    },
+    {
+      "id": "pinned-duplex",
+      "input": {
+        "project_name": "30x50 G+1 duplex+park west",
+        "plot": {
+          "width": 30,
+          "length": 50,
+          "unit": "ft",
+          "facing": "west",
+          "road_sides": [
+            "west"
+          ],
+          "setbacks": {
+            "front": 5,
+            "rear": 3,
+            "left": 3,
+            "right": 3
+          },
+          "setbacks_known": true
+        },
+        "building": {
+          "floors": 2,
+          "parking": true,
+          "house_type": "duplex"
+        },
+        "floors": [
+          {
+            "level": 0,
+            "rooms": [
+              {
+                "type": "living",
+                "count": 1
+              },
+              {
+                "type": "dining",
+                "count": 1
+              },
+              {
+                "type": "kitchen",
+                "count": 1
+              },
+              {
+                "type": "bedroom",
+                "count": 1,
+                "is_master": true,
+                "attached_bathroom": true
+              },
+              {
+                "type": "bathroom",
+                "count": 1
+              }
+            ]
+          },
+          {
+            "level": 1,
+            "rooms": [
+              {
+                "type": "family_lounge",
+                "count": 1
+              },
+              {
+                "type": "bedroom",
+                "count": 1,
+                "attached_bathroom": true
+              },
+              {
+                "type": "bedroom",
+                "count": 1,
+                "attached_bathroom": true
+              }
+            ]
+          }
+        ],
+        "preferences": {
+          "vastu_enabled": true,
+          "vastu_strength": "high",
+          "vastu_profile": "vastu-planwright-priority"
+        }
+      }
+    },
+    {
+      "id": "legacy-twin",
+      "input": {
+        "plot": {
+          "width": 50,
+          "length": 40,
+          "unit": "ft",
+          "facing": "north",
+          "road_sides": [
+            "north",
+            "east"
+          ],
+          "setbacks": {
+            "front": 0,
+            "rear": 0,
+            "left": 0,
+            "right": 0
+          },
+          "setbacks_known": true
+        },
+        "building": {
+          "floors": 1,
+          "parking": false,
+          "house_type": "twin"
+        },
+        "floors": [
+          {
+            "level": 0,
+            "rooms": [
+              {
+                "type": "living"
+              },
+              {
+                "type": "kitchen"
+              },
+              {
+                "type": "bedroom"
+              },
+              {
+                "type": "bathroom"
+              }
+            ]
+          }
+        ],
+        "preferences": {
+          "vastu_enabled": true,
+          "vastu_strength": "high",
+          "vastu_profile": "vastu-planwright-priority"
+        }
+      }
+    },
+    {
+      "id": "separate-2-1-3",
+      "input": {
+        "plot": {
+          "width": 40,
+          "length": 50,
+          "unit": "ft",
+          "facing": "north",
+          "road_sides": [
+            "north",
+            "east"
+          ],
+          "setbacks": {
+            "front": 0,
+            "rear": 0,
+            "left": 0,
+            "right": 0
+          },
+          "setbacks_known": true
+        },
+        "building": {
+          "floors": 3,
+          "parking": false,
+          "house_type": "flats_per_floor"
+        },
+        "floors": [
+          {
+            "level": 0,
+            "rooms": [
+              {
+                "type": "living"
+              },
+              {
+                "type": "kitchen"
+              },
+              {
+                "type": "bedroom",
+                "count": 2
+              },
+              {
+                "type": "bathroom"
+              }
+            ]
+          },
+          {
+            "level": 1,
+            "rooms": [
+              {
+                "type": "living"
+              },
+              {
+                "type": "kitchen"
+              },
+              {
+                "type": "bedroom",
+                "count": 1
+              },
+              {
+                "type": "bathroom"
+              }
+            ]
+          },
+          {
+            "level": 2,
+            "rooms": [
+              {
+                "type": "living"
+              },
+              {
+                "type": "kitchen"
+              },
+              {
+                "type": "bedroom",
+                "count": 3
+              },
+              {
+                "type": "bathroom"
+              }
+            ]
+          }
+        ],
+        "preferences": {
+          "vastu_enabled": true,
+          "vastu_strength": "high",
+          "vastu_profile": "vastu-planwright-priority"
+        }
+      }
+    },
+    {
+      "id": "apartment",
+      "input": {
+        "plot": {
+          "width": 60,
+          "length": 40,
+          "unit": "ft",
+          "facing": "north",
+          "road_sides": [
+            "north"
+          ],
+          "setbacks": {
+            "front": 0,
+            "rear": 0,
+            "left": 0,
+            "right": 0
+          },
+          "setbacks_known": true
+        },
+        "building": {
+          "floors": 4,
+          "parking": false,
+          "house_type": "apartment",
+          "units_per_floor": 2
+        },
+        "floors": [
+          {
+            "level": 1,
+            "rooms": [
+              {
+                "type": "living"
+              },
+              {
+                "type": "kitchen"
+              },
+              {
+                "type": "bedroom"
+              },
+              {
+                "type": "bathroom"
+              }
+            ]
+          }
+        ],
+        "preferences": {
+          "vastu_enabled": true,
+          "vastu_strength": "high",
+          "vastu_profile": "vastu-planwright-priority"
+        }
+      }
+    }
+  ]
+}

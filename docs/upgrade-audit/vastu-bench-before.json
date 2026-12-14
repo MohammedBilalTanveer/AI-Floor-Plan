@@ -1,0 +1,191 @@
+[
+ {
+  "name": "30x40 G 2BHK",
+  "facing": "north",
+  "seconds": 7.9,
+  "options": 3,
+  "score": 92.6,
+  "breaks": 0,
+  "misses": [
+   "part: Master Bath in W",
+   "part: Centre of the house (Ground Floor) in None"
+  ],
+  "total": 86.3,
+  "plumbing": 0.0,
+  "low_glazing": 0,
+  "analyses": {
+   "sun": 45.3,
+   "egress": 100.0,
+   "structure": 94.7
+  },
+  "best_breaks": 0,
+  "best_score": 92.6,
+  "common": 82.5,
+  "rules": {
+   "V-ENTRANCE": [
+    "met"
+   ],
+   "V-KITCHEN": [
+    "met"
+   ],
+   "V-MASTER": [
+    "met"
+   ],
+   "V-BEDROOM": [
+    "met"
+   ],
+   "V-BATH": [
+    "partly_met",
+    "met"
+   ],
+   "V-LIVING": [
+    "met"
+   ],
+   "V-CENTRE": [
+    "partly_met"
+   ]
+  }
+ },
+ {
+  "name": "30x40 G 2BHK",
+  "facing": "east",
+  "seconds": 6.0,
+  "options": 6,
+  "score": 100.0,
+  "breaks": 0,
+  "misses": [],
+  "total": 92.5,
+  "plumbing": 66.7,
+  "low_glazing": 0,
+  "analyses": {
+   "sun": 77.0,
+   "egress": 100.0,
+   "structure": 95.5
+  },
+  "best_breaks": 0,
+  "best_score": 100.0,
+  "common": 100.0,
+  "rules": {
+   "V-ENTRANCE": [
+    "met"
+   ],
+   "V-KITCHEN": [
+    "met"
+   ],
+   "V-MASTER": [
+    "met"
+   ],
+   "V-BEDROOM": [
+    "met"
+   ],
+   "V-BATH": [
+    "met",
+    "met"
+   ],
+   "V-LIVING": [
+    "met"
+   ],
+   "V-CENTRE": [
+    "met"
+   ]
+  }
+ },
+ {
+  "name": "30x40 G 2BHK",
+  "facing": "south",
+  "seconds": 6.4,
+  "options": 3,
+  "score": 70.6,
+  "breaks": 1,
+  "misses": [
+   "not_: Main entrance in S",
+   "part: Master Bedroom in W"
+  ],
+  "total": 78.5,
+  "plumbing": 66.7,
+  "low_glazing": 0,
+  "analyses": {
+   "sun": 50.0,
+   "egress": 100.0,
+   "structure": 95.5
+  },
+  "best_breaks": 1,
+  "best_score": 70.6,
+  "common": 91.7,
+  "rules": {
+   "V-ENTRANCE": [
+    "not_met"
+   ],
+   "V-KITCHEN": [
+    "met"
+   ],
+   "V-MASTER": [
+    "partly_met"
+   ],
+   "V-BEDROOM": [
+    "met"
+   ],
+   "V-BATH": [
+    "met",
+    "met"
+   ],
+   "V-LIVING": [
+    "met"
+   ],
+   "V-CENTRE": [
+    "met"
+   ]
+  }
+ },
+ {
+  "name": "30x40 G 2BHK",
+  "facing": "west",
+  "seconds": 4.3,
+  "options": 3,
+  "score": 53.2,
+  "breaks": 2,
+  "misses": [
+   "not_: Main entrance in NW",
+   "part: Bedroom 2 in S",
+   "not_: Master Bath in S",
+   "not_: Common Bath in NE",
+   "part: Living Room in NW",
+   "part: Centre of the house (Ground Floor) in None"
+  ],
+  "total": 71.0,
+  "plumbing": 0.0,
+  "low_glazing": 0,
+  "analyses": {
+   "sun": 70.3,
+   "egress": 100.0,
+   "structure": 86.4
+  },
+  "best_breaks": 2,
+  "best_score": 53.2,
+  "common": 59.6,
+  "rules": {
+   "V-ENTRANCE": [
+    "not_met"
+   ],
+   "V-KITCHEN": [
+    "met"
+   ],
+   "V-MASTER": [
+    "met"
+   ],
+   "V-BEDROOM": [
+    "partly_met"
+   ],
+   "V-BATH": [
+    "not_met",
+    "not_met"
+   ],
+   "V-LIVING": [
+    "partly_met"
+   ],
+   "V-CENTRE": [
+    "partly_met"
+   ]
+  }
+ }
+]

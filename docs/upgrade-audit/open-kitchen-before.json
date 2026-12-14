@@ -1,0 +1,103 @@
+[
+  {
+    "house_type": "independent",
+    "program": [
+      [
+        "living",
+        true
+      ],
+      [
+        "bedroom",
+        false
+      ],
+      [
+        "bathroom",
+        false
+      ]
+    ],
+    "rooms": [
+      [
+        "living",
+        true,
+        null
+      ],
+      [
+        "bedroom",
+        false,
+        null
+      ],
+      [
+        "bathroom",
+        false,
+        null
+      ],
+      [
+        "passage",
+        false,
+        null
+      ]
+    ],
+    "kitchen_anchors": 1,
+    "open_after_rename": false
+  },
+  {
+    "house_type": "twin",
+    "program": [
+      [
+        "living",
+        true
+      ],
+      [
+        "bedroom",
+        false
+      ],
+      [
+        "bathroom",
+        false
+      ]
+    ],
+    "rooms": [
+      [
+        "living",
+        false,
+        "a"
+      ],
+      [
+        "bedroom",
+        false,
+        "a"
+      ],
+      [
+        "bathroom",
+        false,
+        "a"
+      ],
+      [
+        "passage",
+        false,
+        "a"
+      ],
+      [
+        "living",
+        false,
+        "b"
+      ],
+      [
+        "bedroom",
+        false,
+        "b"
+      ],
+      [
+        "bathroom",
+        false,
+        "b"
+      ],
+      [
+        "passage",
+        false,
+        "b"
+      ]
+    ],
+    "kitchen_anchors": 0
+  }
+]

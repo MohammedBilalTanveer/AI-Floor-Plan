@@ -1,0 +1,114 @@
+[
+  {
+    "id": "15x30-north",
+    "solved": 18,
+    "spearman": -0.142,
+    "top_quartile_but_missed_anchor": 8,
+    "outside_quartile_all_feasible_exact": 0
+  },
+  {
+    "id": "15x30-south",
+    "solved": 10,
+    "spearman": 0.342,
+    "top_quartile_but_missed_anchor": 4,
+    "outside_quartile_all_feasible_exact": 0
+  },
+  {
+    "id": "15x30-east",
+    "solved": 10,
+    "spearman": 0.154,
+    "top_quartile_but_missed_anchor": 4,
+    "outside_quartile_all_feasible_exact": 0
+  },
+  {
+    "id": "15x30-west",
+    "solved": 18,
+    "spearman": 0.485,
+    "top_quartile_but_missed_anchor": 8,
+    "outside_quartile_all_feasible_exact": 0
+  },
+  {
+    "id": "20x30-north",
+    "solved": 42,
+    "spearman": 0.035,
+    "top_quartile_but_missed_anchor": 7,
+    "outside_quartile_all_feasible_exact": 3
+  },
+  {
+    "id": "20x30-south",
+    "solved": 24,
+    "spearman": 0.176,
+    "top_quartile_but_missed_anchor": 8,
+    "outside_quartile_all_feasible_exact": 0
+  },
+  {
+    "id": "20x30-east",
+    "solved": 30,
+    "spearman": 0.117,
+    "top_quartile_but_missed_anchor": 8,
+    "outside_quartile_all_feasible_exact": 0
+  },
+  {
+    "id": "20x30-west",
+    "solved": 38,
+    "spearman": 0.308,
+    "top_quartile_but_missed_anchor": 10,
+    "outside_quartile_all_feasible_exact": 0
+  },
+  {
+    "id": "20x40-north",
+    "solved": 42,
+    "spearman": 0.023,
+    "top_quartile_but_missed_anchor": 6,
+    "outside_quartile_all_feasible_exact": 0
+  },
+  {
+    "id": "20x40-south",
+    "solved": 46,
+    "spearman": 0.328,
+    "top_quartile_but_missed_anchor": 12,
+    "outside_quartile_all_feasible_exact": 0
+  },
+  {
+    "id": "20x40-east",
+    "solved": 46,
+    "spearman": 0.071,
+    "top_quartile_but_missed_anchor": 12,
+    "outside_quartile_all_feasible_exact": 0
+  },
+  {
+    "id": "20x40-west",
+    "solved": 36,
+    "spearman": 0.431,
+    "top_quartile_but_missed_anchor": 10,
+    "outside_quartile_all_feasible_exact": 0
+  },
+  {
+    "id": "30x40-north",
+    "solved": 80,
+    "spearman": 0.165,
+    "top_quartile_but_missed_anchor": 12,
+    "outside_quartile_all_feasible_exact": 15
+  },
+  {
+    "id": "30x40-south",
+    "solved": 68,
+    "spearman": 0.294,
+    "top_quartile_but_missed_anchor": 16,
+    "outside_quartile_all_feasible_exact": 0
+  },
+  {
+    "id": "30x40-east",
+    "solved": 88,
+    "spearman": 0.16,
+    "top_quartile_but_missed_anchor": 20,
+    "outside_quartile_all_feasible_exact": 0
+  },
+  {
+    "id": "30x40-west",
+    "solved": 108,
+    "spearman": 0.371,
+    "top_quartile_but_missed_anchor": 27,
+    "outside_quartile_all_feasible_exact": 0
+  }
+]

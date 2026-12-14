@@ -1,0 +1,109 @@
+[
+  {
+    "id": "separate",
+    "prompt": "40 x 50 ft north facing. Separate flats on each floor, G+2. Ground floor 2BHK, first floor 1BHK, second floor 3BHK.",
+    "extracted": {
+      "plot": {
+        "width": 40.0,
+        "length": 50.0,
+        "unit": "ft",
+        "facing": "north"
+      },
+      "building": {
+        "floors": 3,
+        "house_type": "flats_per_floor"
+      },
+      "floors": [
+        {
+          "level": 0,
+          "rooms": [
+            {
+              "type": "living",
+              "count": 1
+            },
+            {
+              "type": "kitchen",
+              "count": 1
+            },
+            {
+              "type": "bedroom",
+              "count": 2,
+              "attached_bathroom": false
+            }
+          ]
+        },
+        {
+          "level": 1,
+          "rooms": [
+            {
+              "type": "living",
+              "count": 1
+            },
+            {
+              "type": "kitchen",
+              "count": 1
+            },
+            {
+              "type": "bedroom",
+              "count": 1,
+              "attached_bathroom": false
+            }
+          ]
+        },
+        {
+          "level": 2,
+          "rooms": [
+            {
+              "type": "living",
+              "count": 1
+            },
+            {
+              "type": "kitchen",
+              "count": 1
+            },
+            {
+              "type": "bedroom",
+              "count": 3,
+              "attached_bathroom": false
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "id": "twin",
+    "prompt": "50 x 40 ft north facing twin houses, Unit A 2BHK and Unit B 1BHK.",
+    "extracted": {
+      "plot": {
+        "width": 50.0,
+        "length": 40.0,
+        "unit": "ft",
+        "facing": "north"
+      },
+      "building": {
+        "house_type": "twin"
+      },
+      "floors": [
+        {
+          "level": 0,
+          "rooms": [
+            {
+              "type": "living",
+              "count": 1
+            },
+            {
+              "type": "kitchen",
+              "count": 1
+            },
+            {
+              "type": "bedroom",
+              "count": 2,
+              "attached_bathroom": false
+            }
+          ]
+        }
+      ]
+    }
+  }
+]
