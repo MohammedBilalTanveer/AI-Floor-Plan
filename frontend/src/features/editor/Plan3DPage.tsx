@@ -93,7 +93,11 @@ export function Plan3DPage({ demoMode = false }: { demoMode?: boolean }) {
       notify(`${label} · version ${next.version}`, "ok");
       return true;
     } catch (e) {
-      const why = e instanceof ApiError ? `${e.message}${e.suggestion ? ` ${e.suggestion}` : ""}` : "The change could not be made.";
+      // the server's reasons (which check failed, on what), as the 2D editor shows them
+      const reasons = e instanceof ApiError && Array.isArray(e.details)
+        ? (e.details as { message?: unknown }[]).map((d) => d?.message).filter((m): m is string => typeof m === "string" && !!m).slice(0, 2) : [];
+      const why = e instanceof ApiError
+        ? [e.message, ...reasons, e.suggestion].filter(Boolean).join(" ") : "The change could not be made.";
       notify(`Not applied: ${why}`, "bad");
       if (e instanceof ApiError && e.status === 409) void api.plan(planId).then(setResp).catch(() => undefined);
       return false;
