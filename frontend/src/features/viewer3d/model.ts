@@ -46,9 +46,31 @@ export type MaterialKey =
 /** Drawn as a rounded box, a cylinder or a leafy blob filling the part's box, instead of a plain box. */
 export type Shape = { kind: "round"; radius: number } | { kind: "cyl"; axis: "x" | "y" | "z" } | { kind: "blob"; seed: number };
 
+/** What a part is a piece of, for selection and per-object finishes (see identity.ts). The plan entity it comes from
+ * (a wall, an opening, a room's floor, a furniture item ...), never its index or its place in a merged mesh. */
+export type TargetKind =
+  | "wall" | "opening" | "floor" | "skirting" | "wall_tile" | "ceiling" | "stair" | "furniture" | "fixture"
+  | "facade" | "parapet" | "roof" | "site" | "slab" | "plinth" | "lift" | "vehicle" | "context";
+
+export interface PartRef {
+  kind: TargetKind;
+  /** the plan entity: a wall id, an opening id, a room id, a stair's room id, a furniture item id ("bed1@f1_bed1") */
+  id: string;
+  /** the piece of a compound object: a door's "leaf" / "frame" / "handle", a window's "glass", a wall's "inside" */
+  component?: string;
+  /** the room it belongs to or faces (a wall's inside lining, a floor, a furniture item) */
+  roomId?: string;
+  /** furniture: can be moved, turned and removed (built-in fixtures, doors and windows cannot) */
+  movable?: boolean;
+}
+
 export interface Part {
   /** stable within a plan revision, e.g. "s1:L1-W12:2" */
   id: string;
+  /** the plan entity this part belongs to (filled by identity.ts after the build) */
+  ref?: PartRef;
+  /** what piece of its object it is ("Leaf", "Glass", "BedFrame"), for identity.ts */
+  label?: string;
   /** export name, e.g. "FirstFloor_ExteriorWall_12" */
   name: string;
   layer: Layer;

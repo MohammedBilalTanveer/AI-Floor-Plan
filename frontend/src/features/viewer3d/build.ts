@@ -5,6 +5,7 @@
 import type { BuildingPlan, FloorPlan, Opening, RoomGeometry, WallSegment } from "../../lib/types";
 import { accentBay, CLAD_MM, FRONT_PARAPET, type Front, frontOf, onFront, RAIL_TOP, roofFacade, storeyFacade } from "./facade";
 import { furnitureParts } from "./furniture";
+import { attachRefs } from "./identity";
 import { surroundingParts } from "./surroundings";
 import {
   type Box, type BuiltModel, type Frame, frameOf, type Heights, heightsOf, type MaterialKey, type Part, rectArea, rectBox,
@@ -164,6 +165,7 @@ export function buildModel(plan: BuildingPlan, opts: BuildOptions = {}): BuiltMo
       const spans = freeSpans(a0, a1, junctions(fl.walls, wi));
       const gaps = ops.map((o) => gapOf(o, H, elev, railing)).filter((g) => g.hi - g.lo > 1);
       let piece = 0;
+      let liningRoom: string | undefined; // the room a lining faces (its inside surface)
       const emit = (lo: number, hi: number, y0: number, y1: number, crossLo: number, crossHi: number, material: MaterialKey,
         lining = false) => {
         if (hi - lo < 1 || y1 - y0 < 1e-3) return;
@@ -172,7 +174,7 @@ export function buildModel(plan: BuildingPlan, opts: BuildOptions = {}): BuiltMo
           : rectBox(f, { x: crossLo, y: lo, w: crossHi - crossLo, h: hi - lo }, y0, y1);
         piece += 1;
         add({ id: `s${storey}:${w.id}:${lining ? "lin" : "w"}${piece}`, name: `${name}${lining ? "_Lining" : ""}_${piece}`,
-          layer: lining ? "int_wall" : layer, material, storey, box, solid: !lining });
+          layer: lining ? "int_wall" : layer, material, storey, box, solid: !lining, ...(lining ? { roomId: liningRoom } : {}) });
       };
       const [c0, c1] = w.orientation === "h" ? [r.y0, r.y1] : [r.x0, r.x1];
       const wallMat: MaterialKey = outer ? extMat : "plaster_interior";
@@ -206,6 +208,7 @@ export function buildModel(plan: BuildingPlan, opts: BuildOptions = {}): BuiltMo
           const [l0, l1]: [number, number] = hiSide ? [c1, c1 + LINING_MM] : [c0 - LINING_MM, c0];
           const span: [number, number] = w.orientation === "h" ? [rm.clear.x, rm.clear.x + rm.clear.w] : [rm.clear.y, rm.clear.y + rm.clear.h];
           const alongs = freeSpans(Math.max(a0, span[0]), Math.min(a1, span[1]), []);
+          liningRoom = rid;
           solid(elev, height, l0, l1, "plaster_interior", true, alongs);
         }
       }
@@ -314,6 +317,7 @@ export function buildModel(plan: BuildingPlan, opts: BuildOptions = {}): BuiltMo
     return [fl.stair, ...(fl.extra_stairs ?? [])].filter((st) => st && st.goes_up && s.storey < top)
       .map((st) => ({ ...stairWalk(f, st!, s.storey, s.elevation, H.storey), holes: stairHole(st!).map((h) => rectArea(f, toRect(h))) }));
   });
+  attachRefs(parts, plan);
   return { parts, stairWalks, storeys, rooms: roomInfo, bounds, footprint: fpArea, plot: plotArea, entrance: entranceOf(plan, f),
     porch: porchOf(plan, f, H), heights: H };
 }
@@ -413,7 +417,7 @@ function openingParts(add: (p: Part) => void, f: Frame, H: Heights, w: WallSegme
     const [l, h] = lo < hi ? [lo, hi] : [hi, lo];
     const [k0, k1] = cr0 < cr1 ? [cr0, cr1] : [cr1, cr0];
     n += 1;
-    add({ id: `s${storey}:${o.id}:${n}`, name: `${tag}_${label}`, layer, material, storey, solid,
+    add({ id: `s${storey}:${o.id}:${n}`, name: `${tag}_${label}`, label, layer, material, storey, solid,
       box: o.orientation === "h" ? rectBox(f, { x: l, y: k0, w: h - l, h: k1 - k0 }, y0, yb) : rectBox(f, { x: k0, y: l, w: k1 - k0, h: h - l }, y0, yb) });
   };
   // the outside of a boundary wall (for sills and sunshades): away from the room it serves

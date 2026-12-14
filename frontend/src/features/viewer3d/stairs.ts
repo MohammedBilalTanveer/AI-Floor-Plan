@@ -100,7 +100,7 @@ export function stairParts(f: Frame, s: StairGeometry, storey: number, elevation
   const out: Part[] = [];
   const add = (id: string, label: string, al: [number, number], cr: [number, number], y0: number, y1: number,
     material: Part["material"] = "stone_floor", solid = false) =>
-    out.push({ id: `s${storey}:${s.room_id}:${id}`, name: `${name}_${label}`, layer: "stair", material, storey, solid,
+    out.push({ id: `s${storey}:${s.room_id}:${id}`, name: `${name}_${label}`, label, layer: "stair", material, storey, solid,
       box: rectBox(f, rect(s, al, cr), y0, y1) });
   // the well side and the wall side of each flight (cross-axis strips)
   const well = (fl: [number, number], w: number): [number, number] => (fl[0] === L.cross[0] ? [fl[1] - w, fl[1]] : [fl[0], fl[0] + w]);

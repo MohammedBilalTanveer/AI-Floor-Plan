@@ -282,7 +282,7 @@ export function furnitureParts(f: Frame, fl: FloorPlan, storey: number, elev: nu
       // a model cut by the cutaway would poke through the cut: its box stands in, cut
       const model = extra.model && elev + y1 <= cutTop + 1e-6 ? extra.model : undefined;
       n += 1;
-      out.push({ id: `s${storey}:furn:${room.id}:${n}`, name: `${name}_${label}`, layer: "furniture", material, storey,
+      out.push({ id: `s${storey}:furn:${room.id}:${n}`, name: `${name}_${label}`, label, layer: "furniture", material, storey,
         roomId: room.id, solid: true, ...extra, model,
         box: rectBox(f, { x: r.x0, y: r.y0, w: r.x1 - r.x0, h: r.y1 - r.y0 }, elev + y0, yb) });
     };

@@ -11,6 +11,7 @@ import type { BuildingPlan, Unit } from "../../lib/types";
 import { placeModel, type Sky as SkyAsset, useModels, useSky } from "./assets";
 import type { BuiltModel, Layer, MaterialKey, Part, RoomInfo } from "./model";
 import { boxesGeometry, type MergedMesh, mergeParts, partAt } from "./mesh";
+import { partsOfSelection, type SceneSelection, selectionOf } from "./identity";
 
 import { CameraRig, type Teleport, type WalkInput } from "./CameraRigs";
 import type { Daylight } from "./daylight";
@@ -64,6 +65,10 @@ export interface SceneProps {
   /** the room the interior camera stands in */
   inside: string | null;
   onPick: (roomId: string | null, storey: number) => void;
+  /** the object clicked (a wall, a door's leaf, a floor, a furniture item ...), or null on empty space */
+  onPickObject?: (selection: SceneSelection | null) => void;
+  /** the object selected (highlighted with an overlay; its materials never change) */
+  selection?: SceneSelection | null;
   unit: Unit;
   quality: Quality;
   /** a photo is being made: labels stay off the picture */
@@ -111,11 +116,13 @@ export function Scene(p: SceneProps) {
     e.stopPropagation();
     const part = partAt(m, e.faceIndex);
     p.onPick(part?.roomId ?? null, storey);
+    p.onPickObject?.(part ? selectionOf(model, p.plan, part, storey) : null);
   };
-  const pickRoom = (roomId: string | undefined, storey: number) => (e: ThreeEvent<MouseEvent>) => {
+  const pickPart = (part: Part, storey: number) => (e: ThreeEvent<MouseEvent>) => {
     if (mode === "walk" || e.delta > 4) return;
     e.stopPropagation();
-    p.onPick(roomId ?? null, storey);
+    p.onPick(part.roomId ?? null, storey);
+    p.onPickObject?.(selectionOf(model, p.plan, part, storey));
   };
 
   // furniture models: on every storey in view while there are few, else on the floor in focus only
@@ -174,7 +181,7 @@ export function Scene(p: SceneProps) {
               receiveShadow onClick={pick(m, s.storey)} />
           ))}
           {detailed(s.storey) ? (
-            <StoreyModels parts={modelParts.get(s.source) ?? []} materials={materials} onPick={(roomId) => pickRoom(roomId, s.storey)} />
+            <StoreyModels parts={modelParts.get(s.source) ?? []} materials={materials} onPick={(part) => pickPart(part, s.storey)} />
           ) : layerOn("furniture") && p.fallback.filter((m) => m.storey === s.source).map((m) => (
             <mesh key={m.key} geometry={m.geometry} material={materials[m.material]} castShadow receiveShadow onClick={pick(m, s.storey)} />
           ))}
@@ -182,6 +189,7 @@ export function Scene(p: SceneProps) {
       ))}
 
       {!p.photo && <Highlight model={model} selected={p.selected} focus={focus} />}
+      {!p.photo && p.selection && p.selection.kind !== "room" && <ObjectHighlight model={model} selection={p.selection} />}
       {toggles.labels && !p.photo && (mode === "cutaway" || mode === "top" || mode === "interior") && (
         <Labels rooms={model.rooms.filter((r) => r.storey === focus)} unit={p.unit} selected={p.selected} onPick={(id) => p.onPick(id, focus)} />
       )}
@@ -261,7 +269,7 @@ function HazeRing({ color }: { color: THREE.Color }) {
 
 /** One storey's furniture models, each a copy fitted to its part; boxes stand in for models still loading. */
 function StoreyModels({ parts, materials, onPick }: {
-  parts: Part[]; materials: Record<MaterialKey, THREE.MeshStandardMaterial>; onPick: (roomId: string | undefined) => (e: ThreeEvent<MouseEvent>) => void;
+  parts: Part[]; materials: Record<MaterialKey, THREE.MeshStandardMaterial>; onPick: (part: Part) => (e: ThreeEvent<MouseEvent>) => void;
 }) {
   const gltfs = useModels(parts.map((x) => x.model!.key));
   const placed = useMemo(() => parts.flatMap((part) => {
@@ -273,7 +281,7 @@ function StoreyModels({ parts, materials, onPick }: {
   return (
     <>
       {placed.map(({ part, object }) => (
-        <group key={part.id} onClick={onPick(part.roomId)}><primitive object={object} /></group>
+        <group key={part.id} userData={{ partId: part.id }} onClick={onPick(part)}><primitive object={object} /></group>
       ))}
       {waiting.map((m) => <mesh key={m.key} geometry={m.geometry} material={materials[m.material]} castShadow receiveShadow />)}
     </>
@@ -414,6 +422,32 @@ function Highlight({ model, selected, focus }: { model: BuiltModel; selected: st
       <lineSegments>
         <bufferGeometry><bufferAttribute attach="attributes-position" args={[outline, 3]} /></bufferGeometry>
         <lineBasicMaterial color="#0f766e" />
+      </lineSegments>
+    </group>
+  );
+}
+
+/** The selected object (a wall, a door, a furniture item ...): its pieces drawn as a slightly larger see-through shell
+ * with an outline, on the storey it was picked on. An overlay only: the object's own materials never change, so a
+ * highlight can never leak into a photo, a GLB or a saved finish. */
+function ObjectHighlight({ model, selection }: { model: BuiltModel; selection: SceneSelection }) {
+  const parts = useMemo(() => partsOfSelection(model, selection), [model, selection]);
+  const st = model.storeys.find((s) => s.storey === selection.storey);
+  const dy = st && parts.some((x) => x.layer !== "roof" && x.layer !== "site") ? (st.storey - st.source) * model.heights.storey : 0;
+  const geometry = useMemo(() => (parts.length ? boxesGeometry(parts.map((x) => ({
+    min: [x.box.min[0] - 0.015, x.box.min[1] - 0.015, x.box.min[2] - 0.015] as [number, number, number],
+    max: [x.box.max[0] + 0.015, x.box.max[1] + 0.015, x.box.max[2] + 0.015] as [number, number, number],
+  }))) : null), [parts]);
+  const edges = useMemo(() => (geometry ? new THREE.EdgesGeometry(geometry, 30) : null), [geometry]);
+  useEffect(() => () => { geometry?.dispose(); edges?.dispose(); }, [geometry, edges]);
+  if (!geometry || !edges) return null;
+  return (
+    <group position={[0, dy, 0]} userData={{ [NO_PHOTO]: true, highlight: true }}>
+      <mesh geometry={geometry} renderOrder={5}>
+        <meshBasicMaterial color="#0f766e" transparent opacity={0.22} depthWrite={false} />
+      </mesh>
+      <lineSegments geometry={edges} renderOrder={6}>
+        <lineBasicMaterial color="#0d9488" depthTest={false} transparent opacity={0.9} />
       </lineSegments>
     </group>
   );

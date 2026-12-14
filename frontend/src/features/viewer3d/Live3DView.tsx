@@ -17,6 +17,7 @@ import { clockLabel, DEFAULT_HOUR, daylight, HOURS, TIMES } from "./daylight";
 import { disposeScene, exportGlb, exportScene } from "./exportGlb";
 import { applyLighting, disposeMaterials, makeMaterials, type Preset, PRESETS } from "./materials";
 import { mergeParts } from "./mesh";
+import type { SceneSelection } from "./identity";
 import { Minimap } from "./Minimap";
 import type { Layer, RoomInfo } from "./model";
 import { liftArrival, liftLanding, outsideSpot, roomSpot, sideCompass, type Side, type Spot, stairArrival, type View } from "./navigation";
@@ -36,6 +37,9 @@ export interface Live3DViewProps {
   unit: Unit;
   /** file name for exports */
   title: string;
+  /** the object selected in the scene (a wall, a door's leaf, a furniture item ...) */
+  selection?: SceneSelection | null;
+  onSelect?: (selection: SceneSelection | null) => void;
 }
 
 const MODES: { value: Mode; label: string; icon: ReactNode; hint: string }[] = [
@@ -164,7 +168,7 @@ type PhotoState =
 
 const toolBtn = "flex items-center gap-1 rounded-md border border-line px-2 py-1 text-xs font-medium hover:bg-sunken";
 
-function Viewer({ plan, revision, level, onLevel, selectedRoom, onSelectRoom, unit, title }: Live3DViewProps) {
+function Viewer({ plan, revision, level, onLevel, selectedRoom, onSelectRoom, unit, title, selection = null, onSelect }: Live3DViewProps) {
   const [prefs, setPrefs] = useState<Prefs>(loadPrefs);
   const [mode, setMode] = useState<Mode>("exterior");
   const [focus, setFocus] = useState(level);
@@ -534,10 +538,18 @@ function Viewer({ plan, revision, level, onLevel, selectedRoom, onSelectRoom, un
               gl.toneMapping = NeutralToneMapping;
               gl.domElement.addEventListener("webglcontextlost", (e) => { e.preventDefault(); setLost(true); });
             }}
-            onPointerMissed={() => mode !== "walk" && mode !== "interior" && onSelectRoom(null, storeys.find((s) => s.storey === focusStorey)?.level ?? 0)}>
+            onPointerMissed={() => {
+              if (mode === "walk" || mode === "interior") return;
+              onSelectRoom(null, storeys.find((s) => s.storey === focusStorey)?.level ?? 0);
+              onSelect?.(null);
+            }}>
             <Scene plan={shown.plan} model={model} merged={merged} fallback={fallback} materials={materials} mode={mode} daylight={light}
               toggles={prefs.toggles} focus={focusStorey} selected={selectedRoom} inside={inside} unit={unit} quality={prefs.quality} resetKey={resetKey}
               walk={walk} view={view} teleport={teleport} onWalkRoom={setWalkRoom} photo={busy} pose={pose} onWalkStorey={setStorey}
+              selection={selection} onPickObject={(sel) => {
+                if (!sel && (mode === "interior" || mode === "walk")) return;
+                onSelect?.(sel);
+              }}
               onPick={(id, storey) => {
                 // inside, a click on a wall or the sky keeps the room selected
                 if (!id && (mode === "interior" || mode === "walk")) return;
