@@ -1,0 +1,218 @@
+// The 3D design workspace: furniture editing (move, turn, scale, swap, remove, add), the room checks behind it,
+// repeated floors kept linked or one storey on its own, where a finish comes from, which floors are shown, what can be
+// dragged, and the workspace page (panel, presentation, undo / redo).
+
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { describe, expect, it } from "vitest";
+import apartment from "../fixtures/apartment.json";
+import demo from "../fixtures/demo.json";
+import { ToastProvider } from "../components/ui";
+import { Plan3DPage } from "../features/editor/Plan3DPage";
+import { buildModel } from "../features/viewer3d/build";
+import { editFurniture, emptyDesign, setSlot } from "../features/viewer3d/design/document";
+import {
+  alternativesFor, applyFurniture, checkPlacement, editPiece, footprint, pieceParts, piecesOf, removedPieces, SCALE_RANGE,
+} from "../features/viewer3d/design/furnishing";
+import { slotValueAt } from "../features/viewer3d/design/resolve";
+import { explodeLift, visibleStoreys } from "../features/viewer3d/Scene";
+import { dragOf } from "../features/viewer3d/workspace/DragOverlay";
+import { moveWallCommand } from "../features/viewer3d/workspace/GeometryTools";
+import { scopeOptions } from "../features/viewer3d/workspace/ScopePicker";
+import type { BuildingPlan } from "../lib/types";
+
+const plan = demo.candidate.plan as unknown as BuildingPlan;
+const model = buildModel(plan);
+const pieces0 = piecesOf(model.parts, 0);
+// a bed: the biggest movable piece in a bedroom, so moves have room to be tested
+const [bedItem, bedParts] = [...pieces0.entries()].find(([id]) => /^bed\d*@f0_bed1$/.test(id))!;
+const bedFp = footprint(bedParts).area;
+const close = (a: number, b: number) => expect(a).toBeCloseTo(b, 3);
+
+describe("editing one piece of furniture", () => {
+  it("moves it east and north in plan millimetres (north is scene -z)", () => {
+    const fp = footprint(editPiece(bedParts, { dx: 300, dy: 200 })).area;
+    close(fp[0], bedFp[0] + 0.3);
+    close(fp[1], bedFp[1] - 0.2);
+  });
+
+  it("a quarter turn swaps its width and depth about its centre", () => {
+    const fp = footprint(editPiece(bedParts, { turns: 1 })).area;
+    close(fp[2] - fp[0], bedFp[3] - bedFp[1]);
+    close(fp[3] - fp[1], bedFp[2] - bedFp[0]);
+    close((fp[0] + fp[2]) / 2, (bedFp[0] + bedFp[2]) / 2);
+  });
+
+  it("scales within safe limits only", () => {
+    const fp = footprint(editPiece(bedParts, { scale: 1.2 })).area;
+    close(fp[2] - fp[0], (bedFp[2] - bedFp[0]) * 1.2);
+    expect(SCALE_RANGE).toEqual([0.75, 1.25]);
+  });
+
+  it("removing it leaves nothing; swapping keeps a model from the same family", () => {
+    expect(editPiece(bedParts, { removed: true })).toEqual([]);
+    expect(alternativesFor("sofa")).toContain("armchair");
+    const sofa = [...pieces0.entries()].find(([, ps]) => ps.some((p) => p.model?.key === "sofa"));
+    if (sofa) {
+      const swapped = editPiece(sofa[1], { model: "armchair" });
+      expect(swapped.some((p) => p.model?.key === "armchair")).toBe(true);
+    }
+  });
+});
+
+describe("the furnished model", () => {
+  it("is the model itself when nothing is changed, and never changes the model it starts from", () => {
+    expect(applyFurniture(model, plan, emptyDesign())).toBe(model);
+    const before = JSON.stringify(model.parts.filter((p) => p.ref?.id === bedItem));
+    const d = editFurniture(emptyDesign(), "L0", bedItem, { dx: 300 });
+    const edited = applyFurniture(model, plan, d);
+    expect(JSON.stringify(model.parts.filter((p) => p.ref?.id === bedItem))).toBe(before);
+    close(footprint(pieceParts(edited, 0, bedItem)).area[0], bedFp[0] + 0.3);
+  });
+
+  it("a removed piece is gone and listed for restoring", () => {
+    const d = editFurniture(emptyDesign(), "L0", bedItem, { removed: true });
+    expect(pieceParts(applyFurniture(model, plan, d), 0, bedItem)).toEqual([]);
+    expect(removedPieces(d)).toEqual([{ key: `L0|${bedItem}`, scope: "L0", item: bedItem }]);
+  });
+
+  it("an added piece is in its room and takes edits like any other", () => {
+    const room = plan.floors[0].rooms.find((r) => r.id === "f0_liv1")!;
+    const a = { id: "a1", level: 0, storey: null, room_id: room.id, model: "plant_large", x: room.clear.x + 600, y: room.clear.y + 600, turns: 0 };
+    const d = { ...emptyDesign(), added: [a] };
+    const placed = pieceParts(applyFurniture(model, plan, d), 0, "a1@f0_liv1");
+    expect(placed.length).toBe(1);
+    const moved = pieceParts(applyFurniture(model, plan, editFurniture(d, "L0", "a1@f0_liv1", { dx: 200 })), 0, "a1@f0_liv1");
+    close(footprint(moved).area[0], footprint(placed).area[0] + 0.2);
+  });
+});
+
+describe("checks before a piece is kept", () => {
+  it("a small move inside the room is fine", () => {
+    const d = editFurniture(emptyDesign(), "L0", bedItem, { dx: 50 });
+    const edited = applyFurniture(model, plan, d);
+    const reason = checkPlacement(edited, plan, 0, bedItem, bedParts);
+    // a bed against a wall may already touch it; a nudge along it must not be refused for leaving the room
+    expect(reason === null || !/outside/.test(reason)).toBe(true);
+  });
+
+  it("a move out of the room is refused with the reason", () => {
+    const d = editFurniture(emptyDesign(), "L0", bedItem, { dx: 20000 });
+    expect(checkPlacement(applyFurniture(model, plan, d), plan, 0, bedItem, bedParts)).toMatch(/outside/);
+  });
+});
+
+describe("repeated floors", () => {
+  const apt = apartment.plan as unknown as BuildingPlan;
+  const m = buildModel(apt);
+  const p1 = piecesOf(m.parts, 1);
+  const [item] = [...p1.keys()];
+  const at = (mm: ReturnType<typeof applyFurniture>, s: number) => footprint(pieceParts(mm, s, item)).area[0];
+
+  it("a floor-wide furniture change reaches every storey of the floor", () => {
+    const e = applyFurniture(m, apt, editFurniture(emptyDesign(), "L1", item, { dx: 100 }));
+    const base = footprint(p1.get(item)!).area[0];
+    for (const s of [1, 2, 3]) close(at(e, s), base + 0.1);
+  });
+
+  it("an 'only this storey' change leaves the other storeys alone, and keeps stairs and shafts where they are", () => {
+    const e = applyFurniture(m, apt, editFurniture(emptyDesign(), "S2", item, { dx: 100 }));
+    const base = footprint(p1.get(item)!).area[0];
+    close(at(e, 2), base + 0.1);
+    close(at(e, 1), base);
+    close(at(e, 3), base);
+    // storey 2 has parts of its own now, at its own height
+    expect(e.storeys.find((s) => s.storey === 2)!.source).toBe(2);
+    const stair = (mm: typeof m, s: number) => mm.parts.filter((p) => p.storey === s && p.ref?.kind === "stair").map((p) => [p.box.min[0], p.box.min[2]]);
+    expect(stair(e, 2)).toEqual(stair(m, 1));
+    expect(e.stairWalks.filter((w) => w.storey === 2).length).toBe(m.stairWalks.filter((w) => w.storey === 1).length);
+  });
+
+  it("offers this floor, all its storeys, or one storey alone", () => {
+    const keys = scopeOptions({ model: m, storey: 2, level: 1, room: null } as never).map((o) => o.key);
+    expect(keys).toEqual(expect.arrayContaining(["b", "f", "s"]));
+  });
+});
+
+describe("where a finish comes from", () => {
+  it("names the nearest scope that sets it", () => {
+    let d = setSlot(emptyDesign(), { kind: "building" }, "bedroomFloor", "wood-oak");
+    expect(slotValueAt(d, { kind: "room", level: 0, roomId: "f0_bed1" }, "bedroomFloor")).toEqual({ token: "wood-oak", source: "Whole building" });
+    d = setSlot(d, { kind: "floor", level: 0 }, "bedroomFloor", "marble-white");
+    expect(slotValueAt(d, { kind: "room", level: 0, roomId: "f0_bed1" }, "bedroomFloor").token).toBe("marble-white");
+    d = setSlot(d, { kind: "room", level: 0, roomId: "f0_bed1" }, "bedroomFloor", "wood-walnut");
+    expect(slotValueAt(d, { kind: "room", level: 0, roomId: "f0_bed1" }, "bedroomFloor")).toEqual({ token: "wood-walnut", source: "Set here" });
+    expect(slotValueAt(emptyDesign(), { kind: "building" }, "bedroomFloor").token).toBeNull();
+  });
+});
+
+describe("floors shown and drag rules", () => {
+  it("all floors, up to the selected one, only the current one, or exploded apart", () => {
+    expect([...visibleStoreys(model, "exterior", 0, "all")]).toEqual([0, 1]);
+    expect([...visibleStoreys(model, "exterior", 0, "upto")]).toEqual([0]);
+    expect([...visibleStoreys(model, "exterior", 1, "current")]).toEqual([1]);
+    const lift = explodeLift(model, "explode", "exterior");
+    expect(lift(1)).toBeGreaterThan(lift(0));
+    expect(explodeLift(model, "explode", "walk")(1)).toBe(0);
+  });
+
+  it("furniture moves anywhere, a door slides along its wall, an inside wall moves across, an outside wall does not", () => {
+    const g = plan.floors[0];
+    const door = g.openings.find((o) => o.kind === "door")!;
+    const inside = g.walls.find((w) => w.kind === "interior")!;
+    const outside = g.walls.find((w) => w.kind === "exterior")!;
+    const sel = (kind: string, id: string) => ({ kind, id, level: 0, storey: 0, label: id } as never);
+    expect(dragOf(plan, { ...(sel("furniture", bedItem) as object), movable: true } as never)).toEqual({ kind: "furniture", axis: null });
+    expect(dragOf(plan, sel("opening", door.id))).toEqual({ kind: "opening", axis: door.orientation === "h" ? "x" : "z" });
+    expect(dragOf(plan, sel("wall", inside.id))).toEqual({ kind: "wall", axis: inside.orientation === "h" ? "z" : "x" });
+    expect(dragOf(plan, sel("wall", outside.id))).toBeNull();
+    // the wall becomes a typed edit the server checks, not a mesh moved on screen
+    const cmd = moveWallCommand(g, inside, 300);
+    if (cmd) expect(cmd).toMatchObject({ type: "move_wall", level: 0 });
+  });
+});
+
+describe("the workspace page", () => {
+  const open = () => render(
+    <ToastProvider>
+      <MemoryRouter initialEntries={["/demo/3d?version=1"]}>
+        <Routes><Route path="/demo/3d" element={<Plan3DPage demoMode />} /></Routes>
+      </MemoryRouter>
+    </ToastProvider>,
+  );
+
+  it("has the Themes, Interior, Exterior and Selected panels, and a theme previews before it is applied", { timeout: 30000 }, async () => {
+    open();
+    expect(await screen.findByText("3D needs WebGL", undefined, { timeout: 15000 })).toBeInTheDocument();
+    const tabs = screen.getByRole("tablist", { name: "Customise" });
+    expect(within(tabs).getAllByRole("tab").map((t) => t.textContent)).toEqual(["Themes", "Interior", "Exterior", "Selected"]);
+    const undo = screen.getByRole("button", { name: "Undo" });
+    expect(undo).toBeDisabled();
+    fireEvent.click(screen.getByText("Scandinavian light").closest("button")!);
+    expect(screen.getByText(/Previewing/)).toBeInTheDocument();
+    // a preview is not a change yet
+    expect(undo).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    expect(undo).not.toBeDisabled();
+    fireEvent.click(undo);
+    expect(undo).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Redo" })).not.toBeDisabled();
+  });
+
+  it("switches between Standard and Realistic, as a change that can be undone", async () => {
+    open();
+    await screen.findByText("3D needs WebGL", undefined, { timeout: 15000 });
+    const group = screen.getByRole("radiogroup", { name: "Presentation" });
+    fireEvent.click(within(group).getByRole("radio", { name: "Realistic" }));
+    expect(within(group).getByRole("radio", { name: "Realistic" })).toHaveAttribute("aria-checked", "true");
+    fireEvent.keyDown(window, { key: "z", ctrlKey: true });
+    expect(within(group).getByRole("radio", { name: "Standard" })).toHaveAttribute("aria-checked", "true");
+  });
+
+  it("lists rooms and their objects on the Selected panel when nothing is selected", async () => {
+    open();
+    await screen.findByText("3D needs WebGL", undefined, { timeout: 15000 });
+    fireEvent.click(screen.getByRole("tab", { name: /Selected/ }));
+    expect(screen.getAllByText(/Living|Bedroom/).length).toBeGreaterThan(0);
+  });
+});

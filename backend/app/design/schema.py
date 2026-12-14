@@ -21,7 +21,7 @@ PAINT = re.compile(r"^paint:#[0-9a-f]{6}(:(matte|satin|gloss))?$")
 SCOPE = re.compile(r"^[LS]-?\d{1,3}$")
 ROOM_KEY = re.compile(r"^[LS]-?\d{1,3}:[A-Za-z0-9_\-.]{1,64}$")
 OBJECT_KEY = re.compile(r"^[LS]-?\d{1,3}\|[a-z_]+:[A-Za-z0-9_\-.@#~,:]{1,160}$")
-FURNITURE_KEY = re.compile(r"^[LS]-?\d{1,3}\|[A-Za-z]+\d+@[A-Za-z0-9_\-.]{1,64}$")
+FURNITURE_KEY = re.compile(r"^[LS]-?\d{1,3}\|[A-Za-z][A-Za-z0-9_\-]{0,40}@[A-Za-z0-9_\-.]{1,64}$")
 ID = re.compile(r"^[A-Za-z0-9_\-.]{1,64}$")
 MODEL = re.compile(r"^[a-z0-9_]{1,40}$")
 
@@ -86,6 +86,7 @@ class FurnitureEdit(BaseModel):
     dy: float | None = Field(None, ge=-20000, le=20000)
     turns: int | None = Field(None, ge=0, le=3)
     removed: bool | None = None
+    scale: float | None = Field(None, ge=0.75, le=1.25)
     model: str | None = None
 
     @field_validator("model")

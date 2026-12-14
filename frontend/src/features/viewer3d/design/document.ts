@@ -40,6 +40,8 @@ export interface FurnitureEdit {
   /** quarter turns about the item's centre (box-built pieces turn in quarters) */
   turns?: number;
   removed?: boolean;
+  /** size, 0.75 to 1.25 of the original, about its centre on the floor */
+  scale?: number;
   /** a catalogue model drawn in place of the original (furniture models only) */
   model?: string | null;
 }
@@ -309,6 +311,7 @@ export function sanitizeDesign(raw: unknown): DesignDocument {
       const dy = finite(e.dy, -20000, 20000); if (dy !== undefined) fe.dy = dy;
       const t = finite(e.turns, 0, 3); if (t !== undefined) fe.turns = Math.round(t);
       if (e.removed === true) fe.removed = true;
+      const sc = finite(e.scale, 0.75, 1.25); if (sc !== undefined) fe.scale = sc;
       if (typeof e.model === "string" && /^[a-z0-9_]{1,40}$/.test(e.model)) fe.model = e.model;
       d.furniture[k] = fe;
     }

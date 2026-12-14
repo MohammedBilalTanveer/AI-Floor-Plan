@@ -265,6 +265,11 @@ def revalidate(plan_id: str, version: int | None = Query(None, ge=1), store: Sto
 @router.post("/plans/{plan_id}/edits", tags=["plans"])
 def edit_plan(plan_id: str, body: EditRequest, store: Store = Depends(get_store), user: UserPublic = Depends(current_user)) -> dict:
     row, cand = _load(store, plan_id, body.base_version, user)
+    if body.expect_latest:
+        latest = store.get_plan(plan_id)
+        if latest and latest["version"] != body.base_version:
+            raise AppError(ErrorCode.CONFLICT, f"The plan changed since (now version {latest['version']}). Reload to edit the latest version.",
+                           409, details={"latest_version": latest["version"]})
     new = apply_edit(cand, body.command)
     note = body.command.type.replace("_", " ")
     version = store.save_plan_version(plan_id, new.model_dump(mode="json"), project_id=row["project_id"],
@@ -272,6 +277,27 @@ def edit_plan(plan_id: str, body: EditRequest, store: Store = Depends(get_store)
     return {"plan_id": plan_id, "version": version, "versions": store.plan_versions(plan_id),
             "candidate": new.model_dump(mode="json"),
             "summary": candidate_summary(new, plan_id, version, with_previews=False)}
+
+
+class RestoreRequest(BaseModel):
+    from_version: int = Field(ge=1)
+    #: the version on screen; refused (409) when the plan has moved on since
+    base_version: int = Field(ge=1)
+
+
+@router.post("/plans/{plan_id}/restore", tags=["plans"])
+def restore_plan(plan_id: str, body: RestoreRequest, store: Store = Depends(get_store), user: UserPublic = Depends(current_user)) -> dict:
+    """A new version equal to an earlier one (the 3D workspace's undo / redo of a geometry edit). History is never
+    rewritten: the restored plan is a new version that says which one it restores."""
+    row, _ = _load(store, plan_id, None, user)
+    if row["version"] != body.base_version:
+        raise AppError(ErrorCode.CONFLICT, f"The plan changed since (now version {row['version']}).", 409,
+                       details={"latest_version": row["version"]})
+    old_row, old = _load(store, plan_id, body.from_version, user)
+    version = store.save_plan_version(plan_id, old.model_dump(mode="json"), project_id=row["project_id"], job_id=row["job_id"],
+                                      note=f"restored version {body.from_version}", owner_id=user.id)
+    return {"plan_id": plan_id, "version": version, "versions": store.plan_versions(plan_id),
+            "candidate": old.model_dump(mode="json"), "summary": candidate_summary(old, plan_id, version, with_previews=False)}
 
 
 # ---------------------------------------------------------------- how a plan looks (its design document)

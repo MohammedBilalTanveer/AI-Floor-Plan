@@ -190,8 +190,13 @@ export const api = {
     request<DesignResponse>(`/plans/${id}/design`, {
       method: "PUT", body: JSON.stringify({ base_design_version: baseDesignVersion, plan_version: planVersion, design }),
     }),
-  edit: (id: string, baseVersion: number, command: EditCommand) =>
-    request<PlanResponse>(`/plans/${id}/edits`, { method: "POST", body: JSON.stringify({ base_version: baseVersion, command }) }),
+  edit: (id: string, baseVersion: number, command: EditCommand, expectLatest = false) =>
+    request<PlanResponse>(`/plans/${id}/edits`, {
+      method: "POST", body: JSON.stringify({ base_version: baseVersion, command, ...(expectLatest ? { expect_latest: true } : {}) }),
+    }),
+  /** a new version equal to an earlier one (undo / redo of a geometry edit); refused when the plan moved on */
+  restore: (id: string, fromVersion: number, baseVersion: number) =>
+    request<PlanResponse>(`/plans/${id}/restore`, { method: "POST", body: JSON.stringify({ from_version: fromVersion, base_version: baseVersion }) }),
   planSvgUrl: (id: string, level: number, version: number, zones = false) =>
     `${BASE}/plans/${id}/svg?level=${level}&version=${version}${zones ? "&zones=true" : ""}`,
   planSvg: async (id: string, level: number, version: number, zones = false): Promise<string> => {

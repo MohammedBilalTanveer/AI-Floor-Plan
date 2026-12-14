@@ -163,3 +163,26 @@ export function finishSource(doc: DesignDocument, plan: BuildingPlan, model: Bui
   if (doc.building.slots && Object.values(doc.building.slots).includes(noFloors)) return "Whole building";
   return "Theme";
 }
+
+/** The finish a slot has at a scope, and where it comes from ("Set here", "Theme", "Floor", "Whole building" ...):
+ * what the Interior / Exterior panels show next to each slot. */
+export function slotValueAt(doc: DesignDocument, scope: import("./document").DesignScope, slot: SlotId): { token: string | null; source: string } {
+  const chain: { style: ScopeStyle | undefined; source: string }[] = [];
+  if (scope.kind === "room") {
+    if (scope.storey !== null && scope.storey !== undefined) chain.push({ style: doc.rooms[`${storeyKey(scope.storey)}:${scope.roomId}`], source: "This room, this storey" });
+    chain.push({ style: doc.rooms[`${floorKey(scope.level)}:${scope.roomId}`], source: "This room" });
+  }
+  if (scope.kind === "room" || scope.kind === "floor") {
+    if (scope.storey !== null && scope.storey !== undefined) chain.push({ style: doc.floors[storeyKey(scope.storey)], source: "This storey" });
+    chain.push({ style: doc.floors[floorKey(scope.level)], source: "This floor" });
+  }
+  chain.push({ style: doc.building, source: "Whole building" });
+  for (const [i, c] of chain.entries()) {
+    const own = c.style?.slots?.[slot];
+    if (own) return { token: own, source: i === 0 ? "Set here" : c.source };
+    const viaTheme = c.style?.theme ? THEME_BY_ID.get(c.style.theme)?.finishes[slot] : undefined;
+    if (viaTheme) return { token: viaTheme, source: i === 0 ? "This theme" : `${c.source} theme` };
+  }
+  const t = doc.theme ? THEME_BY_ID.get(doc.theme)?.finishes[slot] : undefined;
+  return t ? { token: t, source: "Building theme" } : { token: null, source: "Original look" };
+}

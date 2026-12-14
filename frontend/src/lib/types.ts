@@ -444,7 +444,14 @@ export interface AuthResult { access_token: string; token_type: string; expires_
 export type EditCommand =
   | { type: "rename_room"; level: number; room_id: string; name: string }
   | { type: "swap_rooms"; level: number; room_a: string; room_b: string }
-  | { type: "move_wall"; level: number; room_id: string; side: Direction; delta_mm: number };
+  | { type: "move_wall"; level: number; room_id: string; side: "north" | "south" | "east" | "west"; delta_mm: number }
+  /** a door or window slid along its wall (+x on a horizontal wall, +y on a vertical one) */
+  | { type: "move_opening"; level: number; opening_id: string; delta_mm: number }
+  | { type: "resize_opening"; level: number; opening_id: string; width_mm: number }
+  /** a door's leaf turned to open into the other room ("swing") or hinged on the other jamb ("hinge") */
+  | { type: "flip_opening"; level: number; opening_id: string; what: "swing" | "hinge" }
+  /** a room moved whole: its opposite walls move together and the rooms beside it adjust */
+  | { type: "move_room"; level: number; room_id: string; dx_mm: number; dy_mm: number };
 
 export type VastuFocus = "main_entrance" | "kitchen" | "master_bedroom" | "staircase" | "pooja" | "living";
 

@@ -86,12 +86,13 @@ def test_anything_outside_the_catalogue_is_refused(setup, bad):
 
 def test_someone_elses_plan_design_is_not_found(setup):
     c, pid, app = setup
-    with TestClient(app) as other:
-        r = other.post("/api/v1/auth/signup", json={"name": "Ravi", "email": "ravi@example.com", "password": "Plan2026x"})
-        other.headers["Authorization"] = f"Bearer {r.json()['access_token']}"
-        assert other.get(f"/api/v1/plans/{pid}/design").status_code == 404
-        r = other.put(f"/api/v1/plans/{pid}/design", json={"base_design_version": 0, "plan_version": 1, "design": design()})
-        assert r.status_code == 404
+    # a second client on the running app (not a context manager: leaving one would shut the shared app down)
+    other = TestClient(app)
+    r = other.post("/api/v1/auth/signup", json={"name": "Ravi", "email": "ravi@example.com", "password": "Plan2026x"})
+    other.headers["Authorization"] = f"Bearer {r.json()['access_token']}"
+    assert other.get(f"/api/v1/plans/{pid}/design").status_code == 404
+    r = other.put(f"/api/v1/plans/{pid}/design", json={"base_design_version": 0, "plan_version": 1, "design": design()})
+    assert r.status_code == 404
 
 
 def test_the_backend_catalogue_matches_the_frontend_one():
@@ -114,3 +115,24 @@ def test_every_theme_in_the_catalogue_validates():
         pytest.skip("frontend not checked out next to the backend")
     for t in json.loads(cat_file.read_text(encoding="utf-8"))["themes"]:
         DesignDocument.model_validate({"theme": t["id"], "building": {"slots": t["finishes"]}})
+
+
+def test_added_furniture_and_its_edits_round_trip(setup):
+    c, pid, _ = setup
+    cur = c.get(f"/api/v1/plans/{pid}/design").json()["design_version"]
+    doc = design(added=[{"id": "am3x9k2", "level": 0, "storey": None, "room_id": "f0_liv1", "model": "plant_large", "x": 1200, "y": 900, "turns": 1}],
+                 furniture={"L0|am3x9k2@f0_liv1": {"dx": 100, "scale": 1.2}, "S1|bed1@f0_bed1": {"removed": True}})
+    r = c.put(f"/api/v1/plans/{pid}/design", json={"base_design_version": cur, "plan_version": 1, "design": doc})
+    assert r.status_code == 200, r.text
+    got = c.get(f"/api/v1/plans/{pid}/design").json()["design"]
+    assert got["added"][0]["id"] == "am3x9k2" and got["furniture"]["L0|am3x9k2@f0_liv1"]["scale"] == 1.2
+    assert got["furniture"]["S1|bed1@f0_bed1"]["removed"] is True
+
+
+@pytest.mark.parametrize("scale", [0.5, 1.6])
+def test_furniture_scale_stays_in_safe_limits(setup, scale):
+    c, pid, _ = setup
+    cur = c.get(f"/api/v1/plans/{pid}/design").json()["design_version"]
+    r = c.put(f"/api/v1/plans/{pid}/design", json={"base_design_version": cur, "plan_version": 1,
+                                                  "design": design(furniture={"L0|bed1@f0_bed1": {"scale": scale}})})
+    assert r.status_code == 422

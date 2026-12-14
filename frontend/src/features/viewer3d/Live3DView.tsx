@@ -4,7 +4,7 @@
 import { Canvas } from "@react-three/fiber";
 import { EffectComposer, N8AO } from "@react-three/postprocessing";
 import {
-  ArrowUpDown, Box as BoxIcon, Camera, ChevronsDown, ChevronsUp, Download, Eye, Footprints, LogOut, Map as MapIcon,
+  ArrowUpDown, Bookmark, Box as BoxIcon, Camera, ChevronsDown, ChevronsUp, Download, Eye, Footprints, LogOut, Map as MapIcon,
   MapPin, Maximize2, Minimize2, Moon, Palette, RotateCcw, Scissors, Sofa, SquareDashed, Sun as SunIcon, X,
 } from "lucide-react";
 import { Component, type ReactNode, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
@@ -17,16 +17,19 @@ import { clockLabel, DEFAULT_HOUR, daylight, HOURS, TIMES } from "./daylight";
 import { disposeScene, exportGlb, exportScene } from "./exportGlb";
 import { type Preset, PRESETS } from "./materials";
 import { THEME_BY_ID } from "./design/catalog";
-import { type DesignDocument, emptyDesign } from "./design/document";
+import { type DesignDocument, emptyDesign, type SavedView } from "./design/document";
+import { applyFurniture } from "./design/furnishing";
 import { MaterialLibrary } from "./design/library";
 import { MergeCache, mergeResolved } from "./design/merge";
 import { makeResolver } from "./design/resolve";
 import type { SceneSelection } from "./identity";
 import { Minimap } from "./Minimap";
-import type { Layer, RoomInfo } from "./model";
+import type { BuiltModel, Layer, RoomInfo } from "./model";
 import { liftArrival, liftLanding, outsideSpot, roomSpot, sideCompass, type Side, type Spot, stairArrival, type View } from "./navigation";
 import { type PhotoProgress, PhotoRenderer, SnapshotNow } from "./Photo";
-import { type CameraPose, LAYER_TOGGLE, type Mode, type Quality, Scene, type Teleport, type Toggles, type WalkInput } from "./Scene";
+import { type CameraPose, type FloorView, LAYER_TOGGLE, type Mode, type Quality, Scene, type Teleport, type Toggles, type WalkInput } from "./Scene";
+import { type CameraApi, CameraProbe } from "./workspace/CameraProbe";
+import { FloorBar } from "./workspace/FloorBar";
 import { ActionButtons, Joystick, useTouchUI } from "./TouchControls";
 
 export interface Live3DViewProps {
@@ -46,6 +49,18 @@ export interface Live3DViewProps {
   onSelect?: (selection: SceneSelection | null) => void;
   /** how the plan looks: themes, finishes and furniture (design/document.ts); none: the original look */
   design?: DesignDocument | null;
+  /** the physical storey in focus (a repeated typical floor has many storeys for one plan level) */
+  onStorey?: (storey: number) => void;
+  /** Standard: fast on any laptop; Realistic: sharper shadows, finer ambient occlusion, more reflections */
+  presentation?: "standard" | "realistic";
+  /** saved camera views of the design, and saving / deleting one */
+  views?: SavedView[];
+  onSaveView?: (view: SavedView) => void;
+  onDeleteView?: (id: string) => void;
+  /** drawn in the scene over the selected object's storey (drag handles and previews), given the model on screen */
+  overlay?: (model: BuiltModel) => ReactNode;
+  /** a second toolbar row under the main one (the workspace's tools) */
+  toolbar?: ReactNode;
 }
 
 const MODES: { value: Mode; label: string; icon: ReactNode; hint: string }[] = [
@@ -75,7 +90,7 @@ const TOGGLE_LABELS: [keyof Toggles, string][] = [
 const DEFAULT_TOGGLES: Toggles = { roof: true, ceilings: true, extWalls: true, intWalls: true, doors: true, windows: true, furniture: true, labels: true, site: true };
 const PREFS = "planwright.viewer3d.v1";
 
-interface Prefs { toggles: Toggles; preset: Preset; hour: number; quality: Quality; minimap: boolean }
+interface Prefs { toggles: Toggles; preset: Preset; hour: number; quality: Quality; minimap: boolean; floorView: FloorView }
 
 /** Phones and small touch screens start on low quality; everything else on standard. */
 function defaultQuality(): Quality {
@@ -87,7 +102,7 @@ function defaultQuality(): Quality {
 }
 
 function loadPrefs(): Prefs {
-  const base: Prefs = { toggles: DEFAULT_TOGGLES, preset: "plaster", hour: DEFAULT_HOUR, quality: defaultQuality(), minimap: true };
+  const base: Prefs = { toggles: DEFAULT_TOGGLES, preset: "plaster", hour: DEFAULT_HOUR, quality: defaultQuality(), minimap: true, floorView: "all" };
   try {
     const raw = localStorage.getItem(PREFS);
     if (!raw) return base;
@@ -96,7 +111,8 @@ function loadPrefs(): Prefs {
     const hour = typeof p.hour === "number" ? p.hour : p.lighting === "evening" ? 17.75 : base.hour;
     const quality = p.quality ?? (typeof p.high === "boolean" ? (p.high ? "high" : "standard") : base.quality);
     const preset = PRESETS.some((x) => x.value === p.preset) ? p.preset! : base.preset;
-    return { ...base, ...p, preset, hour, quality, toggles: { ...DEFAULT_TOGGLES, ...(p.toggles ?? {}) } };
+    const floorView = (["all", "upto", "current", "explode"] as FloorView[]).includes(p.floorView as FloorView) ? p.floorView! : "all";
+    return { ...base, ...p, preset, hour, quality, floorView, toggles: { ...DEFAULT_TOGGLES, ...(p.toggles ?? {}) } };
   } catch {
     return base;
   }
@@ -176,13 +192,18 @@ const toolBtn = "flex items-center gap-1 rounded-md border border-line px-2 py-1
 
 const NO_DESIGN = emptyDesign();
 
-function Viewer({ plan, revision, level, onLevel, selectedRoom, onSelectRoom, unit, title, selection = null, onSelect, design }: Live3DViewProps) {
+function Viewer({
+  plan, revision, level, onLevel, selectedRoom, onSelectRoom, unit, title, selection = null, onSelect, design, onStorey, presentation,
+  views, onSaveView, onDeleteView, overlay, toolbar,
+}: Live3DViewProps) {
   const [prefs, setPrefs] = useState<Prefs>(loadPrefs);
   const [mode, setMode] = useState<Mode>("exterior");
   const [focus, setFocus] = useState(level);
   const [resetKey, setResetKey] = useState(0);
   const [lost, setLost] = useState(false);
-  const [menu, setMenu] = useState<"go" | "show" | "time" | null>(null);
+  const [menu, setMenu] = useState<"go" | "show" | "time" | "views" | null>(null);
+  const cameraApi = useRef<CameraApi | null>(null);
+  const [viewName, setViewName] = useState("");
   // the side of the building framed outside (null: the usual three-quarter view from the road)
   const [view, setView] = useState<View | null>(null);
   // the room the interior camera stands in: set on entering the view and by "Go to", never by clicking around
@@ -235,19 +256,23 @@ function Viewer({ plan, revision, level, onLevel, selectedRoom, onSelectRoom, un
   const cache = useRef<MergeCache | null>(null);
   cache.current ??= new MergeCache();
   useEffect(() => () => cache.current?.dispose(), []);
-  const resolve = useMemo(() => makeResolver(doc, shown.plan, model), [doc, shown.plan, model]);
+  // the design's furniture on top of the generated model (moved, turned, swapped, removed, added pieces)
+  const edited = useMemo(() => applyFurniture(model, shown.plan, doc), [model, shown.plan, doc]);
+  const resolve = useMemo(() => makeResolver(doc, shown.plan, edited), [doc, shown.plan, edited]);
   // furniture models draw themselves (see Scene); their boxes stand in where models are not drawn
   // (the street round the plot is drawn by the scene, a neighbour at a time, so one in the way can be hidden)
-  const merged = useMemo(() => mergeResolved(model, model.parts, resolve, cache.current!), [model, resolve]);
+  const merged = useMemo(() => mergeResolved(edited, edited.parts, resolve, cache.current!), [edited, resolve]);
   const materials = useMemo(() => {
     for (const id of merged.materials) library.get(id);
     return library.all();
   }, [merged, library]);
   useEffect(() => library.prune(merged.materials), [library, merged]);
   const light = useMemo(() => daylight(prefs.hour), [prefs.hour]);
+  // Realistic presentation: the high settings whatever the quality chosen in Show
+  const quality: Quality = presentation === "realistic" ? "high" : prefs.quality;
   useEffect(() => library.applyLighting(light.lamps), [library, materials, light.lamps]);
 
-  const storeys = model.storeys;
+  const storeys = edited.storeys;
   levelOf.current = new Map(storeys.map((s) => [s.storey, s.level]));
   const focusStorey = storeys.some((s) => s.storey === focus) ? focus : storeys[0].storey;
   const setStorey = (s: number) => {
@@ -260,14 +285,30 @@ function Viewer({ plan, revision, level, onLevel, selectedRoom, onSelectRoom, un
     const t = LAYER_TOGGLE[layer];
     return t ? prefs.toggles[t] : true;
   };
-  const openMenu = (m: "go" | "show" | "time") => setMenu((cur) => (cur === m ? null : m));
+  const openMenu = (m: "go" | "show" | "time" | "views") => setMenu((cur) => (cur === m ? null : m));
+  useEffect(() => { onStorey?.(focusStorey); }, [focusStorey, onStorey]);
+  const floorView: FloorView = mode === "walk" || mode === "interior" ? "all" : prefs.floorView;
+  const saveView = () => {
+    const cam = cameraApi.current?.capture();
+    if (!cam || !onSaveView) return;
+    const name = viewName.trim() || `View ${(views?.length ?? 0) + 1}`;
+    onSaveView({ id: `v${Date.now().toString(36)}`, name: name.slice(0, 60), mode, storey: focusStorey, position: cam.position, target: cam.target });
+    setViewName("");
+  };
+  const openView = (v: SavedView) => {
+    setMenu(null);
+    const m = (MODES.some((x) => x.value === v.mode) ? v.mode : "exterior") as Mode;
+    if (storeys.some((s) => s.storey === v.storey)) setStorey(v.storey);
+    if (m !== mode) setMode(m === "walk" || m === "interior" ? "exterior" : m);
+    cameraApi.current?.restore(v.position, v.target);
+  };
 
   const download = async () => {
     setExporting(true);
     setExportError(null);
     let scene: THREE.Scene | null = null;
     try {
-      scene = exportScene(model, materials, layerOn, resolve);
+      scene = exportScene(edited, materials, layerOn, resolve);
       const glb = await exportGlb(scene);
       const url = URL.createObjectURL(new Blob([glb], { type: "model/gltf-binary" }));
       const a = document.createElement("a");
@@ -285,7 +326,7 @@ function Viewer({ plan, revision, level, onLevel, selectedRoom, onSelectRoom, un
 
   const takePhoto = () => {
     setMenu(null);
-    setPhoto({ phase: "tracing", progress: { samples: 0, target: PHOTO_SAMPLES[prefs.quality] }, finishNow: false });
+    setPhoto({ phase: "tracing", progress: { samples: 0, target: PHOTO_SAMPLES[quality] }, finishNow: false });
   };
   const savePhoto = (jpeg: string) => {
     const a = document.createElement("a");
@@ -320,7 +361,7 @@ function Viewer({ plan, revision, level, onLevel, selectedRoom, onSelectRoom, un
     setMenu(null);
     if (mode === "walk" && side !== "above") {
       const ground = storeys.some((s) => s.storey === 0) ? 0 : storeys[0].storey;
-      walkTo(ground, outsideSpot(model, shown.plan.plot.road_side, side));
+      walkTo(ground, outsideSpot(edited, shown.plan.plot.road_side, side));
       return;
     }
     setMode("exterior");
@@ -330,7 +371,7 @@ function Viewer({ plan, revision, level, onLevel, selectedRoom, onSelectRoom, un
   const goRoom = (room: RoomInfo) => {
     setMenu(null);
     if (mode === "walk") {
-      walkTo(room.storey, roomSpot(model, room));
+      walkTo(room.storey, roomSpot(edited, room));
       return;
     }
     if (room.storey !== focusStorey) setStorey(room.storey);
@@ -339,22 +380,22 @@ function Viewer({ plan, revision, level, onLevel, selectedRoom, onSelectRoom, un
     setMode("interior");
     setResetKey((k) => k + 1);
   };
-  const goRooms = model.rooms.filter((r) => r.storey === focusStorey && !HIDDEN_ROOMS.has(r.type));
+  const goRooms = edited.rooms.filter((r) => r.storey === focusStorey && !HIDDEN_ROOMS.has(r.type));
   const byUnit = new Map<string, RoomInfo[]>();
   for (const r of goRooms) byUnit.set(r.unit ?? "", [...(byUnit.get(r.unit ?? "") ?? []), r]);
   // on the stairs, walking: up or down a floor
   const stairUp = walkRoom?.type === "staircase" ? storeys.find((s) => s.storey === focusStorey + 1) : undefined;
   const stairDown = walkRoom?.type === "staircase" ? storeys.find((s) => s.storey === focusStorey - 1) : undefined;
   const climb = (to: number) => {
-    const spot = walkRoom && stairArrival(model, walkRoom, to);
+    const spot = walkRoom && stairArrival(edited, walkRoom, to);
     if (spot) walkTo(to, spot);
   };
   // at the lift: its hall on this floor, and every floor it serves
-  const landing = mode === "walk" ? liftLanding(model, focusStorey) : null;
+  const landing = mode === "walk" ? liftLanding(edited, focusStorey) : null;
   const atLift = !!landing && walkRoom?.id === landing.hall.id;
-  const liftFloors = storeys.filter((s) => liftLanding(model, s.storey));
+  const liftFloors = storeys.filter((s) => liftLanding(edited, s.storey));
   const ride = (to: number) => {
-    const spot = liftArrival(model, to);
+    const spot = liftArrival(edited, to);
     setLiftOpen(false);
     if (spot) walkTo(to, spot);
   };
@@ -394,11 +435,6 @@ function Viewer({ plan, revision, level, onLevel, selectedRoom, onSelectRoom, un
       <div className="flex flex-wrap items-center gap-2 border-b border-line p-2">
         <Segmented ariaLabel="3D view" size="sm" value={mode} onChange={changeMode}
           options={MODES.map((m) => ({ value: m.value, label: <span className="flex items-center gap-1">{m.icon}<span className="hidden md:inline">{m.label}</span></span> }))} />
-        {storeys.length > 1 && (
-          <Select aria-label="Floor in focus" value={String(focusStorey)} onChange={(e) => setStorey(Number(e.target.value))} className="!w-auto !py-1 text-xs">
-            {storeys.map((s) => <option key={s.storey} value={s.storey}>{storeyName(s.storey)}</option>)}
-          </Select>
-        )}
         <div className="relative">
           <button type="button" aria-expanded={menu === "go"} onClick={() => openMenu("go")} className={toolBtn}>
             <MapPin className="h-3.5 w-3.5" /> Go to
@@ -439,12 +475,12 @@ function Viewer({ plan, revision, level, onLevel, selectedRoom, onSelectRoom, un
 
         <span className="mx-0.5 hidden h-5 w-px bg-line md:block" aria-hidden />
         {/* on a phone, the style and the time of day are in the Show menu (the toolbar stays one or two rows) */}
-        <label className="hidden items-center gap-1 text-xs md:flex" title={PRESETS.find((x) => x.value === prefs.preset)?.hint}>
+        {!design && <label className="hidden items-center gap-1 text-xs md:flex" title={PRESETS.find((x) => x.value === prefs.preset)?.hint}>
           <Palette className="h-3.5 w-3.5 text-muted" aria-hidden />
           <Select aria-label="Style" value={prefs.preset} onChange={(e) => setPrefs((p) => ({ ...p, preset: e.target.value as Preset }))} className="!w-auto !py-1 text-xs">
             {PRESETS.map((x) => <option key={x.value} value={x.value}>{x.label}</option>)}
           </Select>
-        </label>
+        </label>}
         <div className="relative hidden md:block">
           <button type="button" aria-expanded={menu === "time"} onClick={() => openMenu("time")} className={toolBtn} title="Time of day"
             aria-label={`Time of day, ${clockLabel(prefs.hour)}`}>
@@ -482,12 +518,12 @@ function Viewer({ plan, revision, level, onLevel, selectedRoom, onSelectRoom, un
             <div className="absolute left-0 top-full z-20 mt-1 max-h-[65vh] w-64 overflow-y-auto rounded-lg border border-line bg-surface p-2 text-xs shadow-lg"
               role="group" aria-label="What to show">
               <div className="space-y-2 border-b border-line px-1.5 pb-2 md:hidden">
-                <label className="block">
+                {!design && <label className="block">
                   <span className="text-muted">Style</span>
                   <Select aria-label="Style (menu)" value={prefs.preset} onChange={(e) => setPrefs((p) => ({ ...p, preset: e.target.value as Preset }))} className="mt-1 !py-1 text-xs">
                     {PRESETS.map((x) => <option key={x.value} value={x.value}>{x.label}</option>)}
                   </Select>
-                </label>
+                </label>}
                 <label className="block">
                   <span className="flex justify-between text-muted"><span>Time of day</span><span className="tabular-nums">{clockLabel(prefs.hour)}</span></span>
                   <input type="range" aria-label="Time of day (menu)" min={HOURS[0]} max={HOURS[1]} step={0.25} value={prefs.hour}
@@ -516,11 +552,40 @@ function Viewer({ plan, revision, level, onLevel, selectedRoom, onSelectRoom, un
                 <div className="mt-1">
                   <Segmented ariaLabel="Quality" size="sm" value={prefs.quality} onChange={(v) => setPrefs((p) => ({ ...p, quality: v }))} options={QUALITIES} />
                 </div>
-                <p className="mt-1 text-2xs leading-snug text-muted">Low suits phones; High sharpens shadows and edges on a fast computer.</p>
+                <p className="mt-1 text-2xs leading-snug text-muted">
+                  {presentation === "realistic" ? "Realistic presentation is on: it always uses the High settings." : "Low suits phones; High sharpens shadows and edges on a fast computer."}
+                </p>
               </div>
             </div>
           )}
         </div>
+
+        {onSaveView && (
+          <div className="relative">
+            <button type="button" aria-expanded={menu === "views"} onClick={() => openMenu("views")} className={toolBtn}>
+              <Bookmark className="h-3.5 w-3.5" /> Views{views?.length ? ` (${views.length})` : ""}
+            </button>
+            {menu === "views" && (
+              <div className="absolute left-0 top-full z-20 mt-1 w-64 rounded-lg border border-line bg-surface p-2 text-xs shadow-lg" role="group" aria-label="Saved views">
+                {views?.length ? views.map((v) => (
+                  <div key={v.id} className="flex items-center gap-1 rounded hover:bg-sunken">
+                    <button type="button" onClick={() => openView(v)} className="min-w-0 flex-1 truncate px-1.5 py-1 text-left">
+                      {v.name} <span className="text-muted">· {storeyName(v.storey)}</span>
+                    </button>
+                    <button type="button" aria-label={`Delete the view ${v.name}`} onClick={() => onDeleteView?.(v.id)} className="rounded p-1 text-muted hover:text-bad">
+                      <X className="h-3 w-3" />
+                    </button>
+                  </div>
+                )) : <p className="px-1.5 py-1 text-muted">No saved views yet. Frame the building as you like it, then save the view.</p>}
+                <form className="mt-1.5 flex gap-1 border-t border-line pt-2" onSubmit={(e) => { e.preventDefault(); saveView(); }}>
+                  <input aria-label="Name of the view" value={viewName} onChange={(e) => setViewName(e.target.value)} maxLength={60}
+                    placeholder={`View ${(views?.length ?? 0) + 1}`} className="min-w-0 flex-1 rounded border border-line bg-surface px-1.5 py-1" />
+                  <button type="submit" disabled={(views?.length ?? 0) >= 30 || mode === "walk"} className="rounded-md bg-accent px-2 py-1 font-medium text-white disabled:opacity-50">Save view</button>
+                </form>
+              </div>
+            )}
+          </div>
+        )}
 
         <div className="ml-auto flex items-center gap-1">
           <button type="button" onClick={takePhoto} disabled={busy || lost}
@@ -540,6 +605,8 @@ function Viewer({ plan, revision, level, onLevel, selectedRoom, onSelectRoom, un
         </div>
       </div>
 
+      {toolbar}
+
       {/* canvas */}
       <div className="relative min-h-0 flex-1 touch-none" onPointerDown={() => { if (menu) setMenu(null); }}>
         {lost ? (
@@ -549,8 +616,8 @@ function Viewer({ plan, revision, level, onLevel, selectedRoom, onSelectRoom, un
               onClick={() => setLost(false)}>Restart the 3D view</button>
           </Notice>
         ) : (
-          <Canvas shadows="soft" dpr={prefs.quality === "high" ? [1, 2] : prefs.quality === "standard" ? [1, 1.5] : [1, 1]}
-            gl={{ antialias: prefs.quality !== "low", preserveDrawingBuffer: true }}
+          <Canvas shadows="soft" dpr={quality === "high" ? [1, 2] : quality === "standard" ? [1, 1.5] : [1, 1]}
+            gl={{ antialias: quality !== "low", preserveDrawingBuffer: true }}
             aria-label={`3D model of ${title}, version ${shown.revision}`}
             onCreated={({ gl }) => {
               // Khronos PBR Neutral: true colours for plaster, timber and the sky photo, only highlights rolled off
@@ -562,8 +629,10 @@ function Viewer({ plan, revision, level, onLevel, selectedRoom, onSelectRoom, un
               onSelectRoom(null, storeys.find((s) => s.storey === focusStorey)?.level ?? 0);
               onSelect?.(null);
             }}>
-            <Scene plan={shown.plan} model={model} merged={merged} materials={materials} mode={mode} daylight={light}
-              toggles={prefs.toggles} focus={focusStorey} selected={selectedRoom} inside={inside} unit={unit} quality={prefs.quality} resetKey={resetKey}
+            <CameraProbe api={cameraApi} />
+            <Scene plan={shown.plan} model={edited} merged={merged} materials={materials} mode={mode} daylight={light} floorView={floorView}
+              overlay={overlay?.(edited)}
+              toggles={prefs.toggles} focus={focusStorey} selected={selectedRoom} inside={inside} unit={unit} quality={quality} resetKey={resetKey}
               walk={walk} view={view} teleport={teleport} onWalkRoom={setWalkRoom} photo={busy} pose={pose} onWalkStorey={setStorey}
               selection={selection} onPickObject={(sel) => {
                 if (!sel && (mode === "interior" || mode === "walk")) return;
@@ -576,9 +645,9 @@ function Viewer({ plan, revision, level, onLevel, selectedRoom, onSelectRoom, un
               }} />
             {/* contact shadows in corners and under furniture: what makes a real-time room read as real (not on low, nor while a
                 photo is traced: the path tracer draws the frame itself) */}
-            {!busy && prefs.quality !== "low" && (
-              <EffectComposer multisampling={prefs.quality === "high" ? 4 : 0}>
-                <N8AO aoRadius={0.6} intensity={2.2} distanceFalloff={0.5} halfRes={prefs.quality !== "high"} quality={prefs.quality === "high" ? "high" : "performance"} />
+            {!busy && quality !== "low" && (
+              <EffectComposer multisampling={quality === "high" ? 4 : 0}>
+                <N8AO aoRadius={0.6} intensity={2.2} distanceFalloff={0.5} halfRes={quality !== "high"} quality={quality === "high" ? "high" : "performance"} />
               </EffectComposer>
             )}
             {tracing && (
@@ -596,7 +665,7 @@ function Viewer({ plan, revision, level, onLevel, selectedRoom, onSelectRoom, un
         {/* the minimap: where you are and which way you look */}
         {prefs.minimap && !lost && !busy && mode !== "top" && (
           <div className={cx("pointer-events-none absolute right-3 hidden sm:block", mode === "walk" ? "top-14" : "top-3")}>
-            <Minimap model={model} storey={focusStorey} pose={pose} current={minimapRoom} roadSide={shown.plan.plot.road_side} onRoom={goRoom} />
+            <Minimap model={edited} storey={focusStorey} pose={pose} current={minimapRoom} roadSide={shown.plan.plot.road_side} onRoom={goRoom} />
           </div>
         )}
         {!prefs.minimap && !lost && !busy && mode !== "top" && (
@@ -731,6 +800,11 @@ function Viewer({ plan, revision, level, onLevel, selectedRoom, onSelectRoom, un
           </div>
         )}
       </div>
+
+      {storeys.length > 1 && (
+        <FloorBar storeys={storeys} focus={focusStorey} onFocus={setStorey} view={prefs.floorView}
+          onView={(v) => setPrefs((p) => ({ ...p, floorView: v }))} disabled={mode === "walk" || mode === "interior"} />
+      )}
 
       {/* status */}
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-line px-3 py-1.5 text-2xs text-muted">

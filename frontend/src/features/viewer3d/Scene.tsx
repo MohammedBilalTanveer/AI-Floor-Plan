@@ -4,7 +4,7 @@
 
 import { Environment, Html, Lightformer, Sky } from "@react-three/drei";
 import { type ThreeEvent, useFrame, useThree } from "@react-three/fiber";
-import { type MutableRefObject, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { type MutableRefObject, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { formatArea, formatLength } from "../../lib/format";
 import type { BuildingPlan, Unit } from "../../lib/types";
@@ -45,10 +45,24 @@ export const LAYER_TOGGLE: Record<Layer, keyof Toggles | null> = {
   ext_wall: "extWalls", int_wall: "intWalls", door: "doors", window: "windows", glass: "windows", stair: null, furniture: "furniture",
 };
 
-/** Storeys drawn in a mode: everything outside; up to the floor in focus when looking into it. */
-export function visibleStoreys(model: BuiltModel, mode: Mode, focus: number): Set<number> {
+/** Which floors are drawn: all of them, those up to the floor in focus, the floor in focus only, or all of them pulled
+ * apart vertically (exploded) so every floor can be seen at once. */
+export type FloorView = "all" | "upto" | "current" | "explode";
+
+/** Storeys drawn in a mode: everything outside; up to the floor in focus when looking into it (or as ``floorView`` asks). */
+export function visibleStoreys(model: BuiltModel, mode: Mode, focus: number, floorView: FloorView = "all"): Set<number> {
   const cutting = mode === "cutaway" || mode === "top";
-  return new Set(model.storeys.filter((s) => !cutting || s.storey <= focus).map((s) => s.storey));
+  if (floorView === "current") return new Set(model.storeys.filter((s) => s.storey === focus).map((s) => s.storey));
+  const upto = cutting || floorView === "upto";
+  return new Set(model.storeys.filter((s) => !upto || s.storey <= focus).map((s) => s.storey));
+}
+
+/** How far each storey is lifted when the floors are pulled apart (metres; 0 when not exploded). */
+export function explodeLift(model: BuiltModel, floorView: FloorView, mode: Mode): (storey: number) => number {
+  if (floorView !== "explode" || mode === "walk" || mode === "interior") return () => 0;
+  const gap = model.heights.storey * 0.9;
+  const order = new Map(model.storeys.map((s, i) => [s.storey, i]));
+  return (storey: number) => (order.get(storey) ?? 0) * gap;
 }
 
 export interface SceneProps {
@@ -78,6 +92,10 @@ export interface SceneProps {
   pose?: MutableRefObject<CameraPose>;
   /** bumped to frame the building again */
   resetKey: number;
+  /** which floors are drawn (all, up to the floor in focus, that floor only, pulled apart) */
+  floorView?: FloorView;
+  /** drawn over the scene in the selected storey's frame (drag previews and handles) */
+  overlay?: ReactNode;
   walk: MutableRefObject<WalkInput>;
   /** a side of the building chosen in the "Go to" menu (exterior) */
   view: View | null;
@@ -94,10 +112,13 @@ const MODEL_BUDGET = 400;
 
 export function Scene(p: SceneProps) {
   const { model, merged, materials, mode, toggles, focus, daylight: d } = p;
-  const shown = visibleStoreys(model, mode, focus);
+  const floorView = p.floorView ?? "all";
+  const shown = visibleStoreys(model, mode, focus, floorView);
+  const lift = explodeLift(model, floorView, mode);
+  const top = model.storeys[model.storeys.length - 1]?.storey ?? 0;
   const sky = useSky(d.sky);
   const cutting = mode === "cutaway" || mode === "top";
-  const roofOn = toggles.roof && !cutting && shown.size === model.storeys.length;
+  const roofOn = toggles.roof && !cutting && shown.size === model.storeys.length && floorView !== "upto";
   const skyColor = d.skyColor;
   // the haze takes the sky's colour at the horizon, dimmed with the sky after sunset
   const haze = useMemo(() => (sky ? sky.horizon.clone().multiplyScalar(d.backgroundIntensity) : new THREE.Color(skyColor)), [sky, d.backgroundIntensity, skyColor]);
@@ -172,11 +193,12 @@ export function Scene(p: SceneProps) {
       {layerOn("context") && <Street model={model} materials={materials} />}
       {/* site and roof: drawn once, where they are */}
       {merged.shared.filter((m) => layerOn(m.layer)).map((m) => (
-        <mesh key={m.key} geometry={m.geometry} material={materials[m.material]} castShadow receiveShadow />
+        <mesh key={m.key} geometry={m.geometry} material={materials[m.material]} castShadow receiveShadow
+          position={[0, m.layer === "roof" ? lift(top) : 0, 0]} onClick={pick(m, m.layer === "roof" ? top : 0)} />
       ))}
       {/* each storey shows its own parts, or those of the storey it repeats */}
       {model.storeys.filter((s) => shown.has(s.storey)).map((s) => (
-        <group key={s.storey} position={[0, (s.storey - s.source) * H, 0]}>
+        <group key={s.storey} position={[0, (s.storey - s.source) * H + lift(s.storey), 0]}>
           {(merged.byStorey.get(s.storey) ?? []).filter((m) => layerOn(m.layer)).map((m) => (
             <mesh key={m.key} geometry={m.geometry} material={materials[m.material]} castShadow={m.layer !== "glass"}
               receiveShadow onClick={pick(m, s.storey)} />
@@ -189,12 +211,19 @@ export function Scene(p: SceneProps) {
         </group>
       ))}
 
-      {!p.photo && <Highlight model={model} selected={p.selected} focus={focus} />}
-      {!p.photo && p.selection && p.selection.kind !== "room" && <ObjectHighlight model={model} selection={p.selection} />}
-      {toggles.labels && !p.photo && (mode === "cutaway" || mode === "top" || mode === "interior") && (
-        <Labels rooms={model.rooms.filter((r) => r.storey === focus)} unit={p.unit} selected={p.selected} onPick={(id) => p.onPick(id, focus)} />
+      <group position={[0, lift(focus), 0]}>
+        {!p.photo && <Highlight model={model} selected={p.selected} focus={focus} />}
+        {toggles.labels && !p.photo && (mode === "cutaway" || mode === "top" || mode === "interior" || floorView === "explode") && (
+          <Labels rooms={model.rooms.filter((r) => r.storey === focus)} unit={p.unit} selected={p.selected} onPick={(id) => p.onPick(id, focus)} />
+        )}
+        {toggles.labels && !p.photo && (mode === "cutaway" || mode === "top") && <UnitLabels rooms={model.rooms.filter((r) => r.storey === focus)} />}
+      </group>
+      {!p.photo && p.selection && p.selection.kind !== "room" && (
+        <group position={[0, ["roof", "site", "context"].includes(p.selection.kind) ? (p.selection.kind === "roof" ? lift(top) : 0) : lift(p.selection.storey), 0]}>
+          <ObjectHighlight model={model} selection={p.selection} />
+        </group>
       )}
-      {toggles.labels && !p.photo && (mode === "cutaway" || mode === "top") && <UnitLabels rooms={model.rooms.filter((r) => r.storey === focus)} />}
+      {p.overlay && !p.photo && <group position={[0, lift(p.selection?.storey ?? focus), 0]}>{p.overlay}</group>}
       {toggles.labels && !p.photo && mode === "exterior" && <SizeLabels model={model} roadSide={p.plan.plot.road_side} unit={p.unit} />}
       <CameraRig model={model} plan={p.plan} mode={mode} focus={focus} selected={p.inside} resetKey={p.resetKey} view={p.view}
         walk={p.walk} teleport={p.teleport} onRoom={p.onWalkRoom} onStorey={p.onWalkStorey} />
