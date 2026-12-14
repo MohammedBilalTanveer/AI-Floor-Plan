@@ -109,6 +109,21 @@ type Tracer = {
   dynamicLowRes: boolean;
 };
 
+/** What a photo leaves out (the walkthrough character, the selection outline, the drag preview, the sun's
+ * shadow light when the sky lights the scene), hidden in place; returns them so they can be shown again. The finishes
+ * are the scene's own: a photo shows the design as it is on screen. */
+export function hideForPhoto(scene: THREE.Scene): THREE.Object3D[] {
+  const hidden: THREE.Object3D[] = [];
+  scene.traverse((o) => {
+    const sun = (o as THREE.DirectionalLight).isDirectionalLight && scene.environment !== null && o.userData.sun;
+    if (o.visible && (o.userData[NO_PHOTO] || sun)) {
+      o.visible = false;
+      hidden.push(o);
+    }
+  });
+  return hidden;
+}
+
 export function PhotoRenderer({ target, finishNow, onProgress, onDone, onError, own }: PhotoProps) {
   const { gl, scene, camera } = useThree();
   const tracer = useRef<Tracer | null>(null);
@@ -122,14 +137,7 @@ export function PhotoRenderer({ target, finishNow, onProgress, onDone, onError, 
 
   useEffect(() => {
     let live = true;
-    const hidden: THREE.Object3D[] = [];
-    scene.traverse((o) => {
-      const sun = (o as THREE.DirectionalLight).isDirectionalLight && scene.environment !== null && o.userData.sun;
-      if (o.visible && (o.userData[NO_PHOTO] || sun)) {
-        o.visible = false;
-        hidden.push(o);
-      }
-    });
+    const hidden = hideForPhoto(scene);
     const fog = scene.fog;
     scene.fog = null;
     const restore = trimTextures(scene, new Set(ownRef.current));

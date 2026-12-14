@@ -11,7 +11,7 @@ import { type DesignDocument, emptyDesign, reconcile, sanitizeDesign } from "./d
 export type SaveState = "loading" | "saved" | "saving" | "unsaved" | "failed" | "conflict" | "local";
 
 const SAVE_DELAY_MS = 700;
-const HISTORY = 60;
+const HISTORY = 100; // more than the workspace keeps (80), so its design steps can always be undone here
 
 export interface DesignState {
   /** the design on screen: the preview while there is one, else the current design */
