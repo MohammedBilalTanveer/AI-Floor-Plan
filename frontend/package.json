@@ -10,7 +10,8 @@
     "lint": "eslint . && tsc -b --noEmit",
     "test": "vitest run",
     "test:e2e": "playwright test",
-    "assets": "node scripts/build_assets.mjs"
+    "assets": "node scripts/build_assets.mjs",
+    "assets:blender": "node scripts/build_blender_assets.mjs"
   },
   "dependencies": {
     "@react-three/drei": "9.117.3",

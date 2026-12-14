@@ -1,8 +1,9 @@
 // The live 3D view of a plan revision. The model is rebuilt from the canonical plan whenever the revision
 // changes (never from a drawing), and the header always says which revision it shows.
 
+import { PerformanceMonitor } from "@react-three/drei";
 import { Canvas } from "@react-three/fiber";
-import { EffectComposer, N8AO } from "@react-three/postprocessing";
+import { Bloom, EffectComposer, N8AO } from "@react-three/postprocessing";
 import {
   ArrowUpDown, Bookmark, Box as BoxIcon, Camera, ChevronsDown, ChevronsUp, Download, Eye, Footprints, LogOut, Map as MapIcon,
   MapPin, Maximize2, Minimize2, Moon, Palette, RotateCcw, Scissors, Sofa, SquareDashed, Sun as SunIcon, X,
@@ -27,6 +28,7 @@ import { Minimap } from "./Minimap";
 import type { BuiltModel, Layer, RoomInfo } from "./model";
 import { liftArrival, liftLanding, outsideSpot, roomSpot, sideCompass, type Side, type Spot, stairArrival, type View } from "./navigation";
 import { type PhotoProgress, PhotoRenderer, SnapshotNow } from "./Photo";
+import { applyRealism, weakDevice } from "./realism";
 import { type CameraPose, type FloorView, LAYER_TOGGLE, type Mode, type Quality, Scene, type Teleport, type Toggles, type WalkInput } from "./Scene";
 import { type CameraApi, CameraProbe } from "./workspace/CameraProbe";
 import { FloorBar } from "./workspace/FloorBar";
@@ -268,9 +270,14 @@ function Viewer({
   }, [merged, library]);
   useEffect(() => library.prune(merged.materials), [library, merged]);
   const light = useMemo(() => daylight(prefs.hour), [prefs.hour]);
-  // Realistic presentation: the high settings whatever the quality chosen in Show
-  const quality: Quality = presentation === "realistic" ? "high" : prefs.quality;
+  // Realistic presentation: the high settings whatever the quality chosen in Show, polished materials, bloom on
+  // lamps; stepped down on a weak device or when frames get slow (see realism.ts)
+  const realistic = presentation === "realistic";
+  const [reduced, setReduced] = useState(() => weakDevice());
+  const quality: Quality = realistic ? (reduced ? "standard" : "high") : prefs.quality;
+  const maxAniso = useRef(8);
   useEffect(() => library.applyLighting(light.lamps), [library, materials, light.lamps]);
+  useEffect(() => applyRealism(materials, realistic, maxAniso.current), [materials, realistic]);
 
   const storeys = edited.storeys;
   levelOf.current = new Map(storeys.map((s) => [s.storey, s.level]));
@@ -622,6 +629,7 @@ function Viewer({
             onCreated={({ gl }) => {
               // Khronos PBR Neutral: true colours for plaster, timber and the sky photo, only highlights rolled off
               gl.toneMapping = NeutralToneMapping;
+              maxAniso.current = gl.capabilities.getMaxAnisotropy();
               gl.domElement.addEventListener("webglcontextlost", (e) => { e.preventDefault(); setLost(true); });
             }}
             onPointerMissed={() => {
@@ -645,10 +653,20 @@ function Viewer({
               }} />
             {/* contact shadows in corners and under furniture: what makes a real-time room read as real (not on low, nor while a
                 photo is traced: the path tracer draws the frame itself) */}
+            {realistic && !busy && (
+              <PerformanceMonitor onDecline={() => setReduced(true)} onIncline={() => setReduced(weakDevice())} flipflops={3} />
+            )}
             {!busy && quality !== "low" && (
-              <EffectComposer multisampling={quality === "high" ? 4 : 0}>
-                <N8AO aoRadius={0.6} intensity={2.2} distanceFalloff={0.5} halfRes={quality !== "high"} quality={quality === "high" ? "high" : "performance"} />
-              </EffectComposer>
+              realistic && !reduced ? (
+                <EffectComposer multisampling={4}>
+                  <N8AO aoRadius={0.7} intensity={2.4} distanceFalloff={0.5} halfRes={false} quality="high" />
+                  <Bloom mipmapBlur luminanceThreshold={0.85} luminanceSmoothing={0.2} intensity={0.25 + 0.45 * light.lamps} />
+                </EffectComposer>
+              ) : (
+                <EffectComposer multisampling={quality === "high" ? 4 : 0}>
+                  <N8AO aoRadius={0.6} intensity={2.2} distanceFalloff={0.5} halfRes={quality !== "high"} quality={quality === "high" ? "high" : "performance"} />
+                </EffectComposer>
+              )
             )}
             {tracing && (
               <PhotoRenderer target={photo.progress.target} finishNow={photo.finishNow} own={Object.values(materials)}
@@ -812,6 +830,11 @@ function Viewer({
           <span className={cx("h-1.5 w-1.5 rounded-full", updating ? "bg-warn" : "bg-accent")} />
           3D · version {shown.revision} · {updating ? "updating…" : "matches the plan"}
           {exportError && <span className="text-bad">· export failed: {exportError}</span>}
+          {realistic && (
+            <span title="Real-time rendering with polished materials, full-resolution shading and bloom. For a path-traced still, use Photo.">
+              · Realistic{reduced ? " (reduced for this device)" : ""}
+            </span>
+          )}
         </span>
         <span className="hidden sm:inline">{hint}</span>
         <span>Concept visualisation, not a construction model</span>

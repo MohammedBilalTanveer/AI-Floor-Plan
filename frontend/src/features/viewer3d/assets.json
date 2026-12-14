@@ -30,6 +30,22 @@
       ],
       "bytes": 181052
     },
+    "basin": {
+      "source": "blender:basin",
+      "file": "/3d/models/basin.glb",
+      "min": [
+        -0.24,
+        0,
+        -0.24
+      ],
+      "max": [
+        0.24,
+        0.3114,
+        0.21
+      ],
+      "bytes": 18412,
+      "triangles": 1620
+    },
     "bedside": {
       "source": "side_table_01",
       "file": "/3d/models/bedside.glb",
@@ -165,6 +181,70 @@
       ],
       "bytes": 109788
     },
+    "fridge": {
+      "source": "blender:fridge",
+      "file": "/3d/models/fridge.glb",
+      "min": [
+        -0.33,
+        0,
+        -0.34
+      ],
+      "max": [
+        0.33,
+        1.8,
+        0.375
+      ],
+      "bytes": 8716,
+      "triangles": 552
+    },
+    "geyser": {
+      "source": "blender:geyser",
+      "file": "/3d/models/geyser.glb",
+      "min": [
+        -0.18,
+        0,
+        -0.18
+      ],
+      "max": [
+        0.18,
+        0.57,
+        0.195
+      ],
+      "bytes": 14400,
+      "triangles": 1016
+    },
+    "hob": {
+      "source": "blender:hob",
+      "file": "/3d/models/hob.glb",
+      "min": [
+        -0.3,
+        0,
+        -0.26
+      ],
+      "max": [
+        0.3,
+        0.042,
+        0.26
+      ],
+      "bytes": 18788,
+      "triangles": 1788
+    },
+    "kitchen_sink": {
+      "source": "blender:kitchen_sink",
+      "file": "/3d/models/kitchen_sink.glb",
+      "min": [
+        -0.4,
+        0,
+        -0.23
+      ],
+      "max": [
+        0.4,
+        0.3729,
+        0.23
+      ],
+      "bytes": 12836,
+      "triangles": 888
+    },
     "pendant": {
       "source": "modern_ceiling_lamp_01",
       "file": "/3d/models/pendant.glb",
@@ -240,6 +320,22 @@
       ],
       "bytes": 110372
     },
+    "split_ac": {
+      "source": "blender:split_ac",
+      "file": "/3d/models/split_ac.glb",
+      "min": [
+        -0.45,
+        0,
+        -0.115
+      ],
+      "max": [
+        0.45,
+        0.3,
+        0.123
+      ],
+      "bytes": 9524,
+      "triangles": 528
+    },
     "terrace_set": {
       "source": "outdoor_table_chair_set_01",
       "file": "/3d/models/terrace_set.glb",
@@ -269,6 +365,22 @@
         0.102
       ],
       "bytes": 108628
+    },
+    "wc": {
+      "source": "blender:wc",
+      "file": "/3d/models/wc.glb",
+      "min": [
+        -0.19,
+        0,
+        -0.34
+      ],
+      "max": [
+        0.19,
+        0.822,
+        0.31
+      ],
+      "bytes": 24520,
+      "triangles": 2236
     }
   },
   "textures": {
@@ -617,6 +729,28 @@
         0.2101,
         0.5256
       ]
+    }
+  },
+  "characters": {
+    "walker": {
+      "source": "kenney:character-male-a",
+      "file": "/3d/characters/walker.glb",
+      "min": [
+        -0.3836,
+        0,
+        -0.1724
+      ],
+      "max": [
+        0.3836,
+        0.6713,
+        0.1676
+      ],
+      "clips": [
+        "idle",
+        "walk",
+        "sprint"
+      ],
+      "bytes": 97936
     }
   }
 }

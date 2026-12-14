@@ -47,7 +47,18 @@ describe("photo-real assets", () => {
     expect(licences).toMatch(/CC0/);
     const sources = [...Object.values(MODEL_META), ...Object.values(TEXTURE_META), ...Object.values(SKY_META)]
       .map((e) => e.source).filter((s) => s !== "generated");
-    for (const s of sources) expect(licences).toContain(`https://polyhaven.com/a/${s}`);
+    const polyHaven = sources.filter((s) => !s.startsWith("blender:"));
+    for (const s of polyHaven) expect(licences).toContain(`https://polyhaven.com/a/${s}`);
+    // fixtures modelled for the project in Blender: each one is listed as original work, and is built by the script
+    const script = fs.readFileSync(path.join(PUBLIC, "..", "blender", "fixtures.py"), "utf8");
+    const blender = Object.entries(MODEL_META).filter(([, e]) => e.source.startsWith("blender:"));
+    expect(blender.length).toBeGreaterThanOrEqual(7);
+    for (const [key] of blender) {
+      expect(licences).toMatch(new RegExp(`\\| models \\| ${key} \\| modelled for Planwright in Blender`));
+      expect(script).toContain(`"${key}": ${key},`);
+    }
+    // the walkthrough character
+    expect(licences).toContain("https://kenney.nl/assets/mini-characters");
   });
 });
 

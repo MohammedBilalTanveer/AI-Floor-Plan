@@ -216,3 +216,30 @@ describe("the workspace page", () => {
     expect(screen.getAllByText(/Living|Bedroom/).length).toBeGreaterThan(0);
   });
 });
+
+describe("Realistic presentation", () => {
+  it("polishes stone, tile, metal and glass, leaves matte paint alone, and switches back exactly", async () => {
+    const THREE = await import("three");
+    const { applyRealism, POLISH, weakDevice } = await import("../features/viewer3d/realism");
+    const granite = new THREE.MeshStandardMaterial({ roughness: 0.2, envMapIntensity: 1.3 });
+    granite.name = "counter_stone";
+    const paint = new THREE.MeshStandardMaterial({ roughness: 0.9, envMapIntensity: 1 });
+    paint.name = "plaster_interior";
+    const tex = new THREE.Texture();
+    tex.anisotropy = 1;
+    paint.map = tex;
+    const ms = { counter_stone: granite, plaster_interior: paint };
+    applyRealism(ms, true, 16);
+    expect(granite.envMapIntensity).toBeCloseTo(1.3 * POLISH.envMapIntensity);
+    expect(granite.roughness).toBeCloseTo(0.2 * POLISH.roughness);
+    expect(paint.roughness).toBe(0.9);
+    expect(tex.anisotropy).toBe(16);
+    // applying it twice does not polish twice
+    applyRealism(ms, true, 16);
+    expect(granite.roughness).toBeCloseTo(0.2 * POLISH.roughness);
+    applyRealism(ms, false);
+    expect([granite.envMapIntensity, granite.roughness, tex.anisotropy]).toEqual([1.3, 0.2, 1]);
+    expect(weakDevice({ hardwareConcurrency: 4 })).toBe(true);
+    expect(weakDevice({ hardwareConcurrency: 12, deviceMemory: 16 })).toBe(false);
+  });
+});

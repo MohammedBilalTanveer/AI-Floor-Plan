@@ -395,9 +395,9 @@ export function furnitureParts(f: Frame, fl: FloorPlan, storey: number, elev: nu
       } else if (room.type === "dining") {
         dining(ctx, taken, box, round, model, ceil, openOver);
       } else if (room.type === "kitchen") {
-        kitchen(ctx, taken, put, box, round, cyl, ceil);
+        kitchen(ctx, taken, put, box, model, ceil);
       } else if (room.type === "bathroom") {
-        bathroom(ctx, taken, put, box, round, cyl, short);
+        bathroom(ctx, taken, put, box, round, cyl, model, short);
       } else if (room.type === "study") {
         const desk = put({ w: Math.min(1400, short - 300), d: 650 });
         if (desk) {
@@ -537,7 +537,7 @@ function bed(room: RoomGeometry, ctx: Ctx, taken: R[], put: Put, box: Push, roun
   const [w0, w1] = span(ctx.c, facing);
   const m = (w0 + w1) / 2;
   if (clearWall(ctx, facing, m, 500)) {
-    round(strip(ctx.c, facing, m - 450, m + 450, 0, 230), 2.2, 2.5, "ceramic_white", "AirConditioner", 0.03, false);
+    model(strip(ctx.c, facing, m - 450, m + 450, 0, 250), OPPOSITE[facing], "split_ac", "AirConditioner", "ceramic_white", { y0: Math.min(2.2, ceil - 0.32), solid: false });
   }
 }
 
@@ -608,7 +608,7 @@ function diningTable(ctx: Ctx, taken: R[], box: Push, round: RoundPush, model: M
 
 /** Counters along the two longest free walls (toe kick, cabinets with shutters and a profile handle, granite top,
  * tiled backsplash), a sink with a tap, a hob with a chimney, wall cabinets and a fridge. */
-function kitchen(ctx: Ctx, taken: R[], put: Put, box: Push, round: RoundPush, cyl: CylPush, ceil: number) {
+function kitchen(ctx: Ctx, taken: R[], put: Put, box: Push, model: ModelPush, ceil: number) {
   const len = (s: Side) => { const [a, b] = span(ctx.c, s); return b - a; };
   const order = (["S", "N", "W", "E"] as Side[]).sort((a, b) => len(b) - len(a));
   const runs: Placed[] = [];
@@ -642,20 +642,14 @@ function kitchen(ctx: Ctx, taken: R[], put: Put, box: Push, round: RoundPush, cy
     const [a0, a1] = alongOf(run.r, run.side);
     const win = ctx.windows[run.side].map(([w0, w1]) => (w0 + w1) / 2).find((m) => m > a0 + 450 && m < a1 - 450);
     const m = win ?? a0 + Math.max(450, (a1 - a0) / 3);
-    const sink = cutAlong(layer(run, 70, 530), run.side, m - 400, m + 400);
-    box(sink, 0.9, 0.905, "steel", "Sink", false);
-    box(cutAlong(layer(run, 110, 490), run.side, m - 360, m + 360), 0.903, 0.907, "aluminium_dark", "SinkBowl", false);
-    cyl(cutAlong(layer(run, 25, 60), run.side, m - 18, m + 18), 0.9, 1.22, "steel", "Tap", "y", false);
-    box(cutAlong(layer(run, 25, 230), run.side, m - 12, m + 12), 1.18, 1.21, "steel", "TapSpout", false);
+    // the sink and its gooseneck tap: a fixture modelled in Blender (blender/fixtures.py), set into the counter top
+    model(cutAlong(layer(run, 40, 540), run.side, m - 400, m + 400), OPPOSITE[run.side], "kitchen_sink", "Sink", "steel", { y0: 0.9, solid: false });
     // the hob on the second run (or the far end of the only one), a chimney over it when no window is behind
     const hobRun = runs[1] ?? run;
     const [h0, h1] = alongOf(hobRun.r, hobRun.side);
     const hm = runs[1] ? (h0 + h1) / 2 : h1 - 450;
     if (Math.abs(hm - m) > 700 || hobRun !== run) {
-      box(cutAlong(layer(hobRun, 60, 560), hobRun.side, hm - 300, hm + 300), 0.9, 0.908, "screen", "Hob", false);
-      for (const [da, dd] of [[-150, 180], [150, 180], [-150, 400], [150, 400]]) {
-        cyl(cutAlong(layer(hobRun, dd - 50, dd + 50), hobRun.side, hm + da - 50, hm + da + 50), 0.908, 0.925, "aluminium_dark", "Burner", "y", false);
-      }
+      model(cutAlong(layer(hobRun, 50, 570), hobRun.side, hm - 300, hm + 300), OPPOSITE[hobRun.side], "hob", "Hob", "screen", { y0: 0.9, solid: false });
       if (!ctx.windows[hobRun.side].some(([w0, w1]) => w0 < hm + 300 && hm - 300 < w1)) {
         box(cutAlong(layer(hobRun, 0, 500), hobRun.side, hm - 300, hm + 300), 1.62, 1.72, "steel", "ChimneyHood", false);
         box(cutAlong(layer(hobRun, 0, 230), hobRun.side, hm - 130, hm + 130), 1.72, ceil, "steel", "ChimneyFlue", false);
@@ -682,26 +676,20 @@ function kitchen(ctx: Ctx, taken: R[], put: Put, box: Push, round: RoundPush, cy
   }
   const fridge = put({ w: 700, d: 700, tall: true });
   if (fridge) {
-    round(layer(fridge, 20, 680), 0, 1.24, "steel", "FridgeBottom", 0.02);
-    round(layer(fridge, 20, 680), 1.25, 1.8, "steel", "FridgeTop", 0.02);
-    const [f0] = alongOf(fridge.r, fridge.side);
-    box(cutAlong(layer(fridge, 680, 700), fridge.side, f0 + 70, f0 + 90), 0.6, 1.15, "aluminium_dark", "FridgeHandle", false);
-    box(cutAlong(layer(fridge, 680, 700), fridge.side, f0 + 70, f0 + 90), 1.35, 1.65, "aluminium_dark", "FreezerHandle", false);
+    model(layer(fridge, 0, 700), OPPOSITE[fridge.side], "fridge", "Fridge", "steel");
   }
 }
 
 /** A WC with its cistern, a vanity with a basin and tap, a mirror, and a glass shower screen where there is room. */
-function bathroom(ctx: Ctx, taken: R[], put: Put, box: Push, round: RoundPush, cyl: CylPush, short: number) {
+function bathroom(ctx: Ctx, taken: R[], put: Put, box: Push, round: RoundPush, cyl: CylPush, model: ModelPush, short: number) {
   const wc = put({ w: 450, d: 700 });
   if (wc) {
     const [a0, a1] = alongOf(wc.r, wc.side);
-    round(cutAlong(backStrip(wc, 190), wc.side, a0 - 10, a1 + 10), 0.36, 0.8, "ceramic_white", "WcCistern", 0.03);
-    round(cutAlong(layer(wc, 150, 700), wc.side, a0 + 40, a1 - 40), 0, 0.39, "ceramic_white", "Wc", 0.12);
-    round(cutAlong(layer(wc, 160, 690), wc.side, a0 + 35, a1 - 35), 0.39, 0.42, "ceramic_white", "WcSeat", 0.1);
+    model(wc.r, OPPOSITE[wc.side], "wc", "Wc", "ceramic_white");
     // the water heater high on the wall over the WC, as Indian bathrooms have, when no window is there
     const m = (a0 + a1) / 2;
     if (short >= 1200 && clearWall(ctx, wc.side, m, 220)) {
-      cyl(strip(ctx.c, wc.side, m - 180, m + 180, 0, 360), 1.95, 2.45, "ceramic_white", "Geyser", "y", false);
+      model(strip(ctx.c, wc.side, m - 180, m + 180, 0, 400), OPPOSITE[wc.side], "geyser", "Geyser", "ceramic_white", { y0: 1.9, solid: false });
     }
   }
   const vanity = put({ w: 600, d: 480 });
@@ -710,9 +698,7 @@ function bathroom(ctx: Ctx, taken: R[], put: Put, box: Push, round: RoundPush, c
     const m = (a0 + a1) / 2;
     round(layer(vanity, 0, 460), 0.2, 0.78, "wood_furniture", "Vanity", 0.008);
     round(vanity.r, 0.78, 0.82, "ceramic_white", "VanityTop", 0.015);
-    round(cutAlong(layer(vanity, 80, 420), vanity.side, m - 220, m + 220), 0.82, 0.95, "ceramic_white", "Basin", 0.12);
-    cyl(cutAlong(layer(vanity, 25, 60), vanity.side, m - 16, m + 16), 0.82, 1.08, "steel", "Tap", "y", false);
-    box(cutAlong(layer(vanity, 25, 170), vanity.side, m - 11, m + 11), 1.05, 1.075, "steel", "TapSpout", false);
+    model(cutAlong(layer(vanity, 10, 470), vanity.side, m - 250, m + 250), OPPOSITE[vanity.side], "basin", "Basin", "ceramic_white", { y0: 0.82, solid: false });
     box(cutAlong(layer(vanity, 0, 15), vanity.side, a0, a1), 1.1, 1.85, "mirror", "Mirror", false);
     // a towel rail beside the vanity where the wall is free
     const [w0, w1] = span(ctx.c, vanity.side);
