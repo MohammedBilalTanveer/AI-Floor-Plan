@@ -6,7 +6,10 @@ import * as THREE from "three";
 import type { BuildingPlan } from "../../lib/types";
 import type { BuiltModel, RoomInfo } from "./model";
 
-export type Mode = "exterior" | "top" | "interior" | "cutaway" | "walk";
+export type Mode = "exterior" | "top" | "interior" | "cutaway" | "walk" | "character";
+
+/** On foot through the house: first person (walk) or behind a character (character). */
+export const onFoot = (mode: Mode) => mode === "walk" || mode === "character";
 /** The sides of the building: the front is the road side; left and right as seen from the road. */
 export type Side = "front" | "back" | "left" | "right";
 export type View = Side | "above";
@@ -300,4 +303,38 @@ export function stairArrival(model: BuiltModel, from: RoomInfo, storey: number):
   const halls = model.rooms.filter((r) => r.storey === storey && r.type !== "staircase" && !["void", "shaft", "lift"].includes(r.type));
   const near = halls.sort((a, b) => Math.hypot(a.center[0] - x, a.center[2] - z) - Math.hypot(b.center[0] - x, b.center[2] - z))[0];
   return { x, z, yaw: near ? yawToward(x, z, near.center[0], near.center[2]) : 0 };
+}
+
+// ---------------------------------------------------------------- moving on foot (shared by Walk and Character)
+
+/** The most a walker steps up or down at once: a stair riser, or the plinth at the front door. */
+export function maxStep(model: BuiltModel): number {
+  return Math.max(0.5, model.heights.plinth + 0.1);
+}
+
+/** One step of a walker standing (feet at ``feet``) at x, z, moved by dx, dz where it may go: walls and furniture stop
+ * it (each axis on its own, so it slides along a wall), it never drops or climbs more than a step (no falling into a
+ * stair well, no leaping onto a flight), and one that somehow stands inside something may always step out. */
+export function stepWalker(model: BuiltModel, storey: number, obstacles: Obstacle[], x: number, z: number, feet: number,
+  dx: number, dz: number): [number, number] {
+  const step = maxStep(model);
+  const free = (fromX: number, fromZ: number, toX: number, toZ: number) => (!blockedAt(obstacles, toX, toZ) || blockedAt(obstacles, fromX, fromZ))
+    && Math.abs(groundAt(model, storey, toX, toZ, feet) - feet) <= step;
+  let nx = x;
+  let nz = z;
+  if (free(nx, nz, nx + dx, nz)) nx += dx;
+  if (free(nx, nz, nx, nz + dz)) nz += dz;
+  return [nx, nz];
+}
+
+/** The storey a walker whose feet are at ``feet`` has climbed or gone down to (past half a storey on the stairs), or
+ * null while still on ``storey``. */
+export function storeyReached(model: BuiltModel, storey: number, feet: number): number | null {
+  const s = model.storeys.find((x) => x.storey === storey);
+  if (!s) return null;
+  const next = model.storeys.find((x) => x.storey === storey + (feet > s.elevation ? 1 : -1));
+  if (next && Math.abs(feet - next.elevation) < Math.abs(feet - s.elevation) - 0.05 && Math.abs(feet - s.elevation) > model.heights.storey / 2) {
+    return next.storey;
+  }
+  return null;
 }

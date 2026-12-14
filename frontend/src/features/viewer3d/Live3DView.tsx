@@ -5,8 +5,7 @@ import { PerformanceMonitor } from "@react-three/drei";
 import { Canvas } from "@react-three/fiber";
 import { Bloom, EffectComposer, N8AO } from "@react-three/postprocessing";
 import {
-  ArrowUpDown, Bookmark, Box as BoxIcon, Camera, ChevronsDown, ChevronsUp, Download, Eye, Footprints, LogOut, Map as MapIcon,
-  MapPin, Maximize2, Minimize2, Moon, Palette, RotateCcw, Scissors, Sofa, SquareDashed, Sun as SunIcon, X,
+  ArrowUpDown, Bookmark, Box as BoxIcon, Camera, ChevronsDown, ChevronsUp, Download, Eye, Footprints, LogOut, Map as MapIcon, MapPin, Maximize2, Minimize2, Moon, Palette, PersonStanding, RotateCcw, Scissors, Sofa, SquareDashed, Sun as SunIcon, X,
 } from "lucide-react";
 import { Component, type ReactNode, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { NeutralToneMapping } from "three";
@@ -26,7 +25,7 @@ import { makeResolver } from "./design/resolve";
 import type { SceneSelection } from "./identity";
 import { Minimap } from "./Minimap";
 import type { BuiltModel, Layer, RoomInfo } from "./model";
-import { liftArrival, liftLanding, outsideSpot, roomSpot, sideCompass, type Side, type Spot, stairArrival, type View } from "./navigation";
+import { liftArrival, liftLanding, onFoot, outsideSpot, roomSpot, sideCompass, type Side, type Spot, stairArrival, type View } from "./navigation";
 import { type PhotoProgress, PhotoRenderer, SnapshotNow } from "./Photo";
 import { applyRealism, weakDevice } from "./realism";
 import { type CameraPose, type FloorView, LAYER_TOGGLE, type Mode, type Quality, Scene, type Teleport, type Toggles, type WalkInput } from "./Scene";
@@ -71,6 +70,7 @@ const MODES: { value: Mode; label: string; icon: ReactNode; hint: string }[] = [
   { value: "interior", label: "Interior", icon: <Sofa className="h-3.5 w-3.5" />, hint: "Standing in a room · drag to look around · scroll to zoom · Go to: another room" },
   { value: "cutaway", label: "Cutaway", icon: <Scissors className="h-3.5 w-3.5" />, hint: "Floors above hidden, walls cut at 1.2 m · drag to orbit" },
   { value: "walk", label: "Walk", icon: <Footprints className="h-3.5 w-3.5" />, hint: "Drag to look around · W A S D or the joystick to walk · ← → to turn · E for the lift or stairs · Shift to run" },
+  { value: "character", label: "Character", icon: <PersonStanding className="h-3.5 w-3.5" />, hint: "Walk a character through the house · W A S D to walk · drag to turn the camera round it · scroll to zoom · Shift to run" },
 ];
 
 const SIDES: Side[] = ["front", "back", "left", "right"];
@@ -294,7 +294,7 @@ function Viewer({
   };
   const openMenu = (m: "go" | "show" | "time" | "views") => setMenu((cur) => (cur === m ? null : m));
   useEffect(() => { onStorey?.(focusStorey); }, [focusStorey, onStorey]);
-  const floorView: FloorView = mode === "walk" || mode === "interior" ? "all" : prefs.floorView;
+  const floorView: FloorView = onFoot(mode) || mode === "interior" ? "all" : prefs.floorView;
   const saveView = () => {
     const cam = cameraApi.current?.capture();
     if (!cam || !onSaveView) return;
@@ -306,7 +306,7 @@ function Viewer({
     setMenu(null);
     const m = (MODES.some((x) => x.value === v.mode) ? v.mode : "exterior") as Mode;
     if (storeys.some((s) => s.storey === v.storey)) setStorey(v.storey);
-    if (m !== mode) setMode(m === "walk" || m === "interior" ? "exterior" : m);
+    if (m !== mode) setMode(onFoot(m) || m === "interior" ? "exterior" : m);
     cameraApi.current?.restore(v.position, v.target);
   };
 
@@ -349,7 +349,7 @@ function Viewer({
   const changeMode = (m: Mode) => {
     if (m === "interior") setInside(selectedRoom);
     if (m === "exterior") setView(null);
-    if (m === "walk") setWalkHint(true);
+    if (onFoot(m)) setWalkHint(true);
     setMode(m);
   };
   useEffect(() => {
@@ -366,7 +366,7 @@ function Viewer({
   };
   const goSide = (side: View) => {
     setMenu(null);
-    if (mode === "walk" && side !== "above") {
+    if (onFoot(mode) && side !== "above") {
       const ground = storeys.some((s) => s.storey === 0) ? 0 : storeys[0].storey;
       walkTo(ground, outsideSpot(edited, shown.plan.plot.road_side, side));
       return;
@@ -377,7 +377,7 @@ function Viewer({
   };
   const goRoom = (room: RoomInfo) => {
     setMenu(null);
-    if (mode === "walk") {
+    if (onFoot(mode)) {
       walkTo(room.storey, roomSpot(edited, room));
       return;
     }
@@ -398,7 +398,7 @@ function Viewer({
     if (spot) walkTo(to, spot);
   };
   // at the lift: its hall on this floor, and every floor it serves
-  const landing = mode === "walk" ? liftLanding(edited, focusStorey) : null;
+  const landing = onFoot(mode) ? liftLanding(edited, focusStorey) : null;
   const atLift = !!landing && walkRoom?.id === landing.hall.id;
   const liftFloors = storeys.filter((s) => liftLanding(edited, s.storey));
   const ride = (to: number) => {
@@ -414,7 +414,7 @@ function Viewer({
   const actionRef = useRef(action);
   actionRef.current = action;
   useEffect(() => {
-    if (mode !== "walk") return;
+    if (!onFoot(mode)) return;
     const key = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       if (e.code !== "KeyE" || e.repeat || (t && ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName))) return;
@@ -430,11 +430,14 @@ function Viewer({
   const hint = mode === "walk"
     ? touchUI ? "Drag to look around · joystick to walk · Run to go faster · E for the lift or stairs"
       : "Drag to look around · W A S D or arrow keys to walk · ← → to turn · E for the lift or stairs · Shift to run"
-    : MODES.find((m) => m.value === mode)!.hint;
+    : mode === "character"
+      ? touchUI ? "Joystick to walk the character · drag to turn the camera · Run to go faster · E for the lift or stairs"
+        : "W A S D to walk the character · drag to turn the camera round it · scroll to zoom · E for the lift or stairs · Shift to run"
+      : MODES.find((m) => m.value === mode)!.hint;
   const tracing = photo?.phase === "tracing";
   const busy = photo !== null && photo.phase !== "done";
   const night = light.lamps > 0.5;
-  const minimapRoom = mode === "walk" ? walkRoom?.id ?? null : mode === "interior" ? inside : selectedRoom;
+  const minimapRoom = onFoot(mode) ? walkRoom?.id ?? null : mode === "interior" ? inside : selectedRoom;
 
   return (
     <div ref={box} className="relative flex h-full flex-col overflow-hidden rounded-xl border border-line bg-surface">
@@ -457,7 +460,7 @@ function Viewer({
                   <span className="capitalize text-muted">{sideCompass(shown.plan.plot.road_side, s)}</span>
                 </button>
               ))}
-              {mode !== "walk" && (
+              {!onFoot(mode) && (
                 <button type="button" role="menuitem" onClick={() => goSide("above")}
                   className="flex w-full items-center rounded px-1.5 py-1 text-left hover:bg-sunken">From above</button>
               )}
@@ -587,7 +590,7 @@ function Viewer({
                 <form className="mt-1.5 flex gap-1 border-t border-line pt-2" onSubmit={(e) => { e.preventDefault(); saveView(); }}>
                   <input aria-label="Name of the view" value={viewName} onChange={(e) => setViewName(e.target.value)} maxLength={60}
                     placeholder={`View ${(views?.length ?? 0) + 1}`} className="min-w-0 flex-1 rounded border border-line bg-surface px-1.5 py-1" />
-                  <button type="submit" disabled={(views?.length ?? 0) >= 30 || mode === "walk"} className="rounded-md bg-accent px-2 py-1 font-medium text-white disabled:opacity-50">Save view</button>
+                  <button type="submit" disabled={(views?.length ?? 0) >= 30 || onFoot(mode)} className="rounded-md bg-accent px-2 py-1 font-medium text-white disabled:opacity-50">Save view</button>
                 </form>
               </div>
             )}
@@ -633,7 +636,7 @@ function Viewer({
               gl.domElement.addEventListener("webglcontextlost", (e) => { e.preventDefault(); setLost(true); });
             }}
             onPointerMissed={() => {
-              if (mode === "walk" || mode === "interior") return;
+              if (onFoot(mode) || mode === "interior") return;
               onSelectRoom(null, storeys.find((s) => s.storey === focusStorey)?.level ?? 0);
               onSelect?.(null);
             }}>
@@ -643,12 +646,12 @@ function Viewer({
               toggles={prefs.toggles} focus={focusStorey} selected={selectedRoom} inside={inside} unit={unit} quality={quality} resetKey={resetKey}
               walk={walk} view={view} teleport={teleport} onWalkRoom={setWalkRoom} photo={busy} pose={pose} onWalkStorey={setStorey}
               selection={selection} onPickObject={(sel) => {
-                if (!sel && (mode === "interior" || mode === "walk")) return;
+                if (!sel && (mode === "interior" || onFoot(mode))) return;
                 onSelect?.(sel);
               }}
               onPick={(id, storey) => {
                 // inside, a click on a wall or the sky keeps the room selected
-                if (!id && (mode === "interior" || mode === "walk")) return;
+                if (!id && (mode === "interior" || onFoot(mode))) return;
                 onSelectRoom(id, storeys.find((s) => s.storey === storey)?.level ?? 0);
               }} />
             {/* contact shadows in corners and under furniture: what makes a real-time room read as real (not on low, nor while a
@@ -682,23 +685,27 @@ function Viewer({
 
         {/* the minimap: where you are and which way you look */}
         {prefs.minimap && !lost && !busy && mode !== "top" && (
-          <div className={cx("pointer-events-none absolute right-3 hidden sm:block", mode === "walk" ? "top-14" : "top-3")}>
+          <div className={cx("pointer-events-none absolute right-3 hidden sm:block", onFoot(mode) ? "top-14" : "top-3")}>
             <Minimap model={edited} storey={focusStorey} pose={pose} current={minimapRoom} roadSide={shown.plan.plot.road_side} onRoom={goRoom} />
           </div>
         )}
         {!prefs.minimap && !lost && !busy && mode !== "top" && (
           <button type="button" onClick={() => setPrefs((p) => ({ ...p, minimap: true }))} aria-label="Show the minimap" title="Show the minimap"
-            className={cx("absolute right-3 hidden rounded-md border border-line bg-surface/90 p-1.5 shadow sm:block", mode === "walk" ? "top-14" : "top-3")}>
+            className={cx("absolute right-3 hidden rounded-md border border-line bg-surface/90 p-1.5 shadow sm:block", onFoot(mode) ? "top-14" : "top-3")}>
             <MapIcon className="h-3.5 w-3.5" />
           </button>
         )}
 
-        {mode === "walk" && !lost && !busy && (
+        {onFoot(mode) && !lost && !busy && (
           <>
             {walkHint && (
               <div role="note" className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-lg border border-line bg-surface/95 px-4 py-2 text-center text-sm shadow">
-                <span className="font-medium">Drag to look around</span>
-                {touchUI ? (
+                <span className="font-medium">{mode === "character" ? "Walk the character" : "Drag to look around"}</span>
+                {mode === "character" ? (
+                  <span className="block text-xs text-muted">
+                    {touchUI ? "Joystick to walk · drag to turn the camera · Run to go faster" : "W A S D to walk · drag to turn the camera round · scroll to zoom · Shift to run"}
+                  </span>
+                ) : touchUI ? (
                   <span className="block text-xs text-muted">Joystick to walk · Run to go faster · E at the lift or the stairs</span>
                 ) : (
                   <span className="block text-xs text-muted">W A S D or arrow keys to walk · ← → to turn · Shift to run · E at the lift</span>
@@ -821,7 +828,7 @@ function Viewer({
 
       {storeys.length > 1 && (
         <FloorBar storeys={storeys} focus={focusStorey} onFocus={setStorey} view={prefs.floorView}
-          onView={(v) => setPrefs((p) => ({ ...p, floorView: v }))} disabled={mode === "walk" || mode === "interior"} />
+          onView={(v) => setPrefs((p) => ({ ...p, floorView: v }))} disabled={onFoot(mode) || mode === "interior"} />
       )}
 
       {/* status */}

@@ -16,7 +16,7 @@ import { partsOfSelection, type SceneSelection, selectionOf } from "./identity";
 
 import { CameraRig, type Teleport, type WalkInput } from "./CameraRigs";
 import type { Daylight } from "./daylight";
-import { sideVectors, type Mode, type View } from "./navigation";
+import { onFoot, sideVectors, type Mode, type View } from "./navigation";
 import { NO_PHOTO } from "./Photo";
 
 export type { Mode, View } from "./navigation";
@@ -59,7 +59,7 @@ export function visibleStoreys(model: BuiltModel, mode: Mode, focus: number, flo
 
 /** How far each storey is lifted when the floors are pulled apart (metres; 0 when not exploded). */
 export function explodeLift(model: BuiltModel, floorView: FloorView, mode: Mode): (storey: number) => number {
-  if (floorView !== "explode" || mode === "walk" || mode === "interior") return () => 0;
+  if (floorView !== "explode" || onFoot(mode) || mode === "interior") return () => 0;
   const gap = model.heights.storey * 0.9;
   const order = new Map(model.storeys.map((s, i) => [s.storey, i]));
   return (storey: number) => (order.get(storey) ?? 0) * gap;
@@ -134,14 +134,14 @@ export function Scene(p: SceneProps) {
   };
 
   const pick = (m: MergedMesh, storey: number) => (e: ThreeEvent<MouseEvent>) => {
-    if (mode === "walk" || e.delta > 4) return;
+    if (onFoot(mode) || e.delta > 4) return;
     e.stopPropagation();
     const part = partAt(m, e.faceIndex);
     p.onPick(part?.roomId ?? null, storey);
     p.onPickObject?.(part ? selectionOf(model, p.plan, part, storey) : null);
   };
   const pickPart = (part: Part, storey: number) => (e: ThreeEvent<MouseEvent>) => {
-    if (mode === "walk" || e.delta > 4) return;
+    if (onFoot(mode) || e.delta > 4) return;
     e.stopPropagation();
     p.onPick(part.roomId ?? null, storey);
     p.onPickObject?.(selectionOf(model, p.plan, part, storey));
@@ -178,7 +178,7 @@ export function Scene(p: SceneProps) {
       <hemisphereLight args={[d.hemiSky, d.hemiGround, d.hemiIntensity * (sky ? 0.35 : 1)]} />
       <Sun model={model} daylight={d} quality={p.quality} />
       {d.lamps > 0.05 && <ambientLight intensity={0.12 * d.lamps} color="#ffe2c4" />}
-      {(mode === "interior" || mode === "walk") && <RoomLights model={model} focus={focus} lamps={d.lamps} />}
+      {(mode === "interior" || onFoot(mode)) && <RoomLights model={model} focus={focus} lamps={d.lamps} />}
       {/* the porch light under the entrance canopy, from dusk */}
       {model.porch && d.lamps > 0.2 && (
         <pointLight position={model.porch} color="#ffd9a8" intensity={6 * d.lamps} distance={9} decay={2} />

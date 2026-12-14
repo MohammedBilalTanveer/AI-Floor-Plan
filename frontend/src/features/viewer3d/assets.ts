@@ -106,6 +106,20 @@ function clearGlass(material: THREE.Material | THREE.Material[]) {
 /** A model that has already arrived, else null. */
 export const loadedModel = (key: ModelKey): GLTF | null => models.get(key) ?? null;
 
+// ---------------------------------------------------------------- the walkthrough character
+/** The character of Character mode (Kenney Mini Characters, CC0), its size and its clips (idle, walk, sprint). */
+export const CHARACTER_META: { source: string; file: string; min: number[]; max: number[]; clips: string[] } = manifest.characters.walker;
+let characterLoad: Promise<GLTF> | null = null;
+
+export function loadCharacter(): Promise<GLTF> {
+  if (!characterLoad) {
+    gltfLoader ??= new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+    characterLoad = gltfLoader.loadAsync(url(CHARACTER_META.file));
+    characterLoad.catch(() => { characterLoad = null; });
+  }
+  return characterLoad;
+}
+
 /** The models among `keys` that have arrived; the component re-renders as each one does. */
 export function useModels(keys: ModelKey[]): ReadonlyMap<ModelKey, GLTF> {
   const [arrived, setArrived] = useState(0);

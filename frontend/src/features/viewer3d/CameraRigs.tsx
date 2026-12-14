@@ -4,6 +4,7 @@
 //   interior           stand in a room and look round in place (drag), zoom the lens (scroll)
 //   walk               look round (drag) and walk (W A S D / arrows / on-screen buttons), stopped by walls and
 //                      furniture, stepping down to the ground outside, teleported by the "Go to" menu and stairs
+//   character          the same walking, seen from behind a character (CharacterRig.tsx)
 
 import { OrbitControls, OrthographicCamera, PerspectiveCamera } from "@react-three/drei";
 import { useFrame, useThree } from "@react-three/fiber";
@@ -12,8 +13,10 @@ import * as THREE from "three";
 import type { OrbitControls as OrbitImpl } from "three-stdlib";
 import type { BuildingPlan } from "../../lib/types";
 import type { BuiltModel, RoomInfo } from "./model";
+import { CharacterRig } from "./CharacterRig";
+import { RUN_SPEED, useWalkKeys, WALK_SPEED } from "./walking";
 import {
-  blockedAt, EYE, FOV, framing, groundAt, INTERIOR_FOV, type Mode, obstaclesFor, roomAt, type Spot, startSpot, type View,
+  EYE, FOV, framing, groundAt, INTERIOR_FOV, type Mode, obstaclesFor, roomAt, type Spot, startSpot, stepWalker, storeyReached, type View,
 } from "./navigation";
 
 export interface WalkInput {
@@ -51,6 +54,7 @@ export function CameraRig(props: RigProps) {
     case "top": return <TopRig key="top" {...props} />;
     case "interior": return <InteriorRig key="interior" {...props} />;
     case "walk": return <WalkRig key="walk" {...props} />;
+    case "character": return <CharacterRig key="character" {...props} />;
     default: return <OrbitRig key="orbit" {...props} />;
   }
 }
@@ -181,13 +185,10 @@ function InteriorRig({ model, plan, focus, selected, resetKey }: RigProps) {
   return <PerspectiveCamera ref={setCam} makeDefault fov={INTERIOR_FOV} />;
 }
 
-const WALK_SPEED = 1.8; // m/s, an easy indoor pace
-const RUN_SPEED = 4;
-
 /** First-person walking on one floor (and out into the garden on the ground floor). */
 function WalkRig({ model, focus, resetKey, walk, teleport, onRoom, onStorey }: RigProps) {
   const [cam, setCam] = useState<THREE.PerspectiveCamera | null>(null);
-  const keys = useRef(new Set<string>());
+  const keys = useWalkKeys();
   const obstacles = useMemo(() => obstaclesFor(model, focus), [model, focus]);
   const room = useRef<string | null>(null);
   // the storey the walker reached on foot: the floor in focus follows without moving them
@@ -217,29 +218,6 @@ function WalkRig({ model, focus, resetKey, walk, teleport, onRoom, onStorey }: R
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cam, focus, resetKey, teleport?.n]);
 
-  useEffect(() => {
-    const typing = (e: KeyboardEvent) => {
-      const t = e.target as HTMLElement | null;
-      return !!t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable);
-    };
-    const MOVE = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
-    const down = (e: KeyboardEvent) => {
-      if (typing(e)) return;
-      keys.current.add(e.code);
-      if (MOVE.has(e.code)) e.preventDefault(); // arrows would scroll the page
-    };
-    const up = (e: KeyboardEvent) => keys.current.delete(e.code);
-    const blur = () => keys.current.clear(); // a key released in another window must not keep walking
-    window.addEventListener("keydown", down);
-    window.addEventListener("keyup", up);
-    window.addEventListener("blur", blur);
-    return () => {
-      window.removeEventListener("keydown", down);
-      window.removeEventListener("keyup", up);
-      window.removeEventListener("blur", blur);
-    };
-  }, []);
-
   useFrame((_, delta) => {
     if (!cam) return;
     const dt = Math.min(delta, 0.1);
@@ -261,26 +239,16 @@ function WalkRig({ model, focus, resetKey, walk, teleport, onRoom, onStorey }: R
       const right = new THREE.Vector3(-dir.z, 0, dir.x);
       const dx = (dir.x * fwd + right.x * side) * step;
       const dz = (dir.z * fwd + right.z * side) * step;
-      // a walker that somehow stands inside something may always step out of it; and never drops or jumps more than
-      // a step (or the plinth at the front door): no falling into the stair well, no leaping onto a flight
-      const feet = p.y - EYE;
-      const maxStep = Math.max(0.5, model.heights.plinth + 0.1);
-      const free = (x: number, z: number) => (!blockedAt(obstacles, x, z) || blockedAt(obstacles, p.x, p.z))
-        && Math.abs(groundAt(model, focus, x, z, feet) - feet) <= maxStep;
-      if (free(p.x + dx, p.z)) p.x += dx;
-      if (free(p.x, p.z + dz)) p.z += dz;
+      [p.x, p.z] = stepWalker(model, focus, obstacles, p.x, p.z, p.y - EYE, dx, dz);
     }
     // the eye follows the floor: down the entrance steps to the garden, up and down the stairs
     const feet = groundAt(model, focus, p.x, p.z, p.y - EYE);
     p.y += (feet + EYE - p.y) * Math.min(1, dt * 8);
     // climbing past half a storey up or down the stairs: that storey is now the one in focus
-    const s = model.storeys.find((x) => x.storey === focus);
-    if (s) {
-      const next = model.storeys.find((x) => x.storey === focus + (feet > s.elevation ? 1 : -1));
-      if (next && Math.abs(feet - next.elevation) < Math.abs(feet - s.elevation) - 0.05 && Math.abs(feet - s.elevation) > model.heights.storey / 2) {
-        walkedTo.current = next.storey;
-        onStorey?.(next.storey);
-      }
+    const next = storeyReached(model, focus, feet);
+    if (next !== null) {
+      walkedTo.current = next;
+      onStorey?.(next);
     }
     const here = roomAt(model, focus, p.x, p.z);
     if ((here?.id ?? null) !== room.current) {
