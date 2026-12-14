@@ -20,7 +20,8 @@ BuildingPlan (revision N, millimetres)
   └─ Live3DView.tsx toolbar, status ("3D · version N · matches the plan"), fallbacks, GLB export
 ```
 
-The 3D view has a page of its own (`features/editor/Plan3DPage.tsx`, `/plans/:id/3d`, the demo at `/demo/3d`).
+The 3D view has a page of its own (`features/editor/Plan3DPage.tsx`, `/plans/:id/3d`, the demo at `/demo/3d`),
+loaded only when it is opened (`App.tsx`); that page is the **design workspace** (below).
 The 2D plan page (`WorkspacePage.tsx`) stays a 2D page with a **View in 3D** button; the link carries the
 version, floor and selected room (`planLinks.ts`), and the 3D page's **2D plan** button goes back with the floor
 and room chosen there. The 3D status line names the revision it shows; while a new revision is being built the
@@ -54,6 +55,7 @@ previous model stays on screen marked "updating".
 | Top | Orthographic plan of the floor in focus, north up, walls cut at 1.4 m |
 | Interior | Standing in the corner of a room with the most room round it, a wide 62° lens as interior photographs use: drag to look round *in place* (the camera never leaves the room), scroll to zoom the lens. Clicking around highlights rooms without moving you; **Go to** moves you to another room |
 | Cutaway | Floors above the focus hidden, its walls cut at 1.2 m, roof and ceilings off |
+| Character | Third person: a Kenney Mini Characters figure (CC0, 1.7 m, idle / walk / run clips) walks the same routes as Walk: walls, furniture, doorways, stairs, Go to, the lift and the E key. W A S D move relative to the camera, ← → turn the camera, Shift runs, drag orbits round the character, scroll zooms (1.4–7 m). The camera comes in front of walls and furniture, rises to look past the head in tight spots, stays under the ceiling and fades the character when right behind it (`CharacterRig.tsx`). Exit walkthrough leaves it |
 | Walk | First person: drag to look round (no mouse capture), W A S D / arrows to walk, Q E or ← → to turn, Shift faster, on-screen arrows for touch. Walls, furniture, cars, trunks and the compound wall stop you; doorways let you through. You start just inside the front door; outside, the eye steps down to the garden. On the stairs an **Up / Down** button takes you to the next floor's stair landing; the room you are in is shown top left |
 
 **Go to** (any view): the front (road side), back, left or right of the building with its compass direction, from
@@ -68,6 +70,81 @@ floors), plot & road. Materials: neutral plaster, warm contemporary, muted brick
 day / evening (dusk sky, glowing windows, warm room lights). Quality: standard / high (larger shadow maps,
 full-resolution ambient occlusion and multisampling; ambient occlusion is on in both). Preferences are
 remembered in the browser.
+
+## The design workspace
+
+The 3D page edits two things, kept apart:
+
+| | What | Where it lives | Changed by |
+|---|---|---|---|
+| Geometry | rooms, walls, doors, windows, stairs, lifts | the canonical `BuildingPlan`, a new **plan version** per edit | typed edit commands, validated by the server |
+| Design | themes, finishes, furniture placement, saved views, presentation | a **design document** beside the plan (`design/document.ts`, `GET`/`PUT /plans/{id}/design`) | the panels, saved a moment after each change |
+
+The camera, walkthrough and selection are view state only (saved views are kept in the design). The 2D sheets,
+PDF, SVG, DXF and JSON read the plan only, so no finish ever reaches them.
+
+**Layout.** The viewport with its toolbar (views, Go to, time of day, Show, saved Views, Photo, fullscreen, GLB),
+a floor bar under it (floor in focus; *All floors*, *Up to selected*, *Current only*, *Explode*), and the
+**Customise** panel on the right with four tabs: *Themes*, *Interior*, *Exterior* and *Selected*. The header has
+the save state, Undo / Redo (Ctrl+Z, Ctrl+Y / Ctrl+Shift+Z), the Standard / Realistic switch and the 2D plan link.
+
+**Selection.** Clicking picks the exact object even though the scene draws merged meshes: every merged triangle
+range maps back to its part (`identity.ts`), so a click names the wall, the door leaf or frame, the window glass,
+a room's floor or ceiling, or a piece of furniture, and on a repeated floor the storey it was on. The selection
+is drawn as an overlay and never changes a material. With nothing selected, the *Selected* tab lists every room
+and its objects.
+
+**Finishes.** `design/catalog.json` holds 106 finishes (paints, tiles, marble and granite, woods, stone, metal,
+glass, fabric, concrete, brick, terracotta), about 30 *slots* (outside walls, accent, trim, plinth, roof, each
+room type's floor, inside walls, feature wall, ceiling, bathroom walls, doors, frames, handles, worktop,
+cabinets, sofa fabric, ...) and 13 themes (the five original styles among them). The backend checks every saved
+id against the same catalogue (`backend/app/design/catalog_ids.json`, kept in step by
+`scripts/sync_design_catalog.mjs`). A finish is set for the whole building, a floor, one storey of a repeated
+floor, a room or one object. The most specific wins:
+
+```
+object on this storey > object on the floor > room on this storey > room on the floor > storey > floor > building > theme > base look
+```
+
+`design/resolve.ts` works this out per part and storey, `design/merge.ts` re-merges only the mesh groups whose
+finish changed, and `design/library.ts` makes each finish's material once. Themes preview before they are
+applied; *Reset* clears a scope, an object or the whole design. Finishes keyed to a wall or opening carry a
+fingerprint, so a geometry edit that renumbers walls keeps them; ones whose object is gone are listed as stale
+(kept, not drawn).
+
+**Repeated floors.** The storeys of a typical floor share their geometry and stay *linked*: a finish set on the
+floor applies to all of them. Choosing one storey in the scope picker sets it for that storey alone and leaves
+the others as they were. Stairs, lift shafts and slab openings are geometry, so the design never moves them.
+
+**Furniture.** Move, turn (quarter turns), scale (0.75–1.25), swap the model, change its finish, remove and
+restore, or add a piece from the catalogue. Each change is checked in its room first (`checkPlacement`: inside
+the room, clear of door swings and other pieces, a way kept between the doors); a refused one says why.
+
+**Geometry edits.** Moving a room (`move_room`), moving a shared wall to resize two rooms (`move_wall`), moving a
+door or window along its wall (`move_opening`), resizing (`resize_opening`) or flipping (`flip_opening`) an
+opening are typed commands sent with `expect_latest`. The server validates the whole plan and either stores a
+new version or refuses with the failed checks (422), which the page shows. Undo and redo restore the version
+before or after (`POST /plans/{id}/restore` makes a new version equal to it; history is never rewritten), so
+the 2D page, the 3D page and the server always show the same version.
+
+**Dragging.** With *Drag to move the selected object* on, grabbing the selected piece, door, window, interior
+wall or room floor drags an amber preview (snapped to 50 mm, with the distance shown) while the model stays as
+it is; letting go sends one edit. Furniture moves freely, openings along their wall, walls across their own
+axis; outside walls do not drag.
+
+**Saving.** `useDesign` loads the design, saves it 700 ms after a change against the design version it was made
+on (a newer save elsewhere is reported as a conflict to reload, never overwritten), keeps undo and redo, and
+previews without saving. The demo keeps its design in the browser tab only. One history on the page covers
+design and plan steps.
+
+## Presentation: Standard and Realistic
+
+*Standard* is the existing real-time view (quality from the toolbar). *Realistic* raises it: high quality;
+stone, tile, metal and glass a little glossier with stronger sky reflections (`realism.ts`); textures sharpened
+at grazing angles (maximum anisotropy); full-resolution ambient occlusion; a soft bloom on lamps and bright
+glass. A device with four cores or fewer, 4 GB of memory or less, or a frame rate that keeps dropping gets
+Realistic at standard quality, and the status line says so. Both are rasterised real-time views; **Photo** is
+the separate path-traced still. The choice is saved with the design.
 
 ## Rendering
 
@@ -108,12 +185,24 @@ writes the manifest `assets.json` (model sizes, texture real-world sizes and mea
 `npm run assets -- sofa grass` rebuilds only the keys given. About 10 MB in all, loaded only when the 3D view
 is opened, and cached by the browser.
 
+**Blender fixtures and the character.** `npm run assets:blender` (`scripts/build_blender_assets.mjs`) runs
+Blender 4.2 headless on `blender/fixtures.py`, which models the WC, basin, hob, kitchen sink, split AC, geyser
+and fridge (real sizes, PBR materials, origin at the bottom centre, front toward +Z). Each is optimised with
+gltf-transform (dedup, flatten, join, weld, prune, meshopt) into `public/3d/models/<key>.glb`, checked to stand
+on the floor, and recorded in the manifest with its triangle count (`source: "blender:<key>"`). The same script
+packs the walkthrough character from Kenney's Mini Characters (idle, walk and sprint clips only, texture as
+WebP) into `public/3d/characters/walker.glb` (96 KB). Blender is looked for at
+`../_tools/blender-4.2.23-windows-x64/blender.exe` beside the repository, or set `BLENDER`. The fixtures are
+original work released CC0; the character is Kenney's, CC0. `public/3d/LICENSES.md` lists every source.
+
 To change a piece: edit the key in `build_assets.mjs`, run the script, check the turn (`MODEL_FRONT` in
 `assets.ts`, for a model whose front does not face +Z) and its natural size in a render.
 
 ## Export
 
-The **GLB** button exports what is shown (switched-off layers are left out). Furniture shown as a model is
+The **GLB** button exports what is shown (switched-off layers are left out), with the design's finishes and
+furniture as they are on screen; the character, the selection outline and the drag preview are never in it.
+**Photo** traces the scene as designed and leaves out the same aids (`hideForPhoto`). Furniture shown as a model is
 exported as that model (its textures included) once it has loaded. Photo textures are written as JPEG
 (transparent ones as PNG): a furnished two-storey house comes to about 18 MB; switch furniture or the site
 off to export a lighter file. Each part is a named mesh
@@ -135,10 +224,20 @@ and the sky procedurally, so the view never waits on a download.
   code checks. Furniture and cars are indicative and never authoritative.
 * Walls, rooms and openings are rectangles (the planner's geometry); there are no sloped roofs, curved walls
   or railings other than the stair's glass balustrade and the parapets.
-* No climbing stairs in the walkthrough; change floors with the floor selector.
+* Doors and windows are parametric boxes, not Blender models; the furniture models are a fixed catalogue.
+* Geometry edits are the ones the server's commands allow (rectangular rooms, walls on the grid). A move that
+  would break the stair alignment, a doorway or the footprint is refused, not adapted.
+* Realistic mode is a rasterised real-time view, not path tracing; Photo is the path-traced still.
 * Shadows and the evening light are approximations; there is no global illumination.
 
 ## Changelog
+
+* **Design workspace:** a design document beside the plan (`GET`/`PUT /plans/{id}/design`, versioned and checked
+  against the catalogue); finishes catalogue, themes and building / floor / storey / room / object precedence;
+  exact picking in merged meshes; Themes / Interior / Exterior / Selected panels and the floor bar; furniture
+  editing; server-validated room, wall and opening edits with drag previews, undo through
+  `POST /plans/{id}/restore`; Standard / Realistic; Blender fixtures in the asset pipeline; Character mode; the
+  page loads on demand. Tests for each.
 
 * **Own page and moving round:** the 3D view moved to its own page; interior view looks round in place instead of
   orbiting through walls; walkthrough drags to look (no pointer lock), walks out to the garden at ground level,

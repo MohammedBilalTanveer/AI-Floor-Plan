@@ -4,7 +4,9 @@ Turn natural-language residential requirements for Indian homes into **dimension
 **walkable 3D model**: plot boundary, setbacks, exterior/interior walls, doors with swings, windows, a dog-leg
 staircase, lifts, parking bays, furniture, room labels with clear sizes and areas, dimension chains, north arrow, a
 validation report, per-rule Vastu outcomes with the three critical Vastu anchors, an explainable score, and SVG / PDF /
-DXF / JSON exports (plus GLB and a rendered photo from the 3D view).
+DXF / JSON exports (plus GLB and a rendered photo from the 3D view). The 3D view is a **design workspace**: themes and
+finishes for the whole house, a floor, a room or one object, furniture editing, server-validated room / wall / door
+moves by dragging, a Realistic presentation and a third-person character walkthrough.
 
 > **Concept plans only.** Output is not construction-ready, structurally designed, or checked
 > against local building regulations. A qualified architect/engineer must review any plan
@@ -51,10 +53,13 @@ ai-floor-plan-generator/
     │   ├── features/       landing, auth, projects, Quick plan + 5-step form, generation (status, compare, free
     │   │                   placement, AI-guided Vastu), editor (2D workspace, 3D page), exports,
     │   │                   viewer3d/ (plan → 3D parts, furniture, facade, surroundings, materials, daylight, scene,
-    │   │                   walkthrough, minimap, path-traced photo, GLB export)
+    │   │                   walkthrough and character, minimap, path-traced photo, GLB export; design/ = design
+    │   │                   document, finishes catalogue, resolver, saving; workspace/ = panels, drag, floor bar)
     │   ├── lib/            typed API client, auth/session, server wake-up, types, formatting, form schemas, job polling
     │   ├── fixtures/       demo.json — clearly labelled engine-generated demo fixture (+ 3D test fixtures)
     │   └── tests/          Vitest + Testing Library
+    ├── blender/            fixtures.py: WC, basin, hob, sink, split AC, geyser, fridge modelled in Blender (CC0)
+    ├── scripts/            build_assets.mjs (Poly Haven), build_blender_assets.mjs (Blender + Kenney character)
     └── e2e/                Playwright: create → generate → inspect → 3D → export; AI-guided Vastu flow
 ```
 
@@ -180,9 +185,10 @@ prompt + form ─► parse (OpenAI ▸ Ollama ▸ rule parser) ─► fill the f
 | Rooms | living, dining, kitchen (or open kitchen in the hall), bedroom (+attached bath, master), bathroom, staircase, parking, pooja, utility, study, store, family lounge, double-height hall; the planner may add lobby, passage, foyer, open terrace (labelled *inferred*) |
 | Narrow plots | Porch / narrow / rear-core arrangements; when nothing fits, separate homes on a narrow plot are placed freely at code-minimum sizes with every relaxation listed (and a "works from N ft wide" hint) |
 | Free placement | Experimental: re-plan a job's brief by placing rooms on a grid instead of slicing trees (opt-in, 30–60 s) |
-| Edits | rename room, swap rooms, move a shared interior wall in 3″ / 10 cm steps (server-validated, each edit a new saved version; undo/redo switches versions) |
+| Edits | rename room, swap rooms, move a shared interior wall in 3″ / 10 cm steps (server-validated, each edit a new saved version; undo/redo switches versions). From the 3D workspace also: move a room, move a door or window along its wall, resize or flip it (typed commands, validated the same way, refusals explained; undo restores the version before) |
 | Exports | SVG, PDF (A4/A3/A2, standard scale, title block, room schedule, optional report pages), DXF (beta; ezdxf-audited, mm units, layers), canonical JSON; from the 3D view: GLB and a path-traced photo (JPG) |
-| 3D live view | Built in the browser from the same plan revision as the 2D sheet (never from a drawing): real wall thicknesses split around every door and window, slabs with stair wells, dog-leg stairs, lifts, roof and parapets, furniture and cars (indicative), facade details and the surrounding street. Exterior, top (north up), interior, cutaway and first-person walkthrough (W A S D / arrows, up and down the stairs, take the lift; touch joystick on phones); **Go to** any side or room; layer toggles; five style presets; time-of-day slider (6:00–21:00, lights come on in the evening); minimap; quality Low / Standard / High; GLB export of what is shown. All assets are CC0 (Poly Haven, see `frontend/public/3d/LICENSES.md`), rebuilt with `npm run assets`, loaded only when the 3D view opens (about 10 MB, cached) |
+| 3D live view | Built in the browser from the same plan revision as the 2D sheet (never from a drawing): real wall thicknesses split around every door and window, slabs with stair wells, dog-leg stairs, lifts, roof and parapets, furniture and cars (indicative), facade details and the surrounding street. Exterior, top (north up), interior, cutaway and first-person walkthrough (W A S D / arrows, up and down the stairs, take the lift; touch joystick on phones); **Go to** any side or room; layer toggles; five style presets; time-of-day slider (6:00–21:00, lights come on in the evening); minimap; quality Low / Standard / High; GLB export of what is shown. All assets are CC0 (Poly Haven, fixtures modelled in Blender, the Kenney Mini Characters walker; see `frontend/public/3d/LICENSES.md`), rebuilt with `npm run assets` and `npm run assets:blender`, loaded only when the 3D view opens (about 10 MB, cached) |
+| 3D design workspace | `/plans/:id/3d`: toolbar, floor bar (all floors, up to selected, current only, exploded) and a Customise panel (Themes, Interior, Exterior, Selected). 13 themes and 106 finishes (paints, tiles, marble, granite, wood, stone, metal, glass, fabric) set for the building, a floor, one storey of a repeated floor (linked or on its own), a room or a single object, most specific first; preview, apply, reset, undo / redo. Click any wall, floor, ceiling, door, window, stair or piece of furniture to edit it; move, turn, scale, swap, remove or add furniture (checked in the room); drag rooms, interior walls, doors, windows and furniture with a live preview, committed on release. The design is saved beside the plan (`GET`/`PUT /plans/{id}/design`, versioned, conflicts refused), never inside it, so 2D / PDF / SVG / DXF stay architectural; GLB and Photo use it. Standard or Realistic presentation (rasterised; Photo is the path-traced still). Character mode: a third-person Kenney character walks the house, its stairs and lift |
 | Form pictures | Example pictures beside the form questions exist in `frontend/public/reference/` (`scripts/render_references.cjs`) but are switched off for now (`SHOW_FORM_PICTURES = false`) |
 | Not supported yet | Houses taller than G+5, outside staircases, several flats per floor on a non-apartment, L / U-shaped or courtyard apartment plates, apartment basements, parking on a corner plot's side road, true-north rotation, structural / MEP / fire design, jurisdiction rule packs |
 
@@ -202,8 +208,11 @@ prompt + form ─► parse (OpenAI ▸ Ollama ▸ rule parser) ─► fill the f
   - `python -m scripts.plan_snapshot --out before.json` / `--compare before.json` — proves a refactor changed no plan.
   - `python scripts/anchor_bench.py` — the three critical anchors on a stratified sample of the e2e workbook, before
     vs after.
-- **Frontend:** Vitest (24 files): formatting, forms, house types, auth rules, server wake-up, job pages, Vastu
-  panels, AI-guided placement, the viewer and the demo workspace, and the 3D geometry, assets, navigation and UI.
+- **Frontend:** Vitest (31 files): formatting, forms, house types, auth rules, server wake-up, job pages, Vastu
+  panels, AI-guided placement, the viewer and the demo workspace, and the 3D geometry, assets, navigation and UI;
+  the design workspace: document and precedence, picking in merged meshes, themes, finishes per floor / storey /
+  room / object, furniture editing, drag, geometry edits and undo, saving and conflicts, GLB export and Photo with
+  the design, Realistic mode, and the character and first-person walks.
   `npm run lint` (ESLint + `tsc`) and `npm run build` must pass.
 - **Playwright** (`npx playwright install chromium`, then `npm run test:e2e`; needs MongoDB): create → generate →
   inspect → 3D view → GLB → PDF export; the Advanced form shares the draft; AI-guided Vastu recommend → accept →
@@ -233,5 +242,8 @@ as the AI recommendations table, are created at start-up). Production values are
 
 Concept plans only (no structure, MEP, fire or bye-law checks; Vastu is a configurable preference, not an authority).
 Plans on small plots (15×30, 20×40 ft) rarely fit a stair, parking and several bedrooms; twin houses need a plot of
-about 33 ft or more; duplex and twin homes rarely reach all three critical anchors at once. The open bug and issue
+about 33 ft or more; duplex and twin homes rarely reach all three critical anchors at once. In the 3D workspace,
+doors and windows are parametric (not modelled), geometry moves are limited to what the edit commands allow and are
+refused rather than adapted, and the Realistic presentation is rasterised, not path-traced
+(`frontend/src/features/viewer3d/README.md`). The open bug and issue
 list is in `docs/vastu-anchor-priority/BUG_REGISTER.md`.
