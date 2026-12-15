@@ -60,3 +60,21 @@ def test_a_bedroom_among_several_off_the_hall_still_costs_full(stacked):
     score, text = privacy(plan.model_copy(update={"floors": [more]}))
     assert score == pytest.approx(60.0)  # two bedrooms on the hall, 20 each
     assert "a bedroom opens directly off the living room" in text
+
+
+def test_plans_that_differ_only_in_exact_anchor_deviation_are_both_options(stacked):
+    """Grouping options by the anchors' exact (decimal) deviation left one plan in the top group; the better plan of the
+    old code dropped out and a far weaker one filled the second slot. The deviation only orders plans in a group."""
+    from app.planning.selection import select_final, selection_tier
+
+    a = stacked.candidates[0].model_copy(deep=True)
+    b = stacked.candidates[0].model_copy(deep=True)
+    b.plan = b.plan.model_copy(update={"id": "other"})
+    b.plan.floors[0].rooms[0].rect = b.plan.floors[0].rooms[0].rect.model_copy(update={"w": b.plan.floors[0].rooms[0].rect.w - 1})
+    for c in (a, b):  # (this house is graded with vastu-common; rank these two anchor-first)
+        c.vastu.anchors.ranking_active = True
+    a.vastu.anchors.deviation_cost, b.vastu.anchors.deviation_cost = 1.25, 1.75
+    b.score.total = a.score.total + 3  # better overall, a little further from the anchors' targets
+    assert selection_tier(a) == selection_tier(b)
+    picked = select_final([a, b], 3)
+    assert {id(c) for c in picked if c.group == "main"} == {id(a), id(b)}

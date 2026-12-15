@@ -165,9 +165,16 @@ def flaw_tier(c: Candidate) -> int:
 
 
 def selection_tier(c: Candidate) -> tuple:
-    """The lexicographic keys select_final ranks by, before the score: geometry validity, major flaws, missed critical
-    anchors, anchor deviation, then strict Vastu's weighed breaks."""
-    return (not c.validation.valid, flaw_tier(c), anchor_tier(c), anchor_deviation(c), rank_tier(c))
+    """The groups select_final ranks plans in, before anything else: geometry validity, major flaws, missed critical
+    anchors and their whole compromise / miss count (anchor_tier), then strict Vastu's weighed breaks. Plans in the top
+    group are the options. The anchors' exact deviation only orders plans inside a group (selection_key): as a group key
+    it would leave almost every plan alone in its group, and the options to one plan."""
+    return (not c.validation.valid, flaw_tier(c), anchor_tier(c), rank_tier(c))
+
+
+def selection_key(c: Candidate) -> tuple:
+    """The order select_final sorts plans in: its group, then the anchors' exact deviation, then the score."""
+    return (*selection_tier(c), anchor_deviation(c), -c.score.total)
 
 
 # the notes select_final adds; removed first, so selecting the same plans again never repeats them (I-8)
@@ -201,7 +208,7 @@ def select_final(out: list[Candidate], k: int) -> list[Candidate]:
     for c in out:
         _clear_notes(c)
     tier = selection_tier
-    out.sort(key=lambda c: (*tier(c), -c.score.total, *tie(c)))
+    out.sort(key=lambda c: (*selection_key(c), *tie(c)))
     seen: set = set()
     unique: list[Candidate] = []
     for c in out:  # exact duplicates (same rooms in the same zones on every floor) never take a slot
@@ -235,7 +242,7 @@ def select_final(out: list[Candidate], k: int) -> list[Candidate]:
                                        -unique.index(c)))
         picked.append(nxt)
         rest.remove(nxt)
-    picked = [lead] + sorted(picked[1:], key=lambda c: (*tier(c), -c.score.total, *tie(c)))
+    picked = [lead] + sorted(picked[1:], key=lambda c: (*selection_key(c), *tie(c)))
     if lead is not lead_pool[0]:
         lead.highlights = [LEAD_NOTE, *lead.highlights]
     for i, c in enumerate(picked):
