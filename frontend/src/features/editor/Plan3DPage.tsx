@@ -254,9 +254,14 @@ export function Plan3DPage({ demoMode = false }: { demoMode?: boolean }) {
     }
   };
 
+  // selecting something opens its options: the Selected tab, and the panel itself where it folds away (narrow screens)
+  const select = (s: SceneSelection | null) => {
+    setSelection(s);
+    if (s) { setTab("selected"); setPanelOpen(true); }
+  };
   const ws: Workspace = {
     plan, version: resp.version, unit, base, model: furnished, design: designForPanels, storey, level: floor.level, room,
-    selection, select: (s) => { setSelection(s); if (s) setTab("selected"); }, selectRoom: (id) => setSelected(id),
+    selection, select, selectRoom: (id) => setSelected(id),
     notify, furnish, addPiece, editPlan: demoMode ? undefined : editPlan, planBusy, readOnlyPlan: demoMode,
   };
   const views = design.shown.views;
@@ -317,7 +322,7 @@ export function Plan3DPage({ demoMode = false }: { demoMode?: boolean }) {
             <Live3DView plan={plan} revision={resp.version} level={level} unit={unit} title={plan.title}
               onLevel={setLevel} onStorey={setStorey} selectedRoom={selected}
               onSelectRoom={(id, l) => { setLevel(l); setSelected(id); }}
-              selection={selection} onSelect={(s) => { setSelection(s); if (s) setTab("selected"); }}
+              selection={selection} onSelect={select}
               design={design.shown} presentation={presentation}
               views={views} onSaveView={(v) => setViews([...views, v], `Saved the view "${v.name}"`)}
               onDeleteView={(id) => setViews(views.filter((v) => v.id !== id), "Deleted a saved view")}
@@ -339,7 +344,7 @@ export function Plan3DPage({ demoMode = false }: { demoMode?: boolean }) {
           </Suspense>
         </div>
         <div className={cx("min-h-0 w-[360px] max-w-[calc(100%-1.5rem)] shrink-0", panelOpen ? "absolute inset-y-3 right-3 z-30 block shadow-pop xl:static xl:shadow-none" : "hidden xl:block")}>
-          <DesignPanel ws={ws} tab={tab} onTab={setTab} />
+          <DesignPanel ws={ws} tab={tab} onTab={setTab} onClose={() => setPanelOpen(false)} />
         </div>
       </div>
     </div>

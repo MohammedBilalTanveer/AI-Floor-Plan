@@ -1,6 +1,6 @@
 // The right-hand panel of the 3D workspace: Themes, Interior, Exterior and Selected.
 
-import { Home, Paintbrush, Palette, Pointer } from "lucide-react";
+import { Home, Paintbrush, Palette, Pointer, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { cx } from "../../../components/ui";
 import { FinishesTab } from "./FinishesTab";
@@ -17,9 +17,16 @@ const TABS: { id: PanelTab; label: string; icon: ReactNode }[] = [
   { id: "selected", label: "Selected", icon: <Pointer className="h-3.5 w-3.5" /> },
 ];
 
-export function DesignPanel({ ws, tab, onTab }: { ws: Workspace; tab: PanelTab; onTab: (t: PanelTab) => void }) {
+/** ``onClose``: where the panel folds away (a narrow screen), a button to fold it. */
+export function DesignPanel({ ws, tab, onTab, onClose }: { ws: Workspace; tab: PanelTab; onTab: (t: PanelTab) => void; onClose?: () => void }) {
   return (
     <aside aria-label="Customise" className="flex h-full min-h-0 flex-col rounded-xl border border-line bg-surface">
+      {onClose && (
+        <div className="flex items-center justify-between border-b border-line px-3 py-1.5 xl:hidden">
+          <span className="text-xs font-medium">Customise</span>
+          <button type="button" onClick={onClose} aria-label="Close the customise panel" className="rounded p-1 hover:bg-sunken"><X className="h-3.5 w-3.5" /></button>
+        </div>
+      )}
       <div role="tablist" aria-label="Customise" className="grid grid-cols-4 border-b border-line">
         {TABS.map((t) => (
           <button key={t.id} type="button" role="tab" id={`tab-${t.id}`} aria-selected={tab === t.id} aria-controls={`panel-${t.id}`}

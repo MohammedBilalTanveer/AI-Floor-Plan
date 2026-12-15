@@ -215,6 +215,27 @@ describe("the workspace page", () => {
     fireEvent.click(screen.getByRole("tab", { name: /Selected/ }));
     expect(screen.getAllByText(/Living|Bedroom/).length).toBeGreaterThan(0);
   });
+
+  it("selecting an object opens its options, on the Selected tab, even where the panel is folded away", { timeout: 30000 }, async () => {
+    open();
+    await screen.findByText("3D needs WebGL", undefined, { timeout: 15000 });
+    const panel = screen.getByRole("complementary", { name: "Customise" }).parentElement!;
+    // folded away below the widest screens until it is asked for
+    expect(panel.className).toMatch(/(^|\s)hidden(\s|$)/);
+    // the Selected tab lists the rooms; pick a piece of furniture from the living room (the 3D view selects the same way)
+    fireEvent.click(screen.getByRole("tab", { name: /Selected/ }));
+    fireEvent.click(screen.getAllByRole("button", { name: /Living/ })[0]);
+    fireEvent.click(screen.getAllByRole("button", { name: /^Sofa|^Armchair|^Coffee table/ })[0]);
+    expect(screen.getByRole("tab", { name: /Selected/ })).toHaveAttribute("aria-selected", "true");
+    expect(panel.className).not.toMatch(/(^|\s)hidden(\s|$)/);
+    expect(screen.getByRole("region", { name: "Placement" })).toBeInTheDocument();
+    // it folds away again, and the next selection opens it again
+    fireEvent.click(screen.getByRole("button", { name: "Close the customise panel" }));
+    expect(panel.className).toMatch(/(^|\s)hidden(\s|$)/);
+    fireEvent.click(screen.getByRole("button", { name: "Clear the selection" }));
+    fireEvent.click(screen.getAllByRole("button", { name: /^Sofa|^Armchair|^Coffee table/ })[0]);
+    expect(panel.className).not.toMatch(/(^|\s)hidden(\s|$)/);
+  });
 });
 
 describe("Realistic presentation", () => {
@@ -337,5 +358,51 @@ describe("Realistic doors", () => {
     dressDoor(group, white);
     expect(slab.material).toBe(white);
     expect(lever.material).toBe(metal);
+  });
+});
+
+describe("furniture models in the finish the design gives them", () => {
+  it("swaps the model's main material for the finish, keeps its relief and its other parts, and comes back exactly", async () => {
+    const THREE = await import("three");
+    const { dressFurniture, dressedMaterial, MODEL_TEXTURE_REPEAT } = await import("../features/viewer3d/furnitureFinish");
+    const pillow = new THREE.MeshStandardMaterial({ normalMap: new THREE.Texture() });
+    pillow.name = "modern_arm_chair_01_pillow";
+    const legs = new THREE.MeshStandardMaterial();
+    legs.name = "modern_arm_chair_01_legs";
+    const chair = new THREE.Group();
+    const seat = new THREE.Mesh(new THREE.BoxGeometry(), pillow);
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(), legs);
+    chair.add(seat, leg);
+    const rust = new THREE.MeshStandardMaterial({ color: "#c2622f", roughness: 0.9, map: new THREE.Texture() });
+    expect(dressFurniture(chair, rust)).toBe(1);
+    const worn = seat.material as InstanceType<typeof THREE.MeshStandardMaterial>;
+    expect(worn).not.toBe(pillow);
+    expect(worn.color.getHexString()).toBe("c2622f");
+    expect(worn.roughness).toBeCloseTo(0.9);
+    expect(worn.normalMap).toBe(pillow.normalMap); // the folds of the cushion stay
+    expect(worn.map?.repeat.x).toBe(MODEL_TEXTURE_REPEAT);
+    expect(leg.material).toBe(legs); // the legs keep their own wood
+    // one material per pair, shared by every chair in that fabric
+    expect(dressedMaterial(pillow, rust)).toBe(worn);
+    // a new finish later, then none: its own look back
+    const navy = new THREE.MeshStandardMaterial({ color: "#1f2a44" });
+    dressFurniture(chair, navy);
+    expect((seat.material as InstanceType<typeof THREE.MeshStandardMaterial>).color.getHexString()).toBe("1f2a44");
+    expect(dressFurniture(chair, undefined)).toBe(0);
+    expect(seat.material).toBe(pillow);
+  });
+
+  it("names only materials the furniture models really have", async () => {
+    const { readFileSync, readdirSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const { DRESSED_MATERIALS } = await import("../features/viewer3d/furnitureFinish");
+    const dir = join(__dirname, "..", "..", "public", "3d", "models");
+    const names = new Set<string>();
+    for (const f of readdirSync(dir).filter((x) => x.endsWith(".glb"))) {
+      const b = readFileSync(join(dir, f));
+      const json = JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12)).toString("utf8")) as { materials?: { name?: string }[] };
+      for (const m of json.materials ?? []) if (m.name) names.add(m.name);
+    }
+    for (const n of DRESSED_MATERIALS) expect(names, n).toContain(n);
   });
 });
