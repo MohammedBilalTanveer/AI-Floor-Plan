@@ -188,7 +188,8 @@ export function QuickPlanPage() {
   const setFloors = (n: number) => patch((d) => {
     d.building.house_type = typeForFloors(d, n);
     d.building.floors = n;
-    d.floors = syncFloors(d.floors, n);
+    // floors above the new count keep their rooms in the draft (not sent), so raising the count again restores them
+    d.floors = [...syncFloors(d.floors, n), ...d.floors.filter((f) => f.level >= n)];
     for (const f of d.floors) {
       if (f.level > 0 && f.rooms.length === 0) {
         // a sensible start for a new upper floor; shown straight away and easy to change
@@ -198,15 +199,20 @@ export function QuickPlanPage() {
     }
   }, ["building.floors"]);
 
+  /** an explicit copy of the floor below: its rooms are shown here, and the copy is recorded (same_as) */
   const sameAsBelow = (level: number) => patch((d) => {
     d.floors = roomFloors(d);
     const below = d.floors.find((f) => f.level === level - 1)!;
-    d.floors.find((f) => f.level === level)!.rooms = below.rooms.map((r) => ({ ...r }));
+    const f = d.floors.find((x) => x.level === level)!;
+    f.rooms = below.rooms.map((r) => ({ ...r }));
+    f.same_as = level - 1;
   }, [`floors.${level}.rooms`]);
 
   const setPreset = (level: number, key: string) => patch((d) => {
     d.floors = roomFloors(d);
-    d.floors.find((f) => f.level === level)!.rooms = PRESETS[key].rooms.map((r) => ({ ...r }));
+    const f = d.floors.find((x) => x.level === level)!;
+    f.rooms = PRESETS[key].rooms.map((r) => ({ ...r }));
+    delete f.same_as; // its own rooms now, not a copy
   }, [`floors.${level}.rooms`]);
 
   /** twin houses: both homes with the same rooms (mirror image or repeat), or each with its own */
@@ -468,9 +474,12 @@ export function QuickPlanPage() {
                 const hall = f.rooms.findIndex((r) => DOUBLE_HEIGHT_TYPES.includes(r.type));
                 const kitchen = f.rooms.findIndex((r) => r.type === "kitchen");
                 const canDouble = hall >= 0 && f.level >= 0 && f.level < floorsCount - 1 && kind !== "flats_per_floor" && kind !== "apartment";
-                const label = kind === "apartment" ? EACH_FLAT : homeB && f.level >= 0 ? `Home A · ${floorName(f.level)}` : floorName(f.level);
+                const label = kind === "apartment" ? EACH_FLAT : homeB && f.level >= 0 ? `Home A · ${floorName(f.level)}`
+                  : kind === "flats_per_floor" && f.level >= 0 ? `${floorName(f.level)} flat` : floorName(f.level);
                 const below = floors.find((x) => x.level === f.level - 1);
-                const same = f.level >= 2 && !!below && below.rooms.length > 0 &&
+                // separate flats may copy the flat below from the first floor up; a home's upper floors from the second
+                const copyFrom = kind === "flats_per_floor" ? 1 : 2;
+                const same = f.level >= copyFrom && !!below && below.rooms.length > 0 &&
                   JSON.stringify(below.rooms) === JSON.stringify(f.rooms);
                 return (
                   <div key={f.level} className={cx("rounded-xl border p-3.5", missing ? "border-bad/50" : "border-line")}>
@@ -483,7 +492,7 @@ export function QuickPlanPage() {
                           {PRESETS[k].label}
                         </button>
                       ))}
-                      {f.level >= 2 && below && below.rooms.length > 0 && (
+                      {f.level >= copyFrom && below && below.rooms.length > 0 && !isStiltGround(req, below.level) && (
                         <button type="button" role="radio" aria-checked={same} onClick={() => sameAsBelow(f.level)}
                           className={cx("rounded-full border px-3 py-1 text-label font-medium transition-colors",
                             same ? "border-accent bg-accent text-white" : "border-line bg-surface text-muted hover:text-ink")}>

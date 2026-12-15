@@ -172,4 +172,29 @@ describe("requirement helpers", () => {
     expect(mocked.validate.mock.calls[0][0].units).toBeUndefined();
   });
 
+  it("gives each separate flat its own card, copies the flat below only when asked, and keeps floors you take away", async () => {
+    renderQuick();
+    fireEvent.change(frontage(), { target: { value: "30" } });
+    fireEvent.change(depth(), { target: { value: "50" } });
+    fireEvent.click(screen.getByRole("radio", { name: "North" }));
+    fireEvent.change(screen.getByLabelText("Type of house"), { target: { value: "flats_per_floor" } });
+    fireEvent.click(screen.getByRole("radio", { name: "G + 2" }));
+    fireEvent.click(within(screen.getByRole("radiogroup", { name: "Ground floor flat rooms" })).getByRole("radio", { name: "2BHK" }));
+    fireEvent.click(within(screen.getByRole("radiogroup", { name: "First floor flat rooms" })).getByRole("radio", { name: "1BHK" }));
+    fireEvent.click(within(screen.getByRole("radiogroup", { name: "Second floor flat rooms" })).getByRole("radio", { name: "3BHK" }));
+    // fewer floors, then more again: the second floor's flat comes back as it was
+    fireEvent.click(screen.getByRole("radio", { name: "G + 1" }));
+    expect(screen.queryByRole("radiogroup", { name: "Second floor flat rooms" })).toBeNull();
+    fireEvent.click(screen.getByRole("radio", { name: "G + 2" }));
+    expect(within(screen.getByRole("radiogroup", { name: "Second floor flat rooms" })).getByRole("radio", { name: "3BHK" }))
+      .toHaveAttribute("aria-checked", "true");
+    // the first floor copies the ground floor only on request, and says so
+    fireEvent.click(within(screen.getByRole("radiogroup", { name: "First floor flat rooms" })).getByRole("radio", { name: "Same as ground floor" }));
+    fireEvent.click(screen.getByRole("radio", { name: "No" }));
+    fireEvent.click(screen.getByRole("button", { name: /Generate plans/ }));
+    expect(await screen.findByText("job page")).toBeInTheDocument();
+    const body: RequirementsInput = mocked.validate.mock.calls[0][0];
+    expect(body.floors.map((f) => [f.level, matchPreset(f.rooms), f.same_as ?? null])).toEqual([
+      [0, "2bhk", null], [1, "2bhk", 0], [2, "3bhk", null]]);
+  });
 });

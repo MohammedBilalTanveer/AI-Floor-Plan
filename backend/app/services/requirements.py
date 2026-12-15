@@ -511,6 +511,12 @@ def _validate_one(inp: RequirementsInput) -> RequirementsValidation:
                                 suggestion=f"Reduce the number of floors to {limit} or fewer."))
 
     floor_reqs = {f.level: f for f in inp.floors}
+    for lvl, n in Counter(f.level for f in inp.floors).items():
+        given = {f.model_dump_json() for f in inp.floors if f.level == lvl}
+        if n > 1 and len(given) > 1:  # (F1: the last entry used to replace the others without a word)
+            findings.append(Finding(code=ErrorCode.INPUT_CONFLICT.value, severity="fail", category="program", level=lvl,
+                                    message=f"The {floor_name(lvl)} is given twice, with different rooms.",
+                                    suggestion="Keep one entry for each floor."))
     norm_floors: list[NormalizedFloor] = []
     apt_spec: ApartmentSpec | None = None
     if apartment and floors is not None and floors <= limit and plannable:
@@ -548,7 +554,10 @@ def _validate_one(inp: RequirementsInput) -> RequirementsValidation:
                                 "starts on the first floor.", "floors.0.rooms")
                 continue
             if fr is not None and not rooms and fr.same_as is not None and fr.same_as != lvl:
-                src = floor_reqs.get(fr.same_as)
+                src, seen = floor_reqs.get(fr.same_as), {lvl}
+                while src is not None and not src.rooms and src.same_as is not None and src.level not in seen:
+                    seen.add(src.level)  # (F2: a chain read the floor it copies before that floor was filled in)
+                    src = floor_reqs.get(src.same_as)
                 rooms = [r for r in src.rooms if r.type != "parking"] if src else []
                 if rooms:
                     assume(f"same_as_f{lvl}", f"{floor_name(lvl)} has the same rooms as the {floor_name(fr.same_as)}; "
@@ -736,6 +745,19 @@ def _make_flats(norm_floors: list[NormalizedFloor], findings: list[Finding], ass
                 r.unit = COMMON
             assume("flats_basement", "The basement is shared by all the flats (common stores, reached by the common "
                                      "staircase).", "building.basement")
+            continue
+        if f.use == "parking":
+            # a stilt parking floor under the flats (F3: it used to be made a flat, with a second lobby): common to
+            # every flat, its entrance lobby the common lobby at the stairs
+            for r in f.rooms:
+                r.unit = COMMON
+            own = next((r for r in f.rooms if r.type == "lobby" and r.provenance == "inferred"), None)
+            if own is not None:
+                own.id, own.name, own.spec = f"f{f.level}_clobby", "Entrance Lobby (common)", _core_lobby_spec(findings, f.level)
+            else:
+                f.rooms.append(RoomInstance(id=f"f{f.level}_clobby", type="lobby", level=f.level, provenance="inferred",
+                                            name="Entrance Lobby (common)", unit=COMMON,
+                                            spec=_core_lobby_spec(findings, f.level)))
             continue
         flat = f"{floor_name(f.level)} flat"
         for r in f.rooms:
