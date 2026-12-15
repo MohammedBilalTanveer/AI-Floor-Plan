@@ -155,6 +155,21 @@ def anchor_deviation(c: Candidate) -> float:
     return c.vastu.anchors.deviation_cost if anchors_active(c) else 0.0  # type: ignore[union-attr]
 
 
+def flaw_tier(c: Candidate) -> int:
+    """Anchor-first ranking's first key: major layout flaws (passages taking half the floor, stairs reached through a
+    bedroom ...). A plan that does not work never outranks one that does because it meets more anchors; it can still be
+    shown after it. 0 when the profile does not rank by anchors (strict Vastu weighs flaws in rank_tier instead)."""
+    if not anchors_active(c) or c.metrics is None:
+        return 0
+    return len(c.metrics.major)
+
+
+def selection_tier(c: Candidate) -> tuple:
+    """The lexicographic keys select_final ranks by, before the score: geometry validity, major flaws, missed critical
+    anchors, anchor deviation, then strict Vastu's weighed breaks."""
+    return (not c.validation.valid, flaw_tier(c), anchor_tier(c), anchor_deviation(c), rank_tier(c))
+
+
 # the notes select_final adds; removed first, so selecting the same plans again never repeats them (I-8)
 STAIR_CONFLICT_PREFIX = "Vastu and convenience pull apart here"
 ANCHOR_RANK_PREFIX = "Critical Vastu anchors"
@@ -185,24 +200,31 @@ def select_final(out: list[Candidate], k: int) -> list[Candidate]:
 
     for c in out:
         _clear_notes(c)
-    out.sort(key=lambda c: (anchor_tier(c), rank_tier(c), anchor_deviation(c), -c.score.total, *tie(c)))
+    tier = selection_tier
+    out.sort(key=lambda c: (*tier(c), -c.score.total, *tie(c)))
     seen: set = set()
     unique: list[Candidate] = []
     for c in out:  # exact duplicates (same rooms in the same zones on every floor) never take a slot
         key = tuple(_zone_mix(c))
+        if anchors_active(c):
+            key = tuple((f.level,
+                         tuple(sorted((r.id, r.unit, r.is_master, r.rect.x, r.rect.y, r.rect.w, r.rect.h)
+                                      for r in f.rooms)),
+                         tuple(sorted((o.kind, o.center) for o in f.openings if o.kind in ("main_door", "side_door"))))
+                        for f in c.plan.floors)
         if key not in seen:
             seen.add(key)
             unique.append(c)
     if not unique:
         return []
-    top_tier = (anchor_tier(unique[0]), rank_tier(unique[0]))
-    first = [c for c in unique if (anchor_tier(c), rank_tier(c)) == top_tier]
+    top_tier = tier(unique[0])
+    first = [c for c in unique if tier(c) == top_tier]
     best = first[0].score.total
     pool = [c for c in first if c.score.total >= best - SCORE_WINDOW]
     if len(pool) < 2:
         # always offer a second option when one exists (with strict Vastu, a plan that breaks more of it is offered as
         # an alternative instead, apart from the options)
-        tiered = any((anchor_tier(c), rank_tier(c)) != top_tier for c in unique)
+        tiered = any(tier(c) != top_tier for c in unique)
         pool = first[:2] if len(first) >= 2 or tiered else unique[:2]
     lead_pool = _refining(first, pool)
     lead = _lead(lead_pool)
@@ -213,8 +235,7 @@ def select_final(out: list[Candidate], k: int) -> list[Candidate]:
                                        -unique.index(c)))
         picked.append(nxt)
         rest.remove(nxt)
-    picked = [lead] + sorted(picked[1:], key=lambda c: (anchor_tier(c), rank_tier(c), anchor_deviation(c),
-                                                        -c.score.total, *tie(c)))
+    picked = [lead] + sorted(picked[1:], key=lambda c: (*tier(c), -c.score.total, *tie(c)))
     if lead is not lead_pool[0]:
         lead.highlights = [LEAD_NOTE, *lead.highlights]
     for i, c in enumerate(picked):

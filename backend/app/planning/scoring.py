@@ -154,19 +154,44 @@ def stairs(m: LayoutMetrics) -> tuple[float, str]:
     return sc, f"Riser {s0.riser_mm:.0f} mm, tread {s0.tread_mm:.0f} mm (step {s0.stride_mm:.0f} mm), flights {s0.flight_width_mm:.0f} mm wide."
 
 
+PRIVACY_PENALTY = 20.0
+# A home's only bedroom opening off its hall: the usual compact Indian home. Avoiding it takes a passage that serves the
+# one bedroom alone, so it costs half.
+SOLE_BEDROOM_PENALTY = 10.0
+_PRIVATE_FLOOR_TYPES = {"bedroom", "living"}
+
+
 def privacy(plan: BuildingPlan) -> tuple[float, str]:
-    penalties = []
+    """Rooms that open where guests are: graded floor by floor and averaged over the floors people live on, so the same
+    layout repeated on three floors costs what it costs on one."""
+    penalties: list[str] = []
+    scores: list[float] = []
     for fl in plan.floors:
+        if not any(r.type in _PRIVATE_FLOOR_TYPES for r in fl.rooms):
+            continue  # parking, stilt or a roof: nobody's privacy to grade
         types = {r.id: r.type for r in fl.rooms}
+        unit = {r.id: r.unit for r in fl.rooms}
+        beds: dict[str | None, int] = {}
+        for r in fl.rooms:
+            if r.type == "bedroom":
+                beds[r.unit] = beds.get(r.unit, 0) + 1
+        lost = 0.0
         for e in fl.access:
             pair = {types.get(e.a), types.get(e.b)}
             if pair == {"bedroom", "living"}:
-                penalties.append("a bedroom opens directly off the living room")
+                bed = e.a if types.get(e.a) == "bedroom" else e.b
+                sole = beds.get(unit.get(bed), 0) == 1
+                lost += SOLE_BEDROOM_PENALTY if sole else PRIVACY_PENALTY
+                penalties.append("the only bedroom opens off the living room" if sole else
+                                 "a bedroom opens directly off the living room")
             if "bathroom" in pair and "living" in pair:
+                lost += PRIVACY_PENALTY
                 penalties.append("a bathroom opens directly off the living room")
             if "bathroom" in pair and "kitchen" in pair:
+                lost += PRIVACY_PENALTY
                 penalties.append("a bathroom opens into the kitchen")
-    score = _clamp(100 - 20 * len(penalties))
+        scores.append(_clamp(100 - lost))
+    score = sum(scores) / len(scores) if scores else 100.0
     return score, ("No privacy conflicts detected." if not penalties else
                    "Trade-offs: " + "; ".join(sorted(set(penalties))) + ".")
 

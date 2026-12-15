@@ -120,6 +120,10 @@ class RoomAnchor(BaseModel):
     target_share_pct: float = 0.0  # share of the room's clear area in the target zone
     secondary_share_pct: float = 0.0
     avoid_share_pct: float = 0.0
+    measurement: Literal["room_cell", "worktop"] = "room_cell"
+    zone_area_m2: float | None = None
+    min_room_area_m2: float | None = None
+    min_room_width_mm: float | None = None
     capacity_share_pct: float = 100.0  # the most a room of this size could have in the target zone of this frame
     required_share_pct: float = 50.0  # what counts as exact here: the policy share, or the capacity when smaller
     master_source: Literal["user", "inferred", "not_applicable"] = "not_applicable"

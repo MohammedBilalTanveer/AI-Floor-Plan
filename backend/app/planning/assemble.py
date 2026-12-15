@@ -6,7 +6,8 @@ import math
 from app.domain.footprint import COMMON, FootprintSpec, unit_of
 from app.domain.geometry import Rect
 from app.domain.orientation import dominant_zone_in
-from app.domain.plan import FloorPlan, Gate, Opening, PlotGeometry, RoomGeometry, StairGeometry, WallSpec
+from app.domain.plan import CounterPlacement, FloorPlan, Gate, Opening, PlotGeometry, RoomGeometry, StairGeometry, WallSpec
+from app.planning.counter import place_counter
 from app.planning.openings import OpeningPlanner, RoomInfo
 from app.planning.walls import OPEN_TYPES, build_walls, clear_rects, exterior_sides
 from app.rules.vastu import door_spot, load_profile, main_door_target, pada_overrides
@@ -214,6 +215,16 @@ def build_floor(level: int, name: str, rooms: list[RoomInstance], cells: dict[st
             zone=dominant_zone_in(c, plot.footprint), is_open=r.type in OPEN_TYPES,
             provenance=r.provenance, spec=r.spec, unit=r.unit, above=r.above, open_kitchen=r.open_kitchen,
         ))
+    for room in geoms:
+        if room.open_kitchen:
+            frame = fp
+            if room.unit and unit_of(room.unit) != COMMON:
+                own = [r.rect for r in geoms if r.unit == room.unit]
+                frame = Rect.from_bounds(min(r.x for r in own), min(r.y for r in own),
+                                         max(r.x1 for r in own), max(r.y1 for r in own))
+            placed = place_counter(room, frame)
+            if placed:
+                room.counter = CounterPlacement(rect=placed[0], side=placed[1])
     geometries = []
     for s in stairs:
         ways = [o for o in planner.openings if s.id in o.rooms and o.kind in ("opening", "door", "main_door")]

@@ -215,6 +215,8 @@ class FloorCandidate:
     # strict Vastu breaks of this floor alone: its rooms', and its staircase's (graded once for the whole building)
     room_breaks: int = 0
     stair_breaks: int = 0
+    anchor_key: tuple[int, float] | None = None
+    exact_anchors: tuple[str, ...] = ()
 
     def with_car_lift(self, at: Rect) -> "FloorCandidate":
         """This floor with a car lift's platform at ``at`` (world mm): a copy, the floor may be shared."""
@@ -229,6 +231,7 @@ class FloorStats:
     solver: Counter = field(default_factory=Counter)
     invalid: Counter = field(default_factory=Counter)
     valid: int = 0
+    zone_diagnostics: list = field(default_factory=list)
     seconds: float = 0.0
     pulled: int = 0  # strict Vastu: arrangements also sized with the rooms pulled towards their zones
     swaps: int = 0  # Vastu: layouts tried again with two rooms swapped
@@ -670,6 +673,13 @@ class LayoutGenerator:
         # does for that profile; the extra rules steer it through the estimate and grade the finished plans)
         vastu = evaluate_vastu(tmp, prefs.vastu_enabled, parent_profile_id(prefs.vastu_profile) or prefs.vastu_profile,
                                prefs.vastu_strength)
+        if vastu.anchors and vastu.anchors.ranking_active:
+            anchors = vastu.anchors
+            fc.anchor_key = (anchors.violations, anchors.deviation_cost)
+            exact = [r.anchor for r in anchors.rooms if r.exact_target_met]
+            if anchors.entrance and anchors.entrance.exact_target_met:
+                exact.append("main_entrance")
+            fc.exact_anchors = tuple(sorted(exact))
         sc = score_candidate(tmp, rep, vastu, prefs, analyses=False)
         fc.functional = sc.functional if sc.functional is not None else sc.total
         breaks = violations(vastu.outcomes) if vastu.enabled and vastu.strict else []
@@ -910,7 +920,7 @@ class LayoutGenerator:
             vastu=self.req.preferences.vastu_enabled, use=self.floor_use.get(level, "home"),
             seeds=(self.frame.world_direction("front"), self.frame.world_direction("left"),
                    self.req.preferences.vastu_profile), n_floors=n_floors,
-            zone_family=self.req.preferences.vastu_strength == "high" and n_floors == 1,
+            zone_diagnostics=st.zone_diagnostics, zone_family=self.req.preferences.vastu_strength == "high" and n_floors == 1,
             **({"car_lift": True} if self.req.basement_parking and level == 0 else {}))
         if self.cuts:
             variants = self._wing_variants(level, rooms, explicit) + self._shaped(variants)
@@ -1003,7 +1013,13 @@ class LayoutGenerator:
         batches = [jobs[i:i + SOLVE_BATCH] for i in range(0, len(jobs), SOLVE_BATCH)]
         with ThreadPoolExecutor(max_workers=max(1, self.s.generation_workers)) as pool:
             for bi, batch in enumerate(batches):
-                if enough is not None and found[0] >= enough:
+                # On a single-floor priority brief, spend up to two more batches looking for a
+                # missing feasible anchor. Leave time for the final validation and swapped layouts.
+                keep_searching = (n_floors == 1 and out and out[0].anchor_key is not None
+                                  and not any(c.anchor_key == (0, 0.0) for c in out)
+                                  and enough is not None and found[0] < enough + 2 * SOLVE_BATCH
+                                  and time.monotonic() < self.deadline)
+                if enough is not None and found[0] >= enough and not keep_searching:
                     st.solver["SKIPPED_ENOUGH"] += sum(len(b) for b in batches[bi:])
                     break
                 results = list(pool.map(run, batch))
@@ -1501,7 +1517,7 @@ class LayoutGenerator:
             attempt += 1
         stats = {
             "floors": {lvl: {"trees": s.trees, "pruned": dict(s.pruned), "solver": dict(s.solver),
-                             "invalid": dict(s.invalid), "valid_floor_layouts": s.valid, "seconds": round(s.seconds, 2),
+                             "invalid": dict(s.invalid), "zone_assignment": s.zone_diagnostics, "valid_floor_layouts": s.valid, "seconds": round(s.seconds, 2),
                              "pulled": s.pulled, "swaps": s.swaps}
                        for lvl, s in self.stats.items()},
             "grid_mm": self.grid,
@@ -1576,7 +1592,16 @@ class LayoutGenerator:
 
         combos: list[list[FloorCandidate]] = []
         if n_floors == 1:
-            combos = [[g] for g in diverse(ground, self.s.max_candidates * 2)]
+            retained = diverse(ground, self.s.max_candidates * 2)
+            if ground[0].anchor_key is not None:
+                # Keep the baseline functional choices as well as each family's best measured
+                # anchor placement. The independent whole-building validator still gates every option.
+                representatives = {}
+                for g in sorted(ground, key=lambda g: (g.anchor_key, -g.functional, -g.score)):
+                    representatives.setdefault((g.variant.family, g.exact_anchors), g)
+                already = {id(g) for g in retained}
+                retained += [g for g in representatives.values() if id(g) not in already]
+            combos = [[g] for g in retained]
         else:
             # Stacked floors: the ground floor fixes the staircase for every floor above. Walk the ground
             # layouts best-first and try each distinct staircase position until enough full stacks are found.
@@ -1799,7 +1824,7 @@ class LayoutGenerator:
                                 id=rid, type=r.type, name=r.name, level=r.level, spec=r.spec, unit=tag,
                                 above=f"{tag}_{r.above}" if r.above else None,
                                 attached_to=f"{tag}_{r.attached_to}" if r.attached_to else None,
-                                is_master=r.is_master, provenance=r.provenance))
+                                is_master=r.is_master, open_kitchen=r.open_kitchen, provenance=r.provenance))
                             cells[rid] = r.rect if tag == "a" else placed(r.rect, mode)
                     floors.append(build_floor(fl.level, fl.name, rooms, cells, plot, self.wall, floors=above,
                                               vastu=prefs.vastu_enabled, ventilation=prefs.ventilation_priority,

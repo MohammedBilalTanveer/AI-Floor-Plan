@@ -181,7 +181,8 @@ def room_anchor(anchor: str, r, level: int, unit: str | None, frame: Rect, prof:
     a = pol["anchors"][anchor]
     target, secondary, avoid = a["target"], a.get("secondary", []), a.get("avoid", [])
     need = float(pol.get("min_target_share", 0.5))
-    rect = r.rect
+    counter = getattr(r, "counter", None) if pol.get("open_kitchen_basis") == "counter" else None
+    rect = counter.rect if counter else r.rect
     shares = zone_area_shares_in(rect, frame)
     zr = zone_rects_in(frame)[target]
     cap = capacity_share(rect, zr)
@@ -195,6 +196,8 @@ def room_anchor(anchor: str, r, level: int, unit: str | None, frame: Rect, prof:
                      avoid_share_pct=round(100 * sum(shares.get(z, 0.0) for z in avoid), 1),
                      capacity_share_pct=round(100 * cap, 1), required_share_pct=round(100 * required, 1),
                      master_source=master_source, open_kitchen=bool(getattr(r, "open_kitchen", False)),  # type: ignore[arg-type]
+                     measurement="worktop" if counter else "room_cell", zone_area_m2=round(zr.area / 1e6, 3),
+                     min_room_area_m2=r.spec.min_area_m2, min_room_width_mm=r.spec.min_short_mm,
                      counter_zone=counter_zone)
     label = r.name.lower()
     tz = ZONE_NAMES[target]
@@ -202,7 +205,11 @@ def room_anchor(anchor: str, r, level: int, unit: str | None, frame: Rect, prof:
                 f"(exact needs {out.required_share_pct:.0f}%"
                 f"{', all a room of this size can have there' if cap < need - SHARE_TOL else ''}).")
     exact = dom == target and t_share >= required - SHARE_TOL
-    if out.open_kitchen:
+    if counter:
+        out.counter_zone = dom
+        measured = (f"The cooking counter is mainly in the {ZONE_NAMES[dom]}. "
+                    f"{out.target_share_pct:g}% of its worktop is in the {tz}.")
+    elif out.open_kitchen:
         # the kitchen is a counter in a hall: the counter's corner and the hall's are reported apart, and a counter in
         # the target corner alone is never the whole kitchen in place
         cz = counter_zone

@@ -226,7 +226,11 @@ class VastuEstimator:
         self.g = grading(self.prof)
         self.frame, self.u0, self.v0, self.w, self.d = frame, u0, v0, w_mm, d_mm
         self.house = footprint_world
-        self.centre = zone_rects_in(footprint_world)["C"]
+        zones = zone_rects_in(footprint_world)
+        self.centre = zones["C"]
+        policy = self.prof.get("anchor_policy") or {}
+        self.targets = {name: zones[anchor["target"]] for name, anchor in policy.get("anchors", {}).items()}
+        self.anchor_share = policy.get("min_target_share", 0.5)
         self.rules = [r for r in self.prof["rules"] if r["applies_to"] not in ("main_entrance", "centre")]
         centre_rule = next((r for r in self.prof["rules"] if r["applies_to"] == "centre"), None)
         self.blocked = set(centre_rule.get("blocked_types", [])) if centre_rule else set()
@@ -259,6 +263,15 @@ class VastuEstimator:
                 credit, _ = room_credit(world, self.house, rule["preferred"], rule["acceptable"], self.g,
                                         rule.get("avoid", []))
                 w = rule["weight"] * (self.stair_factor if room.type == "staircase" else 1.0)
+                target = self.targets.get(rule["applies_to"])
+                if target is not None:
+                    # Compare the estimated overlap with what this room can put inside one zone.
+                    # This only orders enumerated layouts. Exactness is measured after sizing.
+                    cap = min(world.w, target.w) * min(world.h, target.h)
+                    needed = min(world.area * self.anchor_share, cap)
+                    if needed > 0:
+                        credit = min(1.0, world.intersection_area(target) / needed)
+                    w *= 2
                 num += credit * w
                 den += w
             if room.type in self.blocked and world.area > 0 and world.intersection_area(self.centre) / world.area > 0.5:

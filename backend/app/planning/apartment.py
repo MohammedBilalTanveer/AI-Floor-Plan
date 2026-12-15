@@ -282,7 +282,7 @@ class ApartmentPlanner:
             for r in fl.rooms:
                 rid = f"t{k}_{r.id}"
                 rooms.append(RoomInstance(
-                    id=rid, type=r.type, name=r.name, level=1, spec=r.spec, unit=s.unit, is_master=r.is_master,
+                    id=rid, type=r.type, name=r.name, level=1, spec=r.spec, unit=s.unit, is_master=r.is_master, open_kitchen=r.open_kitchen,
                     attached_to=f"t{k}_{r.attached_to}" if r.attached_to else None, provenance=r.provenance))
                 cells[rid] = self._place(r.rect, sp.plot.footprint, world, mirror)
                 if r.id in sp.required_rooms.get(0, []):

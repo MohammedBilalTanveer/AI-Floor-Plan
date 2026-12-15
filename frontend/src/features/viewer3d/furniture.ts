@@ -315,6 +315,13 @@ export function furnitureParts(f: Frame, fl: FloorPlan, storey: number, elev: nu
       }
       const ctx = roomContext(room, fl, way);
       const taken: R[] = [];
+      if (room.counter) {
+        const r = room.counter.rect;
+        const top = { x0: r.x, y0: r.y, x1: r.x + r.w, y1: r.y + r.h };
+        taken.push(top);
+        box(top, 0, 0.86, "wood_furniture", "OpenKitchenBase");
+        box(top, 0.86, 0.9, "counter_stone", "OpenKitchenWorktop");
+      }
       const short = Math.min(ctx.c.x1 - ctx.c.x0, ctx.c.y1 - ctx.c.y0);
       const sides = sidesAwayFromDoor(ctx);
       const free = (r: R) => within(r, ctx.c) && !hits(r, ctx.keepOut) && !hits(r, taken) && !ctx.blocks(r, taken);

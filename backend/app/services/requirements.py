@@ -112,6 +112,7 @@ def _spec_for(req: RoomRequirement | None, room_type: str, unit: str, findings: 
             min_short = mw
     min_long = max(SECONDARY_BED_MIN_LONG_MM if (room_type == "bedroom" and not is_master) else cat.min_long_mm, min_short)
     return RoomSpecSnapshot(
+        requested_min_width_mm=min_short if req and req.min_width is not None else None,
         min_short_mm=min_short, min_long_mm=min_long, min_area_m2=min_area, target_area_m2=max(target, min_area),
         max_aspect=cat.max_aspect, exterior=cat.exterior, required=required, priority=priority,
     )

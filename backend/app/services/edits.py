@@ -59,7 +59,7 @@ def _instances(plan: BuildingPlan, level: int) -> list[RoomInstance]:
     fl = plan.floor(level)
     assert fl is not None
     return [RoomInstance(id=r.id, type=r.type, name=r.name, level=r.level, spec=r.spec, attached_to=r.attached_to,
-                         is_master=r.is_master, provenance=r.provenance, unit=r.unit, above=r.above) for r in fl.rooms]
+                         is_master=r.is_master, open_kitchen=r.open_kitchen, provenance=r.provenance, unit=r.unit, above=r.above) for r in fl.rooms]
 
 
 def _move_wall(plan: BuildingPlan, cmd: MoveWall) -> dict[str, Rect]:

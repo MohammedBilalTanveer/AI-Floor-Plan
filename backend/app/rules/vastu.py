@@ -200,7 +200,8 @@ def door_spot(frame: Rect, side: Direction, orientation: str, line: float, lo: f
     best: list[float] = []
     top = credit = -9.0
     c = lo + width / 2
-    while c <= hi - width / 2 + 1e-6:
+    end = hi - width / 2
+    while c <= end + 1e-6:
         x, y = (c, line) if orientation == "h" else (line, c)
         res, zone, _, good = entrance_grade(prof, rule, frame, x, y, side)
         cr = _entrance_credit(res, zone, good, rule, g, override)
@@ -209,7 +210,10 @@ def door_spot(frame: Rect, side: Direction, orientation: str, line: float, lo: f
             top, credit, best = score, cr, [c]
         elif abs(score - top) <= 1e-9:
             best.append(c)
-        c += step
+        if not override and c < end < c + step:
+            c = end  # a short final stretch may be the only reachable part of the target zone
+        else:
+            c += step
     return (credit, best[len(best) // 2]) if best else None
 
 
@@ -288,6 +292,7 @@ def evaluate_vastu(plan: BuildingPlan, enabled: bool, profile_id: str = "vastu-c
         return VastuReport(enabled=False)
     prof = load_profile(profile_id)
     g = grading(prof)
+    g["open_kitchen_basis"] = (prof.get("anchor_policy") or {}).get("open_kitchen_basis")
     units = sorted({unit_of(r.unit) for f in plan.floors for r in f.rooms})
     homes = [u for u in units if u != COMMON]
     building = zone_frame(plan, prof)
@@ -692,6 +697,15 @@ def _counter_outcome(r, fl, frame: Rect, rule: dict, prefix: str, multi: bool, g
     """An open kitchen: its counter goes in the part of the room Vastu prefers for cooking (the south-east) when the
     room reaches it, else in an acceptable part (the north-west); graded by where the counter can be, not the room."""
     pref, acc, avoid = rule["preferred"], rule["acceptable"], rule.get("avoid", [])
+    if r.counter is not None and (g or {}).get("open_kitchen_basis") == "counter":
+        worktop = r.counter.rect
+        credit, _ = room_credit(worktop, frame, pref, acc, g, avoid)
+        zone = dominant_zone_in(worktop, frame)
+        return VastuOutcome(rule_id=rule["id"], title=prefix + "Kitchen counter", room_ids=[r.id], level=fl.level,
+                            outcome="met" if credit >= g["met"] else "partly_met" if credit >= g["partly"] else "not_met",
+                            preferred_zones=pref, acceptable_zones=acc, avoid_zones=avoid, actual_zone=zone,
+                            weight=rule["weight"], credit=credit, room_name="Kitchen counter",
+                            explanation=f"The drawn worktop lies mainly in the {ZONE_NAMES[zone]}.")
     z, area = counter_zone(r, frame, pref)
     res = "met" if z else None
     if z is None:

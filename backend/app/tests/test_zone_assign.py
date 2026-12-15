@@ -105,3 +105,14 @@ def test_east_2bhk_unchanged():
     norm = validate_requirements(RequirementsInput.model_validate(VB.request("30x40 G 2BHK", "east"))).normalized
     out = G.LayoutGenerator(norm, settings()).run()
     assert out.candidates[0].vastu.score == 100.0
+
+def test_zone_assignment_diagnostics_survive_cache(west):
+    gen, rooms, seeds = west
+    entry = T.entrance_room(rooms)
+    first, second = [], []
+    for records in (first, second):
+        variants = Z.zone_assign_family(rooms, 0, gen.wfp, gen.dfp, gen.wall, seeds, entry.id, diagnostics=records)
+        assert variants and records
+        assert all(r["status"] in {"OPTIMAL", "FEASIBLE", "INFEASIBLE", "UNKNOWN"} for r in records)
+        assert all(r["seconds"] >= 0 and r["branches"] >= 0 for r in records)
+    assert first == second

@@ -1,6 +1,6 @@
 {
   "profile_id": "vastu-planwright-priority",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "title": "Planwright Vastu anchor priority: main entrance NE, kitchen SE, master bedroom SW",
   "grid": "3x3 directional grid over the house footprint (NW N NE / W C E / SW S SE)",
   "grid_basis": "footprint",
@@ -8,13 +8,14 @@
   "source_notes": "Planwright's anchor-first policy. The three critical anchors (main entrance in the north-east, kitchen in the south-east, master bedroom in the south-west) are exact targets; every other placement keeps the vastu-common preferences, except that the staircase no longer prefers the south-west (reserved for the master bedroom). Interpretations vary between practitioners; this profile is a configurable design preference, not an authority.",
   "anchor_policy": {
     "id": "planwright-vastu-priority",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "ranking": "lexicographic",
+    "open_kitchen_basis": "counter",
     "min_target_share": 0.5,
     "anchors": {
-      "main_entrance": {"target": "NE", "secondary": ["N", "E"], "avoid": ["SW"], "priority": "critical"},
-      "kitchen": {"target": "SE", "secondary": ["NW"], "avoid": ["NE", "SW"], "priority": "critical"},
-      "master_bedroom": {"target": "SW", "secondary": ["S", "W"], "avoid": ["NE", "SE"], "priority": "critical"}
+      "main_entrance": {"scope": "building_entrance", "target": "NE", "secondary": ["N", "E"], "avoid": ["SW"], "priority": "critical"},
+      "kitchen": {"scope": "each_kitchen", "target": "SE", "secondary": ["NW"], "avoid": ["NE", "SW"], "priority": "critical"},
+      "master_bedroom": {"scope": "each_dwelling", "target": "SW", "secondary": ["S", "W"], "avoid": ["NE", "SE"], "priority": "critical"}
     },
     "note": "An anchor is met exactly when its room's dominant zone is the target and at least min_target_share of its clear area (or as much as the zone can hold for a room of that size) lies in it; a main door when the door's centre point on an accessible outside wall lies in the target zone. A good pada never turns a door outside the target zone into an exact match."
   },

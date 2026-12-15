@@ -84,6 +84,10 @@ def eligible(req: NormalizedRequirements) -> bool:
 
 
 def _spec(r, **kw):
+    requested = r.spec.requested_min_width_mm
+    if requested is not None:
+        kw["min_short_mm"] = max(requested, kw.get("min_short_mm", r.spec.min_short_mm))
+        kw["min_long_mm"] = max(kw["min_short_mm"], kw.get("min_long_mm", r.spec.min_long_mm))
     return r.model_copy(update={"spec": r.spec.model_copy(update=kw)})
 
 

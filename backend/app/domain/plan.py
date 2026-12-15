@@ -48,6 +48,7 @@ class RoomSpecSnapshot(BaseModel):
     """The requirement a room was generated against (kept for re-validation)."""
 
     min_short_mm: float
+    requested_min_width_mm: float | None = None
     min_long_mm: float
     min_area_m2: float
     target_area_m2: float
@@ -55,6 +56,11 @@ class RoomSpecSnapshot(BaseModel):
     exterior: Literal["hard", "soft", "none"]
     required: bool = True
     priority: Literal["high", "medium", "low"] = "medium"
+
+
+class CounterPlacement(BaseModel):
+    rect: Rect
+    side: Literal["left", "right", "bottom", "top"]
 
 
 class RoomGeometry(BaseModel):
@@ -74,6 +80,7 @@ class RoomGeometry(BaseModel):
     spec: RoomSpecSnapshot
     unit: str | None = None  # dwelling the room belongs to; None = the one home
     above: str | None = None  # a void: the room on the floor below that it is open to
+    counter: CounterPlacement | None = None
     open_kitchen: bool = False  # the kitchen is a counter in this room (an open kitchen)
 
 

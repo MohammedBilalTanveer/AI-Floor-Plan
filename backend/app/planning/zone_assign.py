@@ -443,8 +443,14 @@ def assign(items: list[Item], ctx: dict, fp_w_mm: float, fp_d_mm: float, wall: W
         s.parameters.max_deterministic_time = SOLVE_DET_TIME
         s.parameters.max_time_in_seconds = SOLVE_WALL_TIME
         status = s.Solve(m)
+        ctx.setdefault("solver_runs", []).append({
+            "axis": axis, "status": s.StatusName(status), "seconds": s.WallTime(),
+            "branches": s.NumBranches(), "conflicts": s.NumConflicts(),
+            "objective": s.ObjectiveValue() if status in (cp_model.FEASIBLE, cp_model.OPTIMAL) else None,
+            "bound": s.BestObjectiveBound(),
+        })
         if _DEBUG:
-            print("zone assign", axis, s.StatusName(status))
+            print("zone assign", ctx["solver_runs"][-1])
         if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
             break
         cells: dict[str, Slot] = {}
@@ -508,25 +514,32 @@ def _labels(a: Assignment, c: Slot) -> tuple[str, str]:
 
 def zone_assign_family(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_d_mm: float, wall: WallSpec,
                        seeds: tuple[str, str, str] | None, entry_hub: str | None,
-                       n_floors: int = 1) -> list:
+                       n_floors: int = 1, diagnostics: list | None = None) -> list:
     """The family's trees: the best zone assignments of the rooms to bands of cells, each as the rows or columns tree it
     describes."""
     if not ZONE_FAMILY_ENABLED or seeds is None or level != 0:
         return []
     key = (tuple(r.model_dump_json() for r in rooms), level, round(fp_w_mm), round(fp_d_mm), wall.model_dump_json(), seeds,
            entry_hub, n_floors)
-    if key not in _CACHE:  # (the same floor is asked for again by every retry)
+    cached = _CACHE.get(key)
+    if cached is None:
+        runs = []
+        variants = _family(rooms, level, fp_w_mm, fp_d_mm, wall, seeds, entry_hub, n_floors, runs)
+        cached = variants, runs
         if len(_CACHE) >= 64:
             _CACHE.clear()
-        _CACHE[key] = _family(rooms, level, fp_w_mm, fp_d_mm, wall, seeds, entry_hub, n_floors)
-    return list(_CACHE[key])
+        _CACHE[key] = cached
+    if diagnostics is not None:
+        diagnostics.extend(dict(run) for run in cached[1])
+    return list(cached[0])
 
 
 def _family(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_d_mm: float, wall: WallSpec,
-            seeds: tuple[str, str, str], entry_hub: str | None, n_floors: int) -> list:
+            seeds: tuple[str, str, str], entry_hub: str | None, n_floors: int, diagnostics: list) -> list:
     from app.planning import topology as T
 
     items, ctx = build_items(rooms, level, wall, seeds, entry_hub)
+    ctx["solver_runs"] = diagnostics
     if len(items) > ZONE_MAX_ITEMS + 1 or len(items) < 4:  # (the optional passage is one of them)
         return []
     zs = ctx["zs"]

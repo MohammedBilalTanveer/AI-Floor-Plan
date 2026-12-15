@@ -6,6 +6,8 @@ import copy
 import pytest
 
 from app.domain.geometry import Rect
+from app.domain.orientation import point_zone_on_edge_in
+from app.rules.vastu import door_spot
 from app.planning.selection import anchor_tier, anchors_active, select_final
 from app.rules.anchors import anchor_policy, ranks_by_anchors
 from app.rules.vastu import available_profiles, entrance_grade, load_profile, pada_overrides
@@ -145,3 +147,50 @@ def test_a_flat_masters_attached_bath_is_named_master_bath():
         master = next(r for r in f.rooms if r.is_master)
         baths = [r for r in f.rooms if r.attached_to == master.id]
         assert baths and all(b.name == "Master Bath" for b in baths)
+
+
+def test_priority_door_can_use_last_legal_centre_on_wall():
+    frame = Rect(x=0, y=0, w=9000, h=9000)
+    spot = door_spot(frame, "north", "h", frame.y1, 5450, 6520, profile_id="vastu-planwright-priority")
+    assert spot is not None
+    credit, centre = spot
+    assert 5950 <= centre <= 6020
+    assert point_zone_on_edge_in(frame, centre, frame.y1) == "NE"
+    assert credit == 1.0
+
+
+@pytest.mark.parametrize("house_type,width,expected", [("independent", 25, 1), ("twin", 50, 2)])
+def test_worktop_survives_assembly_export_and_rename(house_type, width, expected):
+    from app.drawing.primitives import counter_box
+    from app.services.edits import RenameRoom, apply_edit
+
+    inp = make_input(plot={"width": width, "length": 40, "unit": "ft", "facing": "north"},
+                     building={"house_type": house_type, "floors": 1},
+                     preferences={"vastu_enabled": True, "vastu_profile": PRIORITY},
+                     floors=[{"level": 0, "rooms": [{"type": "living"}, {"type": "bedroom"}, {"type": "bathroom"},
+                                                    {"type": "kitchen", "open_kitchen": True}]}])
+    candidate = generate(inp).candidates[0]
+    room = candidate.plan.floor(0).rooms[0]
+    edited = apply_edit(candidate, RenameRoom(type="rename_room", level=0, room_id=room.id, name="Renamed"))
+    for c in (candidate, edited):
+        kitchens = [r for r in c.plan.floor(0).rooms if r.open_kitchen]
+        assert len(kitchens) == expected
+        assert len([a for a in c.vastu.anchors.rooms if a.anchor == "kitchen"]) == expected
+        for r in kitchens:
+            assert r.counter and counter_box(r, c.plan.plot.footprint)[0] == r.counter.rect
+            assert r.clear.intersection_area(r.counter.rect) == pytest.approx(r.counter.rect.area)
+            a = next(a for a in c.vastu.anchors.rooms if a.room_id == r.id)
+            assert a.counter_zone == a.dominant_zone
+
+
+def test_compact_fallback_preserves_explicit_minimum_width():
+    from app.planning.sizing import compact_rooms
+    from app.services.requirements import validate_requirements
+
+    req = make_input(floors=[{"level": 0, "rooms": [{"type": "living"}, {"type": "kitchen"},
+                                                   {"type": "bedroom", "min_width": 12}, {"type": "bathroom"}]}])
+    norm = validate_requirements(req).normalized
+    compact = compact_rooms(norm)
+    bedroom = next(r for r in compact.floors[0].rooms if r.type == "bedroom")
+    assert bedroom.spec.min_short_mm == pytest.approx(3657.6)
+    assert bedroom.spec.min_long_mm >= bedroom.spec.min_short_mm

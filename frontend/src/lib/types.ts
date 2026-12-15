@@ -121,6 +121,7 @@ export interface ParseResponse {
 export interface Rect { x: number; y: number; w: number; h: number }
 
 export interface RoomGeometry {
+  counter?: { rect: Rect; side: string } | null;
   id: string;
   type: string;
   name: string;

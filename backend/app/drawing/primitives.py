@@ -736,10 +736,6 @@ def all_floor_drawings(plan: BuildingPlan, opts: DrawOptions | None = None) -> l
 __all__ = ["build_drawing", "all_floor_drawings", "DrawOptions", "Drawing", "dim_geometry", "LAYERS", "box"]
 
 
-COUNTER_DEPTH_MM = 600.0
-COUNTER_LEN_MM = 2400.0
-
-
 def _counter_prims(P: list, r, footprint: Rect, base: float) -> None:
     """An open kitchen's cooking counter: a worktop along the room's wall nearest the part of the house Vastu prefers
     for cooking (the south-east, else the north-west, where the room reaches it), from that corner of the room."""
@@ -774,28 +770,8 @@ def _furniture(P: list, floor: FloorPlan, footprint: Rect, room=None, sizes=None
 
 
 def counter_box(r, footprint: Rect) -> tuple[Rect, str] | None:
-    """Where an open kitchen's counter stands in its room (see _counter_prims), and the room side it backs onto."""
-    from app.rules.vastu import counter_zone, zone_rects_in
+    if r.counter is not None:
+        return r.counter.rect, r.counter.side
+    from app.planning.counter import place_counter
 
-    c = r.clear
-    z, _ = counter_zone(r, footprint, ["SE"])
-    if z is None:
-        z, _ = counter_zone(r, footprint, ["NW"])
-    zr = zone_rects_in(footprint)[z or "SE"]
-    tx, ty = zr.x + zr.w / 2, zr.y + zr.h / 2  # the corner of the room to start from: nearest that zone
-    edges = {"left": abs(tx - c.x), "right": abs(tx - c.x1), "bottom": abs(ty - c.y), "top": abs(ty - c.y1)}
-    side = min(edges, key=lambda k: edges[k])
-    d = min(COUNTER_DEPTH_MM, (c.w if side in ("left", "right") else c.h) / 3)
-    if side in ("left", "right"):
-        length = min(COUNTER_LEN_MM, c.h - 300)
-        y0 = c.y if abs(ty - c.y) < abs(ty - c.y1) else c.y1 - length
-        x0 = c.x if side == "left" else c.x1 - d
-        box = Rect(x=x0, y=y0, w=d, h=length)
-    else:
-        length = min(COUNTER_LEN_MM, c.w - 300)
-        x0 = c.x if abs(tx - c.x) < abs(tx - c.x1) else c.x1 - length
-        y0 = c.y if side == "bottom" else c.y1 - d
-        box = Rect(x=x0, y=y0, w=length, h=d)
-    if length <= 600:
-        return None
-    return box, side
+    return place_counter(r, footprint)  # plans saved before the worktop was stored

@@ -205,7 +205,7 @@ def compact_rooms(req: NormalizedRequirements, code_minimum: bool = False) -> No
             if r.open_kitchen:
                 area, target = area + COUNTER_M2, target + COUNTER_M2 + 1.0
             s = r.spec
-            new = dict(min_short_mm=min(s.min_short_mm, short), min_long_mm=min(s.min_long_mm, max(short, s.min_short_mm)),
+            new = dict(min_short_mm=max(s.requested_min_width_mm or 0, min(s.min_short_mm, short)), min_long_mm=min(s.min_long_mm, max(short, s.min_short_mm)),
                        min_area_m2=min(s.min_area_m2, area), target_area_m2=min(s.target_area_m2, target))
             new["target_area_m2"] = max(new["target_area_m2"], new["min_area_m2"])
             new["min_long_mm"] = max(new["min_long_mm"], new["min_short_mm"])

@@ -1435,7 +1435,8 @@ def enumerate_layouts(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_
                       wall: WallSpec, max_trees: int = 140, include_mirrors: bool = False,
                       rank: Callable[[LayoutVariant], float] | None = None, vastu: bool = False,
                       use: str = "home", seeds: tuple[str, str, str] | None = None,
-                      n_floors: int = 1, zone_family: bool = False, car_lift: bool = False) -> list[LayoutVariant]:
+                      n_floors: int = 1, zone_family: bool = False, car_lift: bool = False,
+                      zone_diagnostics: list | None = None) -> list[LayoutVariant]:
     """Candidate topologies. ``include_mirrors`` adds mirrored trees as separate variants (needed when a
     room is pinned, so solutions cannot be mirrored after solving). ``rank`` (higher = try first) orders
     the arrangements inside each family *before* families are interleaved and the list is capped, so the
@@ -1482,7 +1483,9 @@ def enumerate_layouts(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_
     entry = entrance_room(rooms) if level == 0 else None
     grid = _vastu_grid_family(rooms, level, wall, seeds, entry.id if entry else None) if vastu and use == "home" else []
     # ... and the same zones assigned by a small CP-SAT model that knows how wide and deep each column and row can be
-    zoned = zone_assign_family(rooms, level, fp_w_mm, fp_d_mm, wall, seeds, entry.id if entry else None, n_floors)         if vastu and use == "home" and zone_family else []
+    zoned = (zone_assign_family(rooms, level, fp_w_mm, fp_d_mm, wall, seeds,
+                                entry.id if entry else None, n_floors, zone_diagnostics)
+             if vastu and use == "home" and zone_family else [])
 
     # ... and the curated seeds (standard plans of the library, planning/seeds/), retargeted to this brief: solved first,
     # as alternatives (none until a person has approved a seed)
@@ -1527,7 +1530,15 @@ def enumerate_layouts(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_
                 out.append(v)
         if len(out) >= cap:
             break
-    return _with_circulation_alternatives(with_foyers(out[:cap]), rooms)
+    ordered = out[:cap]
+    from app.rules.vastu import load_profile
+
+    if seeds and load_profile(seeds[2]).get("anchor_policy"):
+        # Restore the unranked budget's tail. Ranking can move a tree earlier without
+        # removing a topology that the ordinary enumeration would have tried.
+        kept = {signature(v.tree) for v in ordered}
+        ordered += [v for v in original[:cap] if signature(v.tree) not in kept]
+    return _with_circulation_alternatives(with_foyers(ordered), rooms)
 
 
 def _enumerate(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_d_mm: float,
