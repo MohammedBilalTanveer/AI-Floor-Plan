@@ -101,6 +101,24 @@ export function resolveContext(plan: BuildingPlan, model: BuiltModel): ResolveCo
   return { levelOf, roomType, openingKind, wallRooms };
 }
 
+/** The original material of each finish slot: what most of the surfaces the slot covers are made of before any
+ * design finish (a slot that covers nothing in this plan is left out). For the "Original finish" swatches. */
+export function originalFinishes(plan: BuildingPlan, model: BuiltModel): Map<SlotId, MaterialKey> {
+  const ctx = resolveContext(plan, model);
+  const counts = new Map<SlotId, Map<MaterialKey, number>>();
+  for (const part of model.parts) {
+    if (!part.ref) continue;
+    const level = ctx.levelOf.get(part.storey) ?? part.storey;
+    const roomId = part.ref.roomId ?? part.roomId;
+    const slot = slotOf(part, roomId ? ctx.roomType.get(level)?.get(roomId) : undefined,
+      part.ref.kind === "opening" ? ctx.openingKind.get(level)?.get(part.ref.id) : undefined);
+    if (!slot) continue;
+    const by = counts.get(slot) ?? counts.set(slot, new Map()).get(slot)!;
+    by.set(part.material, (by.get(part.material) ?? 0) + 1);
+  }
+  return new Map([...counts].map(([slot, by]) => [slot, [...by].sort((a, b) => b[1] - a[1])[0][0]]));
+}
+
 /** (part, the physical storey it is drawn on) -> material id. */
 export type Resolver = (part: Part, storey: number) => string;
 

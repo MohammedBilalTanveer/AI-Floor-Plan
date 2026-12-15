@@ -4,7 +4,7 @@
 // its plain colour. A "tinted" scan (plaster, fabric) keeps only its pattern and takes the colour given here.
 
 import * as THREE from "three";
-import { loadTexture, TEXTURE_META, type TextureKey } from "./assets";
+import { loadTexture, TEXTURE_META, type TextureKey, type TextureMap } from "./assets";
 import type { MaterialKey } from "./model";
 
 export type Preset = "plaster" | "warm" | "brick" | "concrete" | "traditional";
@@ -142,6 +142,42 @@ function scanColor(s: Spec, key: TextureKey): THREE.Color {
 /** Texture scale (1: the scan's real size; 2: twice as large) and turn in degrees, for one finish's variant. */
 export interface UvAdjust { scale?: number; rotation?: number }
 
+/** A textured material's maps at both levels of detail, and which it shows (see ``setTextureDetail``). */
+interface TexState {
+  key: TextureKey;
+  hd: boolean;
+  /** the anisotropic filtering its maps are sampled at (Realistic raises it) */
+  aniso: number;
+  std: Partial<Record<TextureMap, THREE.Texture>>;
+  fine: Partial<Record<TextureMap, THREE.Texture>>;
+  /** the detailed tier has been asked for (it loads the first time Realistic shows the material) */
+  fineAsked: boolean;
+  own: (t: THREE.Texture) => THREE.Texture;
+  plain: boolean;
+}
+
+const SLOT = { diff: "map", nor: "normalMap", rough: "roughnessMap", ao: "aoMap" } as const;
+const MAPS: TextureMap[] = ["diff", "nor", "rough", "ao"];
+
+/** Put the maps of the level shown on the material (the detailed one where it has loaded, else the standard one). */
+function showMaps(m: THREE.MeshStandardMaterial) {
+  const st = m.userData.tex as TexState;
+  let changed = false;
+  for (const map of MAPS) {
+    if (map === "diff" && st.plain) continue;
+    const t = (st.hd ? st.fine[map] : undefined) ?? (map === "ao" ? undefined : st.std[map]) ?? null;
+    if (t && t.anisotropy !== st.aniso) {
+      t.anisotropy = st.aniso;
+      t.needsUpdate = true;
+    }
+    if (m[SLOT[map]] !== t) {
+      m[SLOT[map]] = t;
+      changed = true;
+    }
+  }
+  if (changed) m.needsUpdate = true;
+}
+
 function dress(m: THREE.MeshStandardMaterial, s: Spec, uv: UvAdjust = {}) {
   const key = s.tex!;
   const meta = TEXTURE_META[key];
@@ -149,31 +185,62 @@ function dress(m: THREE.MeshStandardMaterial, s: Spec, uv: UvAdjust = {}) {
   const scale = uv.scale && uv.scale > 0 ? uv.scale : 1;
   const repeat = new THREE.Vector2(1 / (meta.size[0] * scale), 1 / (meta.size[1] * scale));
   const turn = (s.turn ? Math.PI / 2 : 0) + ((uv.rotation ?? 0) * Math.PI) / 180;
-  const use = (t: THREE.Texture) => {
-    // each material takes its own copy (its own repeat and turn) of the shared, cached image
+  // each material takes its own copy (its own repeat and turn) of the shared, cached image
+  const own = (t: THREE.Texture) => {
     const c = t.clone();
     c.repeat.copy(repeat);
     c.rotation = turn;
     c.needsUpdate = true;
     return c;
   };
+  const st: TexState = { key, hd: false, aniso: 8, std: {}, fine: {}, fineAsked: false, own, plain: !!s.plain };
+  m.userData.tex = st;
   // (a material disposed before its maps arrive just takes them: it holds no GPU memory until drawn again)
   if (!s.plain) loadTexture(key, "diff")?.then((t) => {
-    m.map = use(t);
+    st.std.diff = own(t);
     m.color.copy(scanColor(s, key));
-    m.needsUpdate = true;
+    showMaps(m);
   }, () => undefined);
   loadTexture(key, "nor")?.then((t) => {
-    m.normalMap = use(t);
+    st.std.nor = own(t);
     m.normalScale.set(s.normal ?? 1, s.normal ?? 1);
-    m.needsUpdate = true;
+    showMaps(m);
   }, () => undefined);
   loadTexture(key, "rough")?.then((t) => {
-    m.roughnessMap = use(t);
+    st.std.rough = own(t);
     // the map gives the variation around the material's own roughness (the scan's mean is about one half)
     m.roughness = Math.min(1, s.roughness * 1.6);
-    m.needsUpdate = true;
+    showMaps(m);
   }, () => undefined);
+}
+
+/** Show a material's detailed maps (``hd``: the 2k tier, with ambient occlusion; loaded the first time it is asked
+ * for) or its standard ones, sampled at ``aniso``. A material without a texture set, or a set without the detailed
+ * tier, keeps its standard maps. Safe to call again; switching back is immediate. */
+export function setTextureDetail(m: THREE.MeshStandardMaterial, hd: boolean, aniso: number): void {
+  const st = m.userData.tex as TexState | undefined;
+  if (!st) return;
+  st.hd = hd;
+  st.aniso = aniso;
+  if (hd && !st.fineAsked) {
+    st.fineAsked = true;
+    for (const map of MAPS) {
+      if (map === "diff" && st.plain) continue;
+      loadTexture(st.key, map, true)?.then((t) => {
+        st.fine[map] = st.own(t);
+        showMaps(m);
+      }, () => undefined);
+    }
+  }
+  showMaps(m);
+}
+
+/** Every texture a material owns (both levels), for disposal. */
+function ownedTextures(m: THREE.MeshStandardMaterial): THREE.Texture[] {
+  const st = m.userData.tex as TexState | undefined;
+  const out = new Set<THREE.Texture>([m.map, m.normalMap, m.roughnessMap, m.aoMap].filter((t): t is THREE.Texture => !!t));
+  if (st) for (const t of [...Object.values(st.std), ...Object.values(st.fine)]) if (t) out.add(t);
+  return [...out];
 }
 
 /** A physical material for a specification (and its texture variant), named ``name``. */
@@ -188,6 +255,11 @@ export function materialFromSpec(name: string, s: Spec, uv: UvAdjust = {}): THRE
   return m;
 }
 
+/** A base material's specification (the original look of a surface no design finish covers), for swatches. */
+export function baseSpec(key: MaterialKey): Spec | undefined {
+  return BASE[key];
+}
+
 /** One material set per preset; shared by every mesh (dispose with `disposeMaterials`). */
 export function makeMaterials(preset: Preset): Record<MaterialKey, THREE.MeshStandardMaterial> {
   const out = {} as Record<MaterialKey, THREE.MeshStandardMaterial>;
@@ -199,9 +271,7 @@ export function makeMaterials(preset: Preset): Record<MaterialKey, THREE.MeshSta
 
 export function disposeMaterials(ms: Record<string, THREE.MeshStandardMaterial>) {
   for (const m of Object.values(ms)) {
-    m.map?.dispose();
-    m.normalMap?.dispose();
-    m.roughnessMap?.dispose();
+    for (const t of ownedTextures(m)) t.dispose();
     m.dispose();
   }
 }

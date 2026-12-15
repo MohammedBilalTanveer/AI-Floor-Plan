@@ -9,6 +9,7 @@ import { THEMES, THEME_BY_ID } from "../design/catalog";
 import { applyTheme, customisedWithin, type DesignScope, resetAll, resetScope } from "../design/document";
 import { ScopePicker, scopeFor, scopeWords } from "./ScopePicker";
 import { Swatch } from "./Swatches";
+import { ThemePicture } from "./ThemePicture";
 import type { Workspace } from "./types";
 
 function themeAt(ws: Workspace, scope: DesignScope): string | null {
@@ -54,10 +55,16 @@ export function ThemesTab({ ws }: { ws: Workspace }) {
           const on = (previewing ?? current) === t.id;
           return (
             <button key={t.id} type="button" role="listitem" onClick={() => preview(t.id)} aria-pressed={on}
-              className={cx("rounded-lg border p-2 text-left transition", on ? "border-accent ring-1 ring-accent" : "border-line hover:border-ink/30")}>
-              <div className="flex gap-0.5">{t.swatch.map((s, i) => <Swatch key={i} id={s} size="sm" className="h-5 flex-1" />)}</div>
-              <p className="mt-1.5 flex items-center gap-1 text-xs font-medium">{t.name}{current === t.id && <Check className="h-3 w-3 text-accent" aria-label="applied" />}</p>
-              <p className="line-clamp-2 text-2xs leading-snug text-muted">{t.description}</p>
+              className={cx("group overflow-hidden rounded-lg border text-left transition", on ? "border-accent ring-1 ring-accent" : "border-line hover:border-ink/30 hover:shadow-sm")}>
+              <ThemePicture themeId={t.id} name={t.name} />
+              <div className="p-2">
+                <div className="flex gap-0.5">{t.swatch.map((s, i) => <Swatch key={i} id={s} size="sm" className="h-3 flex-1" />)}</div>
+                <p className="mt-1.5 flex items-center gap-1 text-xs font-medium">{t.name}{current === t.id && <Check className="h-3 w-3 text-accent" aria-label="applied" />}</p>
+                <p className="line-clamp-2 text-2xs leading-snug text-muted">{t.description}</p>
+                {t.tags.length > 0 && (
+                  <p className="mt-1 flex flex-wrap gap-1">{t.tags.map((tag) => <span key={tag} className="rounded bg-sunken px-1 py-px text-[10px] text-muted">{tag}</span>)}</p>
+                )}
+              </div>
             </button>
           );
         })}

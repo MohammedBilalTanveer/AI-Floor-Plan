@@ -4,6 +4,7 @@ Everything in this folder is released under [CC0 1.0](https://creativecommons.or
 free for any use, no attribution required.
 
 - Poly Haven models, textures and skies were downloaded and compressed by `frontend/scripts/build_assets.mjs`.
+- The detailed tier in `textures/hd/` (Realistic mode) holds the 2k versions of the same Poly Haven texture sets listed below, also CC0, also from `build_assets.mjs` (`--hd`); the generated sets in it are made by the script, as their 1k versions are.
 - The fixtures marked Blender were modelled from scratch in `frontend/blender/fixtures.py` (no imported meshes or
   textures) and exported by `frontend/scripts/build_blender_assets.mjs`; they are dedicated to the public domain under CC0.
 - The walkthrough character is from Kenney's Mini Characters pack (CC0, https://kenney.nl/assets/mini-characters),

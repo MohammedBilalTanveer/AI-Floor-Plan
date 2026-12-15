@@ -28,6 +28,8 @@ export interface TextureMeta {
   /** metres covered by one copy of the texture */
   size: number[];
   maps: { diff?: string; nor?: string; rough?: string };
+  /** the detailed tier for Realistic mode (2k scans: colour and relief at 2048 px, roughness and ambient occlusion) */
+  hd?: { diff?: string; nor?: string; rough?: string; ao?: string };
   /** mean colour of the colour map, linear */
   mean: number[];
   /** the texture gives the pattern only; the material's colour is the paint */
@@ -172,9 +174,13 @@ export function placeModel(part: Part, gltf: GLTF): THREE.Object3D {
 const textureLoads = new Map<string, Promise<THREE.Texture>>();
 let textureLoader: THREE.TextureLoader | null = null;
 
-/** One map of a texture set, shared by every material that uses it (each takes a clone for its own repeat). */
-export function loadTexture(key: TextureKey, map: "diff" | "nor" | "rough"): Promise<THREE.Texture> | null {
-  const path = TEXTURE_META[key]?.maps[map];
+export type TextureMap = "diff" | "nor" | "rough" | "ao";
+
+/** One map of a texture set, shared by every material that uses it (each takes a clone for its own repeat); ``hd``
+ * for the detailed tier (null where the set has none). */
+export function loadTexture(key: TextureKey, map: TextureMap, hd = false): Promise<THREE.Texture> | null {
+  const meta = TEXTURE_META[key];
+  const path = hd ? meta?.hd?.[map] : map === "ao" ? undefined : meta?.maps[map];
   if (!path || !canLoad()) return null;
   let p = textureLoads.get(path);
   if (!p) {

@@ -280,7 +280,8 @@ function Viewer({
   const quality: Quality = realistic ? (reduced ? "standard" : "high") : prefs.quality;
   const maxAniso = useRef(8);
   useEffect(() => library.applyLighting(light.lamps), [library, materials, light.lamps]);
-  useEffect(() => applyRealism(materials, realistic, maxAniso.current), [materials, realistic]);
+  // the 2k textures too, except on a weak device (memory), which keeps the standard maps
+  useEffect(() => applyRealism(materials, realistic, maxAniso.current, !weakDevice()), [materials, realistic]);
 
   const storeys = edited.storeys;
   levelOf.current = new Map(storeys.map((s) => [s.storey, s.level]));
@@ -298,6 +299,8 @@ function Viewer({
   const openMenu = (m: "go" | "show" | "time" | "views") => setMenu((cur) => (cur === m ? null : m));
   useEffect(() => { onStorey?.(focusStorey); }, [focusStorey, onStorey]);
   const floorView: FloorView = onFoot(mode) || mode === "interior" ? "all" : prefs.floorView;
+  // looking at the house from outside (orbit views), not standing in it
+  const outdoors = mode !== "interior" && !onFoot(mode);
   const saveView = () => {
     const cam = cameraApi.current?.capture();
     if (!cam || !onSaveView) return;
@@ -369,7 +372,7 @@ function Viewer({
   };
   const goSide = (side: View) => {
     setMenu(null);
-    if (onFoot(mode) && side !== "above") {
+    if (onFoot(mode) && side !== "above" && side !== "street") {
       const ground = storeys.some((s) => s.storey === 0) ? 0 : storeys[0].storey;
       walkTo(ground, outsideSpot(edited, shown.plan.plot.road_side, side));
       return;
@@ -464,8 +467,14 @@ function Viewer({
                 </button>
               ))}
               {!onFoot(mode) && (
-                <button type="button" role="menuitem" onClick={() => goSide("above")}
-                  className="flex w-full items-center rounded px-1.5 py-1 text-left hover:bg-sunken">From above</button>
+                <>
+                  <button type="button" role="menuitem" onClick={() => goSide("street")}
+                    className="flex w-full items-center justify-between rounded px-1.5 py-1 text-left hover:bg-sunken">
+                    <span>Street view</span><span className="text-muted">from across the road</span>
+                  </button>
+                  <button type="button" role="menuitem" onClick={() => goSide("above")}
+                    className="flex w-full items-center rounded px-1.5 py-1 text-left hover:bg-sunken">From above</button>
+                </>
               )}
               <p className="mt-1.5 border-t border-line px-1.5 pb-1 pt-2 section-label">
                 Rooms · {storeyName(focusStorey)}
@@ -668,8 +677,11 @@ function Viewer({
               // a slower device keeps the Realistic look at a lower resolution (see the Canvas dpr), not the Standard one
               realistic ? (
                 <EffectComposer multisampling={reduced ? 0 : 4}>
-                  <N8AO aoRadius={0.7} intensity={2.6} distanceFalloff={0.5} halfRes={reduced} quality={reduced ? "medium" : "high"} />
-                  <Bloom mipmapBlur luminanceThreshold={0.8} luminanceSmoothing={0.25} intensity={0.3 + 0.45 * light.lamps} />
+                  {/* outside, occlusion over a house's scale (eaves, sunshades, the plinth on the ground); inside, a room's */}
+                  <N8AO aoRadius={outdoors ? 1.8 : 0.7} intensity={outdoors ? 2.2 : 2.6} distanceFalloff={outdoors ? 1.2 : 0.5} halfRes={reduced}
+                    quality={reduced ? "medium" : "high"} />
+                  {/* only what is brighter than white glows (lamps, lit glass at dusk): never the sky photo or sunlit walls */}
+                  <Bloom mipmapBlur luminanceThreshold={1.05} luminanceSmoothing={0.1} intensity={0.2 + 0.6 * light.lamps} />
                 </EffectComposer>
               ) : (
                 <EffectComposer multisampling={quality === "high" ? 4 : 0}>

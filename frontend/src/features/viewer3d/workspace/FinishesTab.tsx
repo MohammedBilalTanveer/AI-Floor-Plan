@@ -3,11 +3,11 @@
 // scope and where that comes from, and a picker. Choosing a swatch previews it; Apply keeps it.
 
 import { ChevronDown, ChevronRight, RotateCcw } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { cx } from "../../../components/ui";
 import { SLOT_BY_ID, SLOTS, type SlotId, tokenLabel } from "../design/catalog";
 import { setSlot } from "../design/document";
-import { slotValueAt } from "../design/resolve";
+import { originalFinishes, slotValueAt } from "../design/resolve";
 import { ScopePicker, scopeFor, scopeWords } from "./ScopePicker";
 import { FinishPicker, Swatch } from "./Swatches";
 import type { Workspace } from "./types";
@@ -33,6 +33,8 @@ export function FinishesTab({ ws, area }: { ws: Workspace; area: "interior" | "e
   const roomType = scope.kind === "room" ? ws.room?.type : null;
   const allowed = roomType ? ROOM_SLOTS[roomType === "dining" || roomType === "family_lounge" ? "living" : roomType === "study" ? "bedroom" : roomType] : null;
   const slots = SLOTS.filter((s) => s.area === area && (!allowed || allowed.includes(s.id)));
+  // what each surface is made of before any finish, for the "Original finish" swatches
+  const originals = useMemo(() => originalFinishes(ws.plan, ws.base), [ws.plan, ws.base]);
 
   const pick = (slot: SlotId, token: string) => {
     setPending({ slot, token });
@@ -60,7 +62,7 @@ export function FinishesTab({ ws, area }: { ws: Workspace; area: "interior" | "e
               <button type="button" onClick={() => { cancel(); setOpen(open === s.id ? null : s.id); }} aria-expanded={open === s.id}
                 className="flex w-full items-center gap-2 px-2 py-1.5 text-left hover:bg-sunken">
                 {open === s.id ? <ChevronDown className="h-3.5 w-3.5 text-muted" /> : <ChevronRight className="h-3.5 w-3.5 text-muted" />}
-                <Swatch id={shownToken} size="sm" />
+                <Swatch id={shownToken} size="sm" original={originals.get(s.id)} />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-xs font-medium">{s.label}</span>
                   <span className="block truncate text-2xs text-muted">{cur.token ? tokenLabel(shownToken) : "Original finish"} · {cur.source}</span>

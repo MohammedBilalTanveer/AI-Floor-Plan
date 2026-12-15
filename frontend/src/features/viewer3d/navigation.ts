@@ -12,7 +12,11 @@ export type Mode = "exterior" | "top" | "interior" | "cutaway" | "walk" | "chara
 export const onFoot = (mode: Mode) => mode === "walk" || mode === "character";
 /** The sides of the building: the front is the road side; left and right as seen from the road. */
 export type Side = "front" | "back" | "left" | "right";
-export type View = Side | "above";
+/** "street": the house as seen from across the road, at eye height (the photograph an estate agent takes) */
+export type View = Side | "above" | "street";
+
+/** How far across the road the street view stands, past the plot's front edge (metres). */
+export const STREET_ACROSS = 9;
 
 export const FOV = 42;
 /** a wider lens inside, as interior photographs use */
@@ -71,6 +75,29 @@ export function framing(model: BuiltModel, plan: BuildingPlan, mode: Mode, focus
   if (view === "above") {
     // a bird's-eye view, a little toward the road so the front still reads
     return { position: target.clone().add(new THREE.Vector3(road[0] * d * 0.3, d * 1.05, road[1] * d * 0.3)), target, maxDistance: d * 4 };
+  }
+  if (view === "street") {
+    // across the road, at eye height on the pavement, a little to one side so two faces show, and far enough back
+    // for the whole height to fit
+    const [fx0, fz0, fx1, fz1] = model.footprint;
+    const [px0, pz0, px1, pz1] = model.plot;
+    const [vx, vz] = road;
+    const [face, edge, sign] = vx > 0.5 ? [fx1, px1, 1] : vx < -0.5 ? [fx0, px0, -1] : vz > 0.5 ? [fz1, pz1, 1] : [fz0, pz0, -1];
+    const height = b.max[1] - b.min[1];
+    // the view is centred just under eye height (the orbit camera never looks up), so the roof needs the top half
+    const fit = (height - EYE + 1.2) / Math.tan(((FOV / 2) * Math.PI) / 180);
+    const back = Math.max((edge - face) * sign + STREET_ACROSS, fit);
+    const ground = -model.heights.plinth;
+    const lat: [number, number] = [vz, -vx];
+    const width = Math.abs(vx) > 0.5 ? fz1 - fz0 : fx1 - fx0;
+    const along = width * 0.28;
+    const position = new THREE.Vector3(
+      (Math.abs(vx) > 0.5 ? face : center.x) + vx * back + lat[0] * along,
+      ground + EYE,
+      (Math.abs(vz) > 0.5 ? face : center.z) + vz * back + lat[1] * along,
+    );
+    const look = new THREE.Vector3(center.x, ground + EYE - 0.15, center.z);
+    return { position, target: look, maxDistance: d * 4 };
   }
   if (view) {
     // square on to that side, turned a little so its depth shows

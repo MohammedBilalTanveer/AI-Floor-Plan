@@ -3,6 +3,8 @@
 //
 //   materials     polished surfaces (stone, tile, ceramic, metal, glass, lacquer) reflect the sky photo more and read
 //                 a little glossier; every texture is sampled at the card's full anisotropic filtering
+//   textures      the 2k tier of every scan (colour and relief at 2048 px, roughness, and ambient occlusion in the
+//                 grout, joints and grain), loaded the first time Realistic shows a finish; not on a weak device
 //   effects       full-resolution ambient occlusion and a soft bloom on lamps and glowing glass (Live3DView)
 //   indoors       the room photographed from where you stand lights and reflects (RoomProbe): polished floors
 //                 and worktops mirror the room, walls get its warm bounce instead of the sky's blue
@@ -13,6 +15,7 @@
 // Standard mode keeps the original fast look; switching back restores every material exactly.
 
 import type * as THREE from "three";
+import { setTextureDetail } from "./materials";
 
 /** What Realistic changes on a material, and by how much. */
 export const POLISH = { envMapIntensity: 1.6, roughness: 0.55 } as const;
@@ -27,10 +30,13 @@ export function isPolished(m: THREE.MeshStandardMaterial): boolean {
 
 interface Saved { env: number; rough: number; aniso: Map<THREE.Texture, number> }
 
-/** Realistic on (``maxAnisotropy`` from the renderer) or off, on every material; reversible, and safe to call again. */
-export function applyRealism(materials: Record<string, THREE.MeshStandardMaterial>, on: boolean, maxAnisotropy = 8): void {
+/** Realistic on (``maxAnisotropy`` from the renderer; ``detailed``: the 2k texture tier, off on a weak device) or
+ * off, on every material; reversible, and safe to call again. */
+export function applyRealism(materials: Record<string, THREE.MeshStandardMaterial>, on: boolean, maxAnisotropy = 8, detailed = on): void {
   for (const m of Object.values(materials)) {
     const saved = m.userData.realism as Saved | undefined;
+    // a material made from a texture set switches its own maps (both levels); any other map is sampled sharper here
+    const tracked = !!m.userData.tex;
     if (on) {
       const s: Saved = saved ?? { env: m.envMapIntensity, rough: m.roughness, aniso: new Map() };
       if (!saved) m.userData.realism = s;
@@ -38,12 +44,14 @@ export function applyRealism(materials: Record<string, THREE.MeshStandardMateria
         m.envMapIntensity = s.env * POLISH.envMapIntensity;
         m.roughness = s.rough * POLISH.roughness;
       }
-      for (const t of [m.map, m.normalMap, m.roughnessMap]) {
-        if (!t) continue;
-        if (!s.aniso.has(t)) s.aniso.set(t, t.anisotropy);
-        if (t.anisotropy !== maxAnisotropy) {
-          t.anisotropy = maxAnisotropy;
-          t.needsUpdate = true;
+      if (!tracked) {
+        for (const t of [m.map, m.normalMap, m.roughnessMap]) {
+          if (!t) continue;
+          if (!s.aniso.has(t)) s.aniso.set(t, t.anisotropy);
+          if (t.anisotropy !== maxAnisotropy) {
+            t.anisotropy = maxAnisotropy;
+            t.needsUpdate = true;
+          }
         }
       }
     } else if (saved) {
@@ -57,8 +65,10 @@ export function applyRealism(materials: Record<string, THREE.MeshStandardMateria
       }
       delete m.userData.realism;
     }
+    if (tracked) setTextureDetail(m, on && detailed, on ? maxAnisotropy : 8);
   }
 }
+
 
 /** Whether to start Realistic stepped down: few cores or little memory (a phone, a basic laptop). */
 export function weakDevice(nav: { hardwareConcurrency?: number; deviceMemory?: number } | undefined = typeof navigator === "undefined" ? undefined : navigator as never): boolean {

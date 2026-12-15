@@ -8,6 +8,10 @@
 //
 // npm run assets            build everything
 // npm run assets -- sofa    rebuild only the keys given (the manifest keeps the others)
+// npm run assets -- --hd    only the detailed texture tier for Realistic mode (textures/hd/<key>_{diff,nor,rough,ao}.webp,
+//                           from Poly Haven's 2k scans: colour and relief at 2048 px, roughness and ambient occlusion at
+//                           1024), added to each texture's manifest entry as "hd"; models, skies and the standard maps
+//                           are left as they are. With keys, only those sets.
 //
 // Downloads land in a fresh temporary directory and are checked against Poly Haven's MD5 sums.
 import { createHash } from "node:crypto";
@@ -78,7 +82,8 @@ const SKIES = {
   evening: { id: "qwantani_dusk_2_puresky" },
 };
 
-const only = new Set(process.argv.slice(2));
+const HD = process.argv.includes("--hd");
+const only = new Set(process.argv.slice(2).filter((a) => !a.startsWith("--")));
 const wanted = (key) => only.size === 0 || only.has(key);
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "planwright-assets-"));
 
@@ -151,8 +156,8 @@ async function linearMean(file) {
 
 // A generated tile set: square tiles with fine grout joints, faint veining and a few percent of shade between
 // tiles; glossy tiles, rough grout. Tinted: the material gives the colour.
-async function generateTiles(key, { size, tile }) {
-  const N = 1024;
+async function generateTiles(key, { size, tile }, hd = false) {
+  const N = hd ? 2048 : 1024;
   const per = Math.round(size / tile);
   const tp = N / per;
   const grout = Math.max(2, Math.round((0.003 / size) * N));
@@ -202,12 +207,13 @@ async function generateTiles(key, { size, tile }) {
       nor[i + 2] = Math.round(((1 / l) * 0.5 + 0.5) * 255);
     }
   }
-  const dir = path.join(OUT, "textures");
+  const dir = path.join(OUT, "textures", hd ? "hd" : "");
   fs.mkdirSync(dir, { recursive: true });
   const raw = (buf, ch) => sharp(buf, { raw: { width: N, height: N, channels: ch } });
   await raw(diff, 3).webp({ quality: 82 }).toFile(path.join(dir, `${key}_diff.webp`));
-  await raw(nor, 3).resize(512, 512).webp({ quality: 90 }).toFile(path.join(dir, `${key}_nor.webp`));
-  await raw(rough, 1).resize(512, 512).webp({ quality: 80 }).toFile(path.join(dir, `${key}_rough.webp`));
+  await raw(nor, 3).resize(hd ? 2048 : 512, hd ? 2048 : 512).webp({ quality: 90 }).toFile(path.join(dir, `${key}_nor.webp`));
+  await raw(rough, 1).resize(hd ? 1024 : 512, hd ? 1024 : 512).webp({ quality: 80 }).toFile(path.join(dir, `${key}_rough.webp`));
+  if (hd) return Object.fromEntries(["diff", "nor", "rough"].map((m) => [m, `/3d/textures/hd/${key}_${m}.webp`]));
   const mean = await linearMean(path.join(dir, `${key}_diff.webp`));
   return { source: "generated", size: [size, size], maps: Object.fromEntries(["diff", "nor", "rough"].map((m) => [m, `/3d/textures/${key}_${m}.webp`])),
     mean, tint: true };
@@ -234,6 +240,27 @@ async function buildTexture(key, spec) {
   }
   const [w, h] = info.dimensions ?? [2000, 2000];
   return { source: id, size: [round(w / 1000, 2), round(h / 1000, 2)], maps, mean, tint: !!tint };
+}
+
+// The detailed tier of a texture set (Realistic mode): Poly Haven's 2k scans, colour and relief at 2048 px,
+// roughness and ambient occlusion at 1024. Returns the "hd" maps of its manifest entry.
+async function buildTextureHd(key, spec) {
+  if (spec.generate) return generateTiles(key, spec, true);
+  const files = await json(`${API}/files/${spec.id}`);
+  const dir = fs.mkdtempSync(path.join(tmp, `${key}-hd-`));
+  const maps = {};
+  const plan = [["diff", files.Diffuse, 2048, 80], ["nor", files.nor_gl, 2048, 84], ["rough", files.Rough, 1024, 78], ["ao", files.AO, 1024, 78]];
+  for (const [map, entry, size, quality] of plan) {
+    if (!entry?.["2k"]?.jpg) continue;
+    const src = await download(entry["2k"].jpg, inside(dir, `${map}.jpg`));
+    const out = path.join(OUT, "textures", "hd", `${key}_${map}.webp`);
+    fs.mkdirSync(path.dirname(out), { recursive: true });
+    let img = sharp(src).resize(size, size, { fit: "fill" });
+    if (map === "rough" || map === "ao") img = img.greyscale();
+    await img.webp({ quality }).toFile(out);
+    maps[map] = `/3d/textures/hd/${key}_${map}.webp`;
+  }
+  return maps;
 }
 
 // The brightest pixel of an equirectangular HDR, as a direction in three.js' equirect convention.
@@ -292,6 +319,24 @@ async function main() {
       if (!(key in list) && !String(manifest[group][key].source).startsWith("blender:")) delete manifest[group][key];
     }
   }
+  if (HD) {
+    let failedHd = 0;
+    for (const [key, spec] of Object.entries(TEXTURES).filter(([k]) => wanted(k))) {
+      if (!manifest.textures[key]) { console.error(`textures/${key}: build the standard set first`); failedHd++; continue; }
+      try {
+        manifest.textures[key].hd = await buildTextureHd(key, spec);
+        const bytes = Object.values(manifest.textures[key].hd).reduce((n, f) => n + fs.statSync(path.join(OUT, f.replace("/3d/", ""))).size, 0);
+        console.log(`textures/${key} hd`, Object.keys(manifest.textures[key].hd).join(","), `${(bytes / 1024).toFixed(0)} KB`);
+      } catch (e) {
+        failedHd++;
+        console.error(`textures/${key} hd FAILED: ${e.message}`);
+      }
+    }
+    fs.writeFileSync(MANIFEST, JSON.stringify(manifest, null, 2) + "\n");
+    fs.rmSync(tmp, { recursive: true, force: true });
+    if (failedHd) process.exitCode = 1;
+    return;
+  }
   const jobs = [
     ...Object.entries(MODELS).filter(([k]) => wanted(k)).map(([k, v]) => ["models", k, () => buildModel(k, v)]),
     ...Object.entries(TEXTURES).filter(([k]) => wanted(k)).map(([k, v]) => ["textures", k, () => buildTexture(k, v)]),
@@ -300,7 +345,9 @@ async function main() {
   let failed = 0;
   for (const [group, key, run] of jobs) {
     try {
+      const hd = group === "textures" ? manifest[group][key]?.hd : undefined;
       manifest[group][key] = await run();
+      if (hd) manifest[group][key].hd = hd; // (the detailed tier is rebuilt with --hd only)
       const e = manifest[group][key];
       console.log(`${group}/${key}`, e.bytes ? `${(e.bytes / 1024).toFixed(0)} KB` : "ok");
     } catch (e) {

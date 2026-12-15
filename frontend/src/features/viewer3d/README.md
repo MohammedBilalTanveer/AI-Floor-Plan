@@ -58,8 +58,9 @@ previous model stays on screen marked "updating".
 | Character | Third person: a Kenney Mini Characters figure (CC0, 1.7 m, idle / walk / run clips) walks the same routes as Walk: walls, furniture, doorways, stairs, Go to, the lift and the E key. W A S D move relative to the camera, ← → turn the camera, Shift runs, drag orbits round the character, scroll zooms (1.4–7 m). The camera comes in front of walls and furniture, rises to look past the head in tight spots, stays under the ceiling and fades the character when right behind it (`CharacterRig.tsx`). Exit walkthrough leaves it |
 | Walk | First person: drag to look round (no mouse capture), W A S D / arrows to walk, Q E or ← → to turn, Shift faster, on-screen arrows for touch. Walls, furniture, cars, trunks and the compound wall stop you; doorways let you through. You start just inside the front door; outside, the eye steps down to the garden. On the stairs an **Up / Down** button takes you to the next floor's stair landing; the room you are in is shown top left |
 
-**Go to** (any view): the front (road side), back, left or right of the building with its compass direction, from
-above, or any room of the floor in focus (grouped per flat in apartment buildings). Outside it frames that side;
+**Go to** (any view): the front (road side), back, left or right of the building with its compass direction, the
+**Street view** (standing on the far side of the road at eye height, a little to one side so two faces show, far
+enough back for the roof to fit: the house as a passer-by sees it), from above, or any room of the floor in focus (grouped per flat in apartment buildings). Outside it frames that side;
 walking, it stands you outside on that side (in the garden when the setback is deep, else a few metres beyond the
 compound wall) or in a free corner of the room; elsewhere it opens the room in the Interior view. The geometry
 behind it (side directions, standing spots, the ground under the walker, what blocks) is in `navigation.ts`; the
@@ -108,7 +109,17 @@ object on this storey > object on the floor > room on this storey > room on the 
 
 `design/resolve.ts` works this out per part and storey, `design/merge.ts` re-merges only the mesh groups whose
 finish changed, and `design/library.ts` makes each finish's material once. Themes preview before they are
-applied; *Reset* clears a scope, an object or the whole design. Finishes keyed to a wall or opening carry a
+applied; *Reset* clears a scope, an object or the whole design.
+
+**Pictures in the panel.** Each theme card shows the theme on a living-room corner (floor, walls, feature wall,
+ceiling, door, window, sofa, rug, cabinet) with the house front (walls, bands, cladding, plinth, main door,
+window, compound wall, paving) inset in its corner (`workspace/themePictures.ts`). They are drawn with the same
+finishes and textures as the 3D view, by one small offscreen renderer, one at a time when the card first scrolls
+into view, kept for the visit, and the renderer is released when the queue is empty; without WebGL the card keeps
+its swatch strip. Every finish swatch is a square of the material's own photo (the scan as it is, or tinted by
+the finish's colour for tiles and paints), about 60 cm of material across, so tiles show their joints and wood
+its grain; pointing at one shows it larger with its name. A surface with no finish chosen shows its original
+material (`originalFinishes` in `design/resolve.ts`). Finishes keyed to a wall or opening carry a
 fingerprint, so a geometry edit that renumbers walls keeps them; ones whose object is gone are listed as stale
 (kept, not drawn).
 
@@ -150,15 +161,20 @@ higher settings:
   0.6 excluded) in the room you are in mirrors the room: the scene is drawn once more from the camera mirrored in
   the floor (half the screen's size, clipped at the floor, without a new shadow pass), and mixed into the floor's
   own finish by a Fresnel term, blurred more the rougher the finish.
-* **Soft shadows** (PCSS) that sharpen at contact and soften with distance, stronger ambient occlusion,
-  glossier stone, tile, metal and glass (`realism.ts`), bloom on lamps.
+* **Detailed textures.** Every photo-scanned finish switches to its 2k texture set (colour and relief at 2048 px,
+  roughness and an ambient-occlusion map at 1024 px) with 16x anisotropic filtering, loaded the first time
+  Realistic shows that finish and kept; back in Standard the 1k maps return at once (`setTextureDetail` in
+  `materials.ts`). The 2k tier is 25 MB in all, fetched only for the finishes in view.
+* **Soft shadows** (PCSS) that sharpen at contact and soften with distance, stronger ambient occlusion (wider and
+  softer outside, so eaves, sunshades, plinths and the corners of the house read), glossier stone, tile, metal
+  and glass (`realism.ts`), bloom only on lamps and the brightest glints (the sky and white walls stay clear).
 * **Panelled doors** (`doors.ts`). Every door leaf is drawn as a door modelled in Blender: an internal door with
   two raised panels and a chrome lever, the main door with six panels, a brass lever, a lock plate and a
   peephole. The model is fitted to the leaf's box by its slab (`fit` in the manifest, so the handles keep their
   size) and turned so the handle is at the free edge; its wood takes the door's finish from the design.
 
 A device with four cores or fewer, 4 GB of memory or less, or a frame rate that keeps dropping keeps all of this
-at a lower resolution (smaller reflections, half-resolution occlusion, fewer shadow samples), and the status
+at a lower resolution (smaller reflections, half-resolution occlusion, fewer shadow samples, the 1k textures), and the status
 line says "reduced". Both modes are rasterised real-time views, not path tracing; **Photo** is the separate
 path-traced still. The choice is saved with the design.
 
@@ -199,7 +215,9 @@ temporary directory, checks each file's MD5 against Poly Haven's, compresses mod
 textures, converts texture sets to WebP, keeps a 1k HDR for lighting plus a 4k WebP picture of each sky, and
 writes the manifest `assets.json` (model sizes, texture real-world sizes and mean colours, sun directions).
 `npm run assets -- sofa grass` rebuilds only the keys given. About 10 MB in all, loaded only when the 3D view
-is opened, and cached by the browser.
+is opened, and cached by the browser. `npm run assets -- --hd` (optionally with keys) builds the detailed tier for
+Realistic into `public/3d/textures/hd/` from Poly Haven's 2k files (also CC0, also MD5-checked) and records it as
+`hd` on each texture set in the manifest; a standard rebuild keeps those entries.
 
 **Blender fixtures and the character.** `npm run assets:blender` (`scripts/build_blender_assets.mjs`) runs
 Blender 4.2 headless on `blender/fixtures.py`, which models the WC, basin, hob, kitchen sink, split AC, geyser, the two door leaves
@@ -248,6 +266,12 @@ and the sky procedurally, so the view never waits on a download.
   from one point, and the floor mirror covers the floor of the room you are in, one room at a time.
 
 ## Changelog
+
+* **Outside, textures and pictures:** a Street view in Go to (the house from across the road at eye height);
+  2k texture sets with occlusion maps in Realistic; outdoor ambient occlusion and bloom tuned so the facade reads;
+  theme cards with a picture of the theme on a room and on the house front; finish swatches as the material's own
+  photo, a larger look on hover, and the original material where nothing is chosen. Tests for the 2k files and
+  the swap, the street framing, the theme pictures and their fallback, and the swatches.
 
 * **Realistic that looks different:** room-captured environment indoors, planar reflections on polished floors,
   PCSS soft shadows, stronger polish, Blender-modelled panelled doors that take the design's door finish; a slower
