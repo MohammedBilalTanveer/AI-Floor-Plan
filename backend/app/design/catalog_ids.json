@@ -163,6 +163,7 @@
  "models": [
   "aircon",
   "armchair",
+  "basin",
   "bedside",
   "bookshelf",
   "coffee_table",
@@ -170,14 +171,22 @@
   "cushions",
   "dining_chair",
   "diya",
+  "door_internal",
+  "door_main",
   "fan",
   "frame",
+  "fridge",
+  "geyser",
+  "hob",
+  "kitchen_sink",
   "pendant",
   "plant_large",
   "plant_small",
   "planter",
   "sofa",
+  "split_ac",
   "terrace_set",
-  "vase"
+  "vase",
+  "wc"
  ]
 }

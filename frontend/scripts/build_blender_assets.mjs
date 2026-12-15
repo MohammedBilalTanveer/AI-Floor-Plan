@@ -101,6 +101,8 @@ async function main() {
   manifest.models = Object.fromEntries(Object.entries(manifest.models).sort(([a], [b]) => a.localeCompare(b)));
   fs.writeFileSync(MANIFEST, JSON.stringify(manifest, null, 2) + "\n");
   fs.writeFileSync(path.join(OUT, "LICENSES.md"), licenses(manifest));
+  // the backend checks design documents against the model ids: keep its copy in step
+  execFileSync(process.execPath, [path.join(ROOT, "scripts", "sync_design_catalog.mjs")], { cwd: ROOT, stdio: "inherit" });
   for (const k of keys) console.log(`models/${k}`, `${(manifest.models[k].bytes / 1024).toFixed(0)} KB`, `${manifest.models[k].triangles} tris`);
   if (manifest.characters) console.log("characters/walker", `${(manifest.characters.walker.bytes / 1024).toFixed(0)} KB`, manifest.characters.walker.clips.join(","));
 }
