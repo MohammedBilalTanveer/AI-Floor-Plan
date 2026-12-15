@@ -151,6 +151,62 @@
       ],
       "bytes": 216748
     },
+    "door_internal": {
+      "source": "blender:door_internal",
+      "file": "/3d/models/door_internal.glb",
+      "min": [
+        -0.4,
+        0,
+        -0.0815
+      ],
+      "max": [
+        0.4,
+        2.03,
+        0.0815
+      ],
+      "bytes": 28248,
+      "triangles": 2788,
+      "fit": {
+        "min": [
+          -0.4,
+          0,
+          -0.0175
+        ],
+        "max": [
+          0.4,
+          2.03,
+          0.0175
+        ]
+      }
+    },
+    "door_main": {
+      "source": "blender:door_main",
+      "file": "/3d/models/door_main.glb",
+      "min": [
+        -0.5,
+        0,
+        -0.089
+      ],
+      "max": [
+        0.5,
+        2.1,
+        0.089
+      ],
+      "bytes": 71876,
+      "triangles": 7476,
+      "fit": {
+        "min": [
+          -0.5,
+          0,
+          -0.025
+        ],
+        "max": [
+          0.5,
+          2.1,
+          0.025
+        ]
+      }
+    },
     "fan": {
       "source": "ceiling_fan",
       "file": "/3d/models/fan.glb",

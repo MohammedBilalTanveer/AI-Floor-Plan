@@ -28,6 +28,7 @@ import type { BuiltModel, Layer, RoomInfo } from "./model";
 import { liftArrival, liftLanding, onFoot, outsideSpot, roomSpot, sideCompass, type Side, type Spot, stairArrival, type View } from "./navigation";
 import { type PhotoProgress, PhotoRenderer, SnapshotNow } from "./Photo";
 import { applyRealism, weakDevice } from "./realism";
+import { withDoorModels } from "./doors";
 import { type CameraPose, type FloorView, LAYER_TOGGLE, type Mode, type Quality, Scene, type Teleport, type Toggles, type WalkInput } from "./Scene";
 import { type CameraApi, CameraProbe } from "./workspace/CameraProbe";
 import { FloorBar } from "./workspace/FloorBar";
@@ -263,7 +264,10 @@ function Viewer({
   const resolve = useMemo(() => makeResolver(doc, shown.plan, edited), [doc, shown.plan, edited]);
   // furniture models draw themselves (see Scene); their boxes stand in where models are not drawn
   // (the street round the plot is drawn by the scene, a neighbour at a time, so one in the way can be hidden)
-  const merged = useMemo(() => mergeResolved(edited, edited.parts, resolve, cache.current!), [edited, resolve]);
+  // Realistic: the door leaves as the panelled doors modelled in Blender (see doors.ts)
+  const realistic = presentation === "realistic";
+  const drawn = useMemo(() => (realistic ? withDoorModels(edited) : edited), [realistic, edited]);
+  const merged = useMemo(() => mergeResolved(drawn, drawn.parts, resolve, cache.current!), [drawn, resolve]);
   const materials = useMemo(() => {
     for (const id of merged.materials) library.get(id);
     return library.all();
@@ -272,7 +276,6 @@ function Viewer({
   const light = useMemo(() => daylight(prefs.hour), [prefs.hour]);
   // Realistic presentation: the high settings whatever the quality chosen in Show, polished materials, bloom on
   // lamps; stepped down on a weak device or when frames get slow (see realism.ts)
-  const realistic = presentation === "realistic";
   const [reduced, setReduced] = useState(() => weakDevice());
   const quality: Quality = realistic ? (reduced ? "standard" : "high") : prefs.quality;
   const maxAniso = useRef(8);
@@ -315,7 +318,7 @@ function Viewer({
     setExportError(null);
     let scene: THREE.Scene | null = null;
     try {
-      scene = exportScene(edited, materials, layerOn, resolve);
+      scene = exportScene(drawn, materials, layerOn, resolve);
       const glb = await exportGlb(scene);
       const url = URL.createObjectURL(new Blob([glb], { type: "model/gltf-binary" }));
       const a = document.createElement("a");
@@ -641,7 +644,7 @@ function Viewer({
               onSelect?.(null);
             }}>
             <CameraProbe api={cameraApi} />
-            <Scene plan={shown.plan} model={edited} merged={merged} materials={materials} mode={mode} daylight={light} floorView={floorView}
+            <Scene plan={shown.plan} model={drawn} merged={merged} materials={materials} mode={mode} daylight={light} floorView={floorView}
               overlay={overlay?.(edited)}
               toggles={prefs.toggles} focus={focusStorey} selected={selectedRoom} inside={inside} unit={unit} quality={quality} realistic={realistic} reduced={reduced} resolve={resolve} resetKey={resetKey}
               walk={walk} view={view} teleport={teleport} onWalkRoom={setWalkRoom} photo={busy} pose={pose} onWalkStorey={setStorey}

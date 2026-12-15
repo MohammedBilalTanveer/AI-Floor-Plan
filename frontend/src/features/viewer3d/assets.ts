@@ -18,7 +18,11 @@ export type TextureKey = keyof typeof manifest.textures;
 export type SkyKey = keyof typeof manifest.skies;
 
 /** ``source``: the Poly Haven asset it was made from ("generated" when the build script drew it) */
-export interface ModelMeta { source: string; file: string; min: number[]; max: number[] }
+export interface ModelMeta {
+  source: string; file: string; min: number[]; max: number[];
+  /** the part fitted to a part's box, where it is not the whole model (a door's slab: its handles stand proud) */
+  fit?: { min: number[]; max: number[] };
+}
 export interface TextureMeta {
   source: string;
   /** metres covered by one copy of the texture */
@@ -145,7 +149,8 @@ export function useModels(keys: ModelKey[]): ReadonlyMap<ModelKey, GLTF> {
  * into the room. Copies share the model's geometry and materials. */
 export function placeModel(part: Part, gltf: GLTF): THREE.Object3D {
   const { key, yaw } = part.model!;
-  const { min, max } = MODEL_META[key];
+  // fitted by its slab where it has one (a door: the handles stand proud of the leaf, and keep their size)
+  const { min, max } = MODEL_META[key].fit ?? MODEL_META[key];
   const b = part.box;
   const [bx, by, bz] = [b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]];
   const [mx, my, mz] = [max[0] - min[0], max[1] - min[1], max[2] - min[2]];

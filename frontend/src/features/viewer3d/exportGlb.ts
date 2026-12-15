@@ -4,6 +4,7 @@
 // viewer is exported as that model when it has loaded (else as its box). Only the layers switched on in the
 // viewer are exported. It is a visualisation asset, not a BIM or construction model.
 
+import { dressDoor } from "./doors";
 import * as THREE from "three";
 import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter.js";
 import { loadedModel, placeModel } from "./assets";
@@ -64,7 +65,10 @@ export function exportScene(model: BuiltModel, materials: Record<string, THREE.M
     if (perPart) {
       for (const p of list) {
         const gltf = p.model ? loadedModel(p.model.key) : null;
-        if (gltf) g.add(named(placeModel(p, gltf), rename(p.name)));
+        if (!gltf) continue;
+        const placed = placeModel(p, gltf);
+        if (p.layer === "door") dressDoor(placed, matOf(resolve(p, s.storey)));
+        g.add(named(placed, rename(p.name)));
       }
     }
     scene.add(g);

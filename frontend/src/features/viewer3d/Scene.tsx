@@ -19,6 +19,7 @@ import type { Daylight } from "./daylight";
 import { onFoot, sideVectors, type Mode, type View } from "./navigation";
 import { NO_PHOTO } from "./Photo";
 import { RoomProbe } from "./RoomProbe";
+import { dressDoor } from "./doors";
 import { FloorMirror } from "./FloorMirror";
 import type { Resolver } from "./design/resolve";
 
@@ -223,7 +224,8 @@ export function Scene(p: SceneProps) {
               receiveShadow onClick={pick(m, s.storey)} />
           ))}
           {detailed(s.storey) ? (
-            <StoreyModels parts={modelParts.get(s.source) ?? []} materials={materials} onPick={(part) => pickPart(part, s.storey)} />
+            <StoreyModels parts={modelParts.get(s.source) ?? []} materials={materials} onPick={(part) => pickPart(part, s.storey)}
+              finish={(part) => materials[p.resolve ? p.resolve(part, s.storey) : part.material]} />
           ) : layerOn("furniture") && (merged.fallback.get(s.storey) ?? []).map((m) => (
             <mesh key={m.key} geometry={m.geometry} material={materials[m.material]} castShadow receiveShadow onClick={pick(m, s.storey)} />
           ))}
@@ -337,14 +339,18 @@ function HazeRing({ color }: { color: THREE.Color }) {
 }
 
 /** One storey's furniture models, each a copy fitted to its part; boxes stand in for models still loading. */
-function StoreyModels({ parts, materials, onPick }: {
+function StoreyModels({ parts, materials, onPick, finish }: {
   parts: Part[]; materials: Record<string, THREE.MeshStandardMaterial>; onPick: (part: Part) => (e: ThreeEvent<MouseEvent>) => void;
+  /** a door's finish on this storey (the door models take it in place of their own wood) */
+  finish?: (part: Part) => THREE.Material | undefined;
 }) {
   const gltfs = useModels(parts.map((x) => x.model!.key));
   const placed = useMemo(() => parts.flatMap((part) => {
     const g = gltfs.get(part.model!.key);
     return g ? [{ part, object: placeModel(part, g) }] : [];
   }), [parts, gltfs]);
+  // each door in its finish (again when the design changes it, without placing the models again)
+  for (const { part, object } of placed) if (part.layer === "door" && finish) dressDoor(object, finish(part));
   const waiting = useMemo(() => mergeParts(parts.filter((x) => !gltfs.has(x.model!.key))), [parts, gltfs]);
   useEffect(() => () => waiting.forEach((m) => m.geometry.dispose()), [waiting]);
   return (

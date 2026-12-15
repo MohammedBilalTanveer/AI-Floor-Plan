@@ -282,3 +282,60 @@ describe("Realistic indoors", () => {
     expect(mirrorFloors(model, 0, null, { tile_large: tile }, () => "tile_large")).toEqual([]);
   });
 });
+
+describe("Realistic doors", () => {
+  it("draws every door leaf as a Blender door, handle at its free edge, fitted to the leaf without squashing it", async () => {
+    const THREE = await import("three");
+    const { withDoorModels, yawToward } = await import("../features/viewer3d/doors");
+    const { MODEL_META } = await import("../features/viewer3d/assets");
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const v = new THREE.Vector3(1, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), yawToward(dx, dz));
+      expect(v.x).toBeCloseTo(dx, 6);
+      expect(v.z).toBeCloseTo(dz, 6);
+    }
+    const leaves = model.parts.filter((p) => p.layer === "door" && p.label === "Leaf");
+    expect(leaves.length).toBeGreaterThan(1);
+    const drawn = withDoorModels(model);
+    expect(drawn.parts.some((p) => p.layer === "door" && p.label === "Handle")).toBe(false);
+    const centre = (b: { min: number[]; max: number[] }) => new THREE.Vector3((b.min[0] + b.max[0]) / 2, 0, (b.min[2] + b.max[2]) / 2);
+    for (const leaf of leaves) {
+      const now = drawn.parts.find((p) => p.id === leaf.id)!;
+      expect(now.model?.key).toBe(leaf.name.includes("_MainDoor_") ? "door_main" : "door_internal");
+      // the model's handle edge (+x) points at where the handle was
+      const handle = model.parts.find((p) => p.label === "Handle" && p.id.startsWith(leaf.id.slice(0, leaf.id.lastIndexOf(":") + 1)))!;
+      const toHandle = centre(handle.box).sub(centre(leaf.box));
+      const edge = new THREE.Vector3(1, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), now.model!.yaw);
+      expect(edge.dot(toHandle)).toBeGreaterThan(0);
+      // fitted by the slab: the leaf's thickness is the slab's, near enough (the handles keep their size)
+      const fit = MODEL_META[now.model!.key].fit!;
+      const thick = Math.min(leaf.box.max[0] - leaf.box.min[0], leaf.box.max[2] - leaf.box.min[2]);
+      expect(thick / (fit.max[2] - fit.min[2])).toBeGreaterThan(0.6);
+      expect(thick / (fit.max[2] - fit.min[2])).toBeLessThan(1.6);
+      // still the same door: same id, room, plan reference and box, so picking and finishes are unchanged
+      expect(now.ref).toEqual(leaf.ref);
+      expect(now.box).toEqual(leaf.box);
+    }
+    expect(model.parts.some((p) => p.model?.key === "door_main" || p.model?.key === "door_internal")).toBe(false); // the model itself is untouched
+  });
+
+  it("gives a door model the door's finish, keeps its metal, and takes a new finish later", async () => {
+    const THREE = await import("three");
+    const { dressDoor, DOOR_WOOD } = await import("../features/viewer3d/doors");
+    const wood = new THREE.MeshStandardMaterial();
+    wood.name = DOOR_WOOD;
+    const metal = new THREE.MeshStandardMaterial();
+    metal.name = "Brass";
+    const group = new THREE.Group();
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(), wood);
+    const lever = new THREE.Mesh(new THREE.BoxGeometry(), metal);
+    group.add(slab, lever);
+    const teak = new THREE.MeshStandardMaterial();
+    const white = new THREE.MeshStandardMaterial();
+    dressDoor(group, teak);
+    expect(slab.material).toBe(teak);
+    expect(lever.material).toBe(metal);
+    dressDoor(group, white);
+    expect(slab.material).toBe(white);
+    expect(lever.material).toBe(metal);
+  });
+});

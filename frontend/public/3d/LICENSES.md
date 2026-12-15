@@ -21,6 +21,8 @@ free for any use, no attribution required.
 | models | cushions | [throw_pillows_01](https://polyhaven.com/a/throw_pillows_01) (Poly Haven) |
 | models | dining_chair | [dining_chair_02](https://polyhaven.com/a/dining_chair_02) (Poly Haven) |
 | models | diya | [brass_diya_lantern](https://polyhaven.com/a/brass_diya_lantern) (Poly Haven) |
+| models | door_internal | modelled for Planwright in Blender (`blender/fixtures.py`), original work |
+| models | door_main | modelled for Planwright in Blender (`blender/fixtures.py`), original work |
 | models | fan | [ceiling_fan](https://polyhaven.com/a/ceiling_fan) (Poly Haven) |
 | models | frame | [hanging_picture_frame_02](https://polyhaven.com/a/hanging_picture_frame_02) (Poly Haven) |
 | models | fridge | modelled for Planwright in Blender (`blender/fixtures.py`), original work |

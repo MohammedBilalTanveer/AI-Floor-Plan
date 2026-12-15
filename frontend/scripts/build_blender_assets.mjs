@@ -34,7 +34,7 @@ const TOOLS = path.resolve(REPO, "..", "_tools");
 const BLENDER = process.env.BLENDER ?? path.join(TOOLS, "blender-4.2.23-windows-x64", process.platform === "win32" ? "blender.exe" : "blender");
 const KENNEY = process.env.KENNEY ?? path.join(TOOLS, "kenney", "x");
 const CHARACTER = process.env.CHARACTER ?? "character-male-a";
-const FIXTURES = ["wc", "basin", "hob", "kitchen_sink", "split_ac", "geyser", "fridge"];
+const FIXTURES = ["wc", "basin", "hob", "kitchen_sink", "split_ac", "geyser", "fridge", "door_internal", "door_main"];
 const CLIPS = ["idle", "walk", "sprint"];
 
 const round = (v) => Math.round(v * 1e4) / 1e4;
@@ -46,6 +46,11 @@ async function fixtures(keys, tmp) {
   const log = execFileSync(BLENDER, ["--background", "--factory-startup", "--python", path.join(ROOT, "blender", "fixtures.py"), "--", raw, ...keys],
     { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 << 20 });
   const tris = Object.fromEntries([...log.matchAll(/^FIXTURE (\S+) .* triangles=(\d+)$/gm)].map((m) => [m[1], Number(m[2])]));
+  // a door's slab, to fit it to the leaf's box without squashing the handles that stand proud of it
+  const fit = Object.fromEntries([...log.matchAll(/^FIT (\S+) (.+)$/gm)].map((m) => {
+    const v = m[2].trim().split(/\s+/).map(Number);
+    return [m[1], { min: v.slice(0, 3).map(round), max: v.slice(3, 6).map(round) }];
+  }));
   const out = {};
   for (const key of keys) {
     const file = path.join(raw, `${key}.glb`);
@@ -58,7 +63,7 @@ async function fixtures(keys, tmp) {
     const dest = path.join(OUT, "models", `${key}.glb`);
     await io().write(dest, doc);
     out[key] = { source: `blender:${key}`, file: `/3d/models/${key}.glb`, min: min.map(round), max: max.map(round),
-      bytes: fs.statSync(dest).size, triangles: tris[key] ?? null };
+      bytes: fs.statSync(dest).size, triangles: tris[key] ?? null, ...(fit[key] ? { fit: fit[key] } : {}) };
   }
   return out;
 }

@@ -257,6 +257,95 @@ def fridge():
         box("Handle", (0.022, 0.03, z1 - z0), (w / 2 - 0.06, -d / 2 - 0.02, z0), dark(), bevel=0.006)
 
 
+# ---------------------------------------------------------------- doors (Realistic mode)
+#
+# A door leaf is built closed, upright, centred on x = 0 with its hinge edge at -x and the free edge (handle) at +x,
+# its faces towards -y and +y. Its wood is the material "DoorLeaf": the viewer swaps it for the finish the design gives
+# the door (teak, walnut, white enamel...), so the wood here only matters for the preview. Its UVs are in metres,
+# like the rest of the house, so the design's textures land at their real size.
+
+
+def door_wood():
+    return mat("DoorLeaf", (0.42, 0.26, 0.14), rough=0.45)
+
+
+def brass():
+    return mat("Brass", (0.78, 0.6, 0.3), rough=0.25, metal=1.0)
+
+
+def _lever(x, z, depth, material):
+    """A lever handle on a round rose, both faces of a leaf ``depth`` thick."""
+    for side in (-1, 1):
+        y = side * (depth / 2 + 0.004)
+        cylinder("Rose", 0.026, 0.008, (x, y, z), material, axis="Y", vertices=24)
+        cylinder("Neck", 0.009, 0.05, (x, side * (depth / 2 + 0.03), z), material, axis="Y", vertices=16)
+        box("Lever", (0.12, 0.018, 0.018), (x - 0.05, side * (depth / 2 + 0.055), z - 0.009), material, bevel=0.006)
+
+
+def _panels(width, height, depth, cols, rows, margin, rail, material):
+    """Raised panels with a mitred moulding round each, on both faces of the leaf."""
+    pw = (width - 2 * margin - (cols - 1) * rail) / cols
+    ph_total = height - 2 * margin - (rows - 1) * rail
+    weights = [1.0] * rows if rows != 2 else [1.6, 1.0]  # two rows: the upper panel taller, as on a typical leaf
+    unit = ph_total / sum(weights)
+    for side in (-1, 1):
+        z = margin
+        for r in range(rows - 1, -1, -1):  # from the bottom
+            ph = unit * weights[r]
+            for c in range(cols):
+                x = -width / 2 + margin + pw / 2 + c * (pw + rail)
+                y = side * (depth / 2 + 0.002)
+                # the panel's raised field, and a moulding (four bars) round it
+                box("Panel", (pw - 0.05, 0.006, ph - 0.05), (x, y + side * 0.001, z + 0.025), material, bevel=0.004)
+                for bx, by, bz, sx, sz in ((x, y, z, pw, 0.018), (x, y, z + ph - 0.018, pw, 0.018),
+                                           (x - pw / 2 + 0.009, y, z, 0.018, ph), (x + pw / 2 - 0.009, y, z, 0.018, ph)):
+                    box("Moulding", (sx, 0.012, sz), (bx, by + side * 0.002, bz), material, bevel=0.005)
+            z += ph + rail
+
+
+def _metre_uvs():
+    """UVs in metres on every DoorLeaf face: u along the leaf, v up on its faces, so the grain runs up the door."""
+    import bmesh
+    for o in bpy.data.objects:
+        if o.type != "MESH" or not any(m and m.name == "DoorLeaf" for m in o.data.materials):
+            continue
+        bm = bmesh.new()
+        bm.from_mesh(o.data)
+        uv = bm.loops.layers.uv.verify()
+        for f in bm.faces:
+            n = f.normal
+            ax = max(range(3), key=lambda i: abs(n[i]))
+            for loop in f.loops:
+                x, y, z = o.matrix_world @ loop.vert.co
+                loop[uv].uv = {0: (y, z), 1: (x, z), 2: (x, y)}[ax]
+        bm.to_mesh(o.data)
+        bm.free()
+
+
+def door_internal():
+    """An internal door leaf: two raised panels (the upper one taller) each side and a lever handle."""
+    w, h, d = 0.8, 2.03, 0.035
+    wood = door_wood()
+    box("Leaf", (w, d, h), (0, 0, 0), wood, bevel=0.003)
+    _panels(w, h, d, cols=1, rows=2, margin=0.11, rail=0.16, material=wood)
+    _lever(w / 2 - 0.065, 1.0, d, chrome())
+    _metre_uvs()
+
+
+def door_main():
+    """The main door leaf: heavier, six raised panels each side, a brass lever with a lock plate and a peephole."""
+    w, h, d = 1.0, 2.1, 0.05
+    wood = door_wood()
+    metal = brass()
+    box("Leaf", (w, d, h), (0, 0, 0), wood, bevel=0.004)
+    _panels(w, h, d, cols=2, rows=3, margin=0.12, rail=0.12, material=wood)
+    _lever(w / 2 - 0.075, 1.0, d, metal)
+    for side in (-1, 1):
+        box("LockPlate", (0.05, 0.006, 0.24), (w / 2 - 0.075, side * (d / 2 + 0.003), 0.86), metal, bevel=0.003)
+        cylinder("Peephole", 0.012, 0.012, (0, side * (d / 2 + 0.006), 1.55), metal, axis="Y", vertices=20)
+    _metre_uvs()
+
+
 FIXTURES = {
     "wc": wc,
     "basin": basin,
@@ -265,6 +354,8 @@ FIXTURES = {
     "split_ac": split_ac,
     "geyser": geyser,
     "fridge": fridge,
+    "door_internal": door_internal,
+    "door_main": door_main,
 }
 
 
@@ -287,6 +378,11 @@ def main():
             if o.type == "MESH":
                 o.data.calc_loop_triangles()
                 tris += len(o.data.loop_triangles)
+        leaf = bpy.data.objects.get("Leaf")
+        if leaf is not None:
+            # the slab a door model is fitted to (its handles stand proud of it), in glTF axes: x, z up -> y, -y -> z
+            xs, ys, zs = zip(*(leaf.matrix_world @ v.co for v in leaf.data.vertices))
+            print(f"FIT {key} {min(xs):.4f} {min(zs):.4f} {-max(ys):.4f} {max(xs):.4f} {max(zs):.4f} {-min(ys):.4f}")
         print(f"FIXTURE {key} {path} triangles={tris}")
 
 
