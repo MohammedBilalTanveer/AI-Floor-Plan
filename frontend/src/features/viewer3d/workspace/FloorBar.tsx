@@ -19,14 +19,16 @@ export function storeyName(s: number): string {
 
 const short = (s: number) => (s < 0 ? `B${-s}` : s === 0 ? "G" : String(s));
 
-export function FloorBar({ storeys, focus, onFocus, view, onView, disabled }: {
+export function FloorBar({ storeys, focus, onFocus, view, onView, disabled, disabledHint }: {
   storeys: Storey[];
   focus: number;
   onFocus: (storey: number) => void;
   view: FloorView;
   onView: (v: FloorView) => void;
-  /** walking and standing in a room draw every floor */
+  /** walking and standing in a room draw every floor; the Top view one */
   disabled?: boolean;
+  /** why the choice of floors shown is off */
+  disabledHint?: string;
 }) {
   return (
     <div className="flex flex-wrap items-center gap-2 border-t border-line bg-surface px-2 py-1.5">
@@ -45,7 +47,7 @@ export function FloorBar({ storeys, focus, onFocus, view, onView, disabled }: {
         })}
       </div>
       <span className="hidden text-2xs text-muted sm:inline">{storeyName(focus)}</span>
-      <div className={cx("ml-auto", disabled && "pointer-events-none opacity-50")} title={disabled ? "Walking and Interior always show every floor" : undefined}>
+      <div className={cx("ml-auto", disabled && "pointer-events-none opacity-50")} title={disabled ? disabledHint ?? "Walking and Interior always show every floor" : undefined}>
         <Segmented ariaLabel="Floors shown" size="sm" value={view} onChange={onView}
           options={FLOOR_VIEWS.map((f) => ({ value: f.value, label: f.label }))} />
       </div>

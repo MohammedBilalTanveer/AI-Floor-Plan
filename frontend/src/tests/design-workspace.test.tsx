@@ -15,7 +15,7 @@ import {
   alternativesFor, applyFurniture, checkPlacement, editPiece, footprint, pieceParts, piecesOf, removedPieces, SCALE_RANGE,
 } from "../features/viewer3d/design/furnishing";
 import { slotValueAt } from "../features/viewer3d/design/resolve";
-import { explodeLift, visibleStoreys } from "../features/viewer3d/Scene";
+import { explodeLift, floorViewFor, visibleStoreys } from "../features/viewer3d/Scene";
 import { dragOf } from "../features/viewer3d/workspace/DragOverlay";
 import { moveWallCommand } from "../features/viewer3d/workspace/GeometryTools";
 import { scopeOptions } from "../features/viewer3d/workspace/ScopePicker";
@@ -154,6 +154,16 @@ describe("floors shown and drag rules", () => {
     const lift = explodeLift(model, "explode", "exterior");
     expect(lift(1)).toBeGreaterThan(lift(0));
     expect(explodeLift(model, "explode", "walk")(1)).toBe(0);
+  });
+
+  it("the Top view is of one floor, whichever is chosen, on every floor; walking and Interior draw them all", () => {
+    for (const chosen of ["all", "upto", "current", "explode"] as const) {
+      expect(floorViewFor("top", chosen)).toBe("current");
+      expect(floorViewFor("walk", chosen)).toBe("all");
+      expect(floorViewFor("interior", chosen)).toBe("all");
+      expect(floorViewFor("exterior", chosen)).toBe(chosen);
+    }
+    for (const s of model.storeys) expect([...visibleStoreys(model, "top", s.storey, floorViewFor("top", "all"))]).toEqual([s.storey]);
   });
 
   it("furniture moves anywhere, a door slides along its wall, an inside wall moves across, an outside wall does not", () => {
@@ -404,5 +414,31 @@ describe("furniture models in the finish the design gives them", () => {
       for (const m of json.materials ?? []) if (m.name) names.add(m.name);
     }
     for (const n of DRESSED_MATERIALS) expect(names, n).toContain(n);
+  });
+});
+
+describe("the Top view camera", () => {
+  it("starts straight down with north up, turns a quarter at a time and tilts without losing its turn", async () => {
+    const THREE = await import("three");
+    const { TOP, topCameraPosition } = await import("../features/viewer3d/CameraRigs");
+    const target = new THREE.Vector3(5, 3, -4);
+    const flat = topCameraPosition(target, TOP.flat, 0, 60).sub(target);
+    // straight down, a hair to the south (+z), so north (-z) is at the top of the screen
+    expect(flat.y).toBeCloseTo(60, 2);
+    expect(flat.x).toBeCloseTo(0, 6);
+    expect(flat.z).toBeGreaterThan(0);
+    // a quarter turn swings that hair to the east or west, keeping the camera over the floor
+    const turned = topCameraPosition(target, TOP.flat, Math.PI / 2, 60).sub(target);
+    expect(Math.abs(turned.x)).toBeGreaterThan(0);
+    expect(turned.z).toBeCloseTo(0, 6);
+    // tilted: down at 55° from straight down, still from the side it was turned to
+    const tilted = topCameraPosition(target, TOP.tilted, Math.PI / 2, 60).sub(target);
+    expect(Math.acos(tilted.y / 60)).toBeCloseTo(TOP.tilted, 6);
+    expect(Math.sign(tilted.x)).toBe(Math.sign(turned.x));
+    expect(tilted.z).toBeCloseTo(0, 6);
+    // zooms well in and out of the fitted plan, and never tilts down to the horizon
+    expect(TOP.maxZoom).toBeGreaterThanOrEqual(8);
+    expect(TOP.minZoom).toBeLessThan(1);
+    expect(TOP.maxTilt).toBeLessThan(Math.PI / 2);
   });
 });

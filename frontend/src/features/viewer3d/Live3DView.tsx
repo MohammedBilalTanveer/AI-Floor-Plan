@@ -5,7 +5,7 @@ import { PerformanceMonitor, SoftShadows } from "@react-three/drei";
 import { Canvas } from "@react-three/fiber";
 import { Bloom, EffectComposer, N8AO } from "@react-three/postprocessing";
 import {
-  ArrowUpDown, Bookmark, Box as BoxIcon, Camera, ChevronsDown, ChevronsUp, Download, Eye, Footprints, LogOut, Map as MapIcon, MapPin, Maximize2, Minimize2, Moon, Palette, PersonStanding, RotateCcw, Scissors, Sofa, SquareDashed, Sun as SunIcon, X,
+  ArrowUpDown, Bookmark, Box as BoxIcon, Camera, ChevronsDown, ChevronsUp, Download, Eye, Footprints, LogOut, Map as MapIcon, MapPin, Maximize2, Minimize2, Moon, Palette, PersonStanding, RotateCcw, RotateCw, Scissors, Sofa, SquareDashed, Sun as SunIcon, X, ZoomIn, ZoomOut,
 } from "lucide-react";
 import { Component, type ReactNode, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { NeutralToneMapping } from "three";
@@ -29,7 +29,7 @@ import { liftArrival, liftLanding, onFoot, outsideSpot, roomSpot, sideCompass, t
 import { type PhotoProgress, PhotoRenderer, SnapshotNow } from "./Photo";
 import { applyRealism, weakDevice } from "./realism";
 import { withDoorModels } from "./doors";
-import { type CameraPose, type FloorView, LAYER_TOGGLE, type Mode, type Quality, Scene, type Teleport, type Toggles, type WalkInput } from "./Scene";
+import { type CameraPose, floorViewFor, type FloorView, LAYER_TOGGLE, type Mode, type Quality, Scene, type Teleport, type Toggles, type TopAction, type TopCommand, type WalkInput } from "./Scene";
 import { type CameraApi, CameraProbe } from "./workspace/CameraProbe";
 import { FloorBar } from "./workspace/FloorBar";
 import { ActionButtons, Joystick, useTouchUI } from "./TouchControls";
@@ -67,7 +67,7 @@ export interface Live3DViewProps {
 
 const MODES: { value: Mode; label: string; icon: ReactNode; hint: string }[] = [
   { value: "exterior", label: "Exterior", icon: <BoxIcon className="h-3.5 w-3.5" />, hint: "Drag to orbit · right-drag to pan · scroll to zoom · Go to: any side" },
-  { value: "top", label: "Top", icon: <SquareDashed className="h-3.5 w-3.5" />, hint: "Plan view of the floor in focus, north up · drag to pan · scroll to zoom" },
+  { value: "top", label: "Top", icon: <SquareDashed className="h-3.5 w-3.5" />, hint: "One floor from above · drag to pan · scroll to zoom where you point · right-drag (or the buttons) to turn and tilt" },
   { value: "interior", label: "Interior", icon: <Sofa className="h-3.5 w-3.5" />, hint: "Standing in a room · drag to look around · scroll to zoom · Go to: another room" },
   { value: "cutaway", label: "Cutaway", icon: <Scissors className="h-3.5 w-3.5" />, hint: "Floors above hidden, walls cut at 1.2 m · drag to orbit" },
   { value: "walk", label: "Walk", icon: <Footprints className="h-3.5 w-3.5" />, hint: "Drag to look around · W A S D or the joystick to walk · ← → to turn · E for the lift or stairs · Shift to run" },
@@ -203,6 +203,9 @@ function Viewer({
   const [mode, setMode] = useState<Mode>("exterior");
   const [focus, setFocus] = useState(level);
   const [resetKey, setResetKey] = useState(0);
+  // the Top view's zoom / turn / tilt buttons, passed to its camera
+  const [topCommands, setTopCommands] = useState<TopCommand[]>([]);
+  const top = (action: TopAction) => setTopCommands((cs) => [...cs.slice(-15), { action, n: (cs[cs.length - 1]?.n ?? 0) + 1 }]);
   const [lost, setLost] = useState(false);
   const [menu, setMenu] = useState<"go" | "show" | "time" | "views" | null>(null);
   const cameraApi = useRef<CameraApi | null>(null);
@@ -298,7 +301,8 @@ function Viewer({
   };
   const openMenu = (m: "go" | "show" | "time" | "views") => setMenu((cur) => (cur === m ? null : m));
   useEffect(() => { onStorey?.(focusStorey); }, [focusStorey, onStorey]);
-  const floorView: FloorView = onFoot(mode) || mode === "interior" ? "all" : prefs.floorView;
+  // the Top view is of one floor, the one chosen; walking and standing in a room draw every floor
+  const floorView: FloorView = floorViewFor(mode, prefs.floorView);
   // looking at the house from outside (orbit views), not standing in it
   const outdoors = mode !== "interior" && !onFoot(mode);
   const saveView = () => {
@@ -655,7 +659,7 @@ function Viewer({
             <CameraProbe api={cameraApi} />
             <Scene plan={shown.plan} model={drawn} merged={merged} materials={materials} mode={mode} daylight={light} floorView={floorView}
               overlay={overlay?.(edited)}
-              toggles={prefs.toggles} focus={focusStorey} selected={selectedRoom} inside={inside} unit={unit} quality={quality} realistic={realistic} reduced={reduced} resolve={resolve} resetKey={resetKey}
+              toggles={prefs.toggles} focus={focusStorey} selected={selectedRoom} inside={inside} unit={unit} quality={quality} realistic={realistic} reduced={reduced} resolve={resolve} resetKey={resetKey} topCommands={topCommands}
               walk={walk} view={view} teleport={teleport} onWalkRoom={setWalkRoom} photo={busy} pose={pose} onWalkStorey={setStorey}
               selection={selection} onPickObject={(sel) => {
                 if (!sel && (mode === "interior" || onFoot(mode))) return;
@@ -699,6 +703,32 @@ function Viewer({
               <SnapshotNow onDone={(jpeg) => setPhoto((p) => ({ phase: "done", jpeg, note: p?.phase === "snapshot" ? p.note : null }))} />
             )}
           </Canvas>
+        )}
+
+        {/* the Top view: which floor (each floor has its own plan from above) and the camera's buttons */}
+        {mode === "top" && !lost && !busy && (
+          <>
+            {storeys.length > 1 && (
+              <div role="radiogroup" aria-label="Floor seen from above" className="absolute left-3 top-3 flex flex-col gap-1 rounded-lg border border-line bg-surface/95 p-1 text-xs shadow">
+                {[...storeys].reverse().map((s) => (
+                  <button key={s.storey} type="button" role="radio" aria-checked={s.storey === focusStorey} onClick={() => setStorey(s.storey)}
+                    className={cx("rounded-md px-2.5 py-1 text-left font-medium", s.storey === focusStorey ? "bg-accent text-white" : "hover:bg-sunken")}>
+                    {storeyName(s.storey)}
+                  </button>
+                ))}
+              </div>
+            )}
+            <div role="group" aria-label="Top view camera" className="absolute right-3 top-3 flex flex-col gap-1 rounded-lg border border-line bg-surface/95 p-1 shadow">
+              <button type="button" onClick={() => top("zoom-in")} aria-label="Zoom in" title="Zoom in (or scroll where you want to look)" className="rounded-md p-1.5 hover:bg-sunken"><ZoomIn className="h-4 w-4" /></button>
+              <button type="button" onClick={() => top("zoom-out")} aria-label="Zoom out" title="Zoom out" className="rounded-md p-1.5 hover:bg-sunken"><ZoomOut className="h-4 w-4" /></button>
+              <span className="mx-1 border-t border-line" aria-hidden />
+              <button type="button" onClick={() => top("turn-left")} aria-label="Turn left 90°" title="Turn the plan 90° (or right-drag)" className="rounded-md p-1.5 hover:bg-sunken"><RotateCcw className="h-4 w-4" /></button>
+              <button type="button" onClick={() => top("turn-right")} aria-label="Turn right 90°" title="Turn the plan 90° the other way" className="rounded-md p-1.5 hover:bg-sunken"><RotateCw className="h-4 w-4" /></button>
+              <span className="mx-1 border-t border-line" aria-hidden />
+              <button type="button" onClick={() => top("tilt")} aria-label="Tilt to see in 3D" title="Tilt: see the floor's walls and furniture in 3D (or right-drag up and down)" className="rounded-md px-1.5 py-1 text-2xs font-semibold hover:bg-sunken">3D</button>
+              <button type="button" onClick={() => top("flat")} aria-label="Look straight down" title="Straight down, like the 2D plan" className="rounded-md px-1.5 py-1 text-2xs font-semibold hover:bg-sunken">2D</button>
+            </div>
+          </>
         )}
 
         {/* the minimap: where you are and which way you look */}
@@ -845,8 +875,9 @@ function Viewer({
       </div>
 
       {storeys.length > 1 && (
-        <FloorBar storeys={storeys} focus={focusStorey} onFocus={setStorey} view={prefs.floorView}
-          onView={(v) => setPrefs((p) => ({ ...p, floorView: v }))} disabled={onFoot(mode) || mode === "interior"} />
+        <FloorBar storeys={storeys} focus={focusStorey} onFocus={setStorey} view={mode === "top" ? floorViewFor(mode, prefs.floorView) : prefs.floorView}
+          onView={(v) => setPrefs((p) => ({ ...p, floorView: v }))} disabled={onFoot(mode) || mode === "interior" || mode === "top"}
+          disabledHint={mode === "top" ? "The Top view shows one floor at a time: choose it here or on the view" : undefined} />
       )}
 
       {/* status */}

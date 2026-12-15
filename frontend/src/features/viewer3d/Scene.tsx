@@ -15,7 +15,7 @@ import { boxesGeometry, type MergedMesh, mergeParts, partAt } from "./mesh";
 import type { MergedScene } from "./design/merge";
 import { partsOfSelection, type SceneSelection, selectionOf } from "./identity";
 
-import { CameraRig, type Teleport, type WalkInput } from "./CameraRigs";
+import { CameraRig, type Teleport, type TopCommand, type WalkInput } from "./CameraRigs";
 import type { Daylight } from "./daylight";
 import { onFoot, sideVectors, type Mode, type View } from "./navigation";
 import { NO_PHOTO } from "./Photo";
@@ -27,7 +27,7 @@ import type { Resolver } from "./design/resolve";
 
 export type { Mode, View } from "./navigation";
 export { framing } from "./navigation";
-export type { Teleport, WalkInput } from "./CameraRigs";
+export type { Teleport, TopAction, TopCommand, WalkInput } from "./CameraRigs";
 /** low: phones and old laptops (no ambient occlusion, smaller shadows, furniture models on the floor in focus only) */
 export type Quality = "low" | "standard" | "high";
 
@@ -54,6 +54,12 @@ export const LAYER_TOGGLE: Record<Layer, keyof Toggles | null> = {
 /** Which floors are drawn: all of them, those up to the floor in focus, the floor in focus only, or all of them pulled
  * apart vertically (exploded) so every floor can be seen at once. */
 export type FloorView = "all" | "upto" | "current" | "explode";
+
+/** The floors drawn in a mode, given the choice on the floor bar: walking and standing in a room draw every floor; the
+ * Top view one floor, the one in focus (each floor has its own view from above); the other views as chosen. */
+export function floorViewFor(mode: Mode, chosen: FloorView): FloorView {
+  return onFoot(mode) || mode === "interior" ? "all" : mode === "top" ? "current" : chosen;
+}
 
 /** Storeys drawn in a mode: everything outside; up to the floor in focus when looking into it (or as ``floorView`` asks). */
 export function visibleStoreys(model: BuiltModel, mode: Mode, focus: number, floorView: FloorView = "all"): Set<number> {
@@ -104,6 +110,8 @@ export interface SceneProps {
   pose?: MutableRefObject<CameraPose>;
   /** bumped to frame the building again */
   resetKey: number;
+  /** the Top view's zoom / turn / tilt buttons pressed so far */
+  topCommands?: TopCommand[];
   /** which floors are drawn (all, up to the floor in focus, that floor only, pulled apart) */
   floorView?: FloorView;
   /** drawn over the scene in the selected storey's frame (drag previews and handles) */
@@ -260,7 +268,7 @@ export function Scene(p: SceneProps) {
       {p.overlay && !p.photo && <group position={[0, lift(p.selection?.storey ?? focus), 0]}>{p.overlay}</group>}
       {toggles.labels && !p.photo && mode === "exterior" && <SizeLabels model={model} roadSide={p.plan.plot.road_side} unit={p.unit} />}
       <CameraRig model={model} plan={p.plan} mode={mode} focus={focus} selected={p.inside} resetKey={p.resetKey} view={p.view}
-        walk={p.walk} teleport={p.teleport} onRoom={p.onWalkRoom} onStorey={p.onWalkStorey} />
+        topCommands={p.topCommands} walk={p.walk} teleport={p.teleport} onRoom={p.onWalkRoom} onStorey={p.onWalkStorey} />
       {import.meta.env.DEV && <DebugHook model={model} />}
     </>
   );

@@ -52,7 +52,7 @@ previous model stays on screen marked "updating".
 | View | What it does |
 |---|---|
 | Exterior | Orbit / pan / zoom round the whole building, framed from the road |
-| Top | Orthographic plan of the floor in focus, north up, walls cut at 1.4 m |
+| Top | One floor at a time (the floor picker on the view, or the floor bar), orthographic, walls cut at 1.4 m. Starts straight down with north up; drag to pan, scroll to zoom to the pointer (½× to 16× the fitted plan), right-drag to turn and tilt (up to 80°), or the on-screen buttons: zoom in / out, turn 90° either way, **3D** (tilt 55°) and **2D** (straight down). Another floor keeps the zoom, turn and tilt; Reset frames the plot north up again |
 | Interior | Standing in the corner of a room with the most room round it, a wide 62° lens as interior photographs use: drag to look round *in place* (the camera never leaves the room), scroll to zoom the lens. Clicking around highlights rooms without moving you; **Go to** moves you to another room |
 | Cutaway | Floors above the focus hidden, its walls cut at 1.2 m, roof and ceilings off |
 | Character | Third person: a Kenney Mini Characters figure (CC0, 1.3 m: its cartoon proportions made it door-sized at 1.7 m; idle / walk / run clips) walks the same routes as Walk: walls, furniture, doorways, stairs, Go to, the lift and the E key. W A S D move relative to the camera, ← → turn the camera, Shift runs, drag orbits round the character, scroll zooms (1.4–7 m). The camera comes in front of walls and furniture, rises to look past the head in tight spots, stays under the ceiling and fades the character when right behind it (`CharacterRig.tsx`). Exit walkthrough leaves it |
