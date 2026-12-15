@@ -78,3 +78,21 @@ def test_plans_that_differ_only_in_exact_anchor_deviation_are_both_options(stack
     assert selection_tier(a) == selection_tier(b)
     picked = select_final([a, b], 3)
     assert {id(c) for c in picked if c.group == "main"} == {id(a), id(b)}
+
+
+def test_a_flat_planned_alone_is_not_ranked_on_its_flaws(stacked):
+    """An apartment plans each flat on its own first. Alone, a flat's entry hall can read as excess passage that the
+    finished building does not have; ranking flats on that flaw dropped the flat with the south-east kitchen and the
+    building's lead fell from Vastu 62.0 to 25.4. Flats are judged on the finished building instead."""
+    from app.domain.footprint import Entrance, FootprintSpec
+    from app.domain.metrics import Deficiency
+    from app.planning.selection import flaw_tier
+
+    c = stacked.candidates[0].model_copy(deep=True)
+    c.vastu.anchors.ranking_active = True
+    c.metrics.deficiencies = [*c.metrics.deficiencies,
+                              Deficiency(code="CIRCULATION_EXCESS", severity="major", message="29% passages", level=0)]
+    assert flaw_tier(c) == len(c.metrics.major) >= 1  # a house: its flaws rank it
+    c.plan.plot = c.plan.plot.model_copy(update={"context": FootprintSpec(sides={"south": "corridor"},
+                                                                          entrances=[Entrance(direction="south")])})
+    assert flaw_tier(c) == 0  # one flat of a building: judged once it is joined to the corridor

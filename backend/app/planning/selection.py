@@ -159,9 +159,17 @@ def flaw_tier(c: Candidate) -> int:
     """Anchor-first ranking's first key: major layout flaws (passages taking half the floor, stairs reached through a
     bedroom ...). A plan that does not work never outranks one that does because it meets more anchors; it can still be
     shown after it. 0 when the profile does not rank by anchors (strict Vastu weighs flaws in rank_tier instead)."""
-    if not anchors_active(c) or c.metrics is None:
+    if not anchors_active(c) or c.metrics is None or _one_flat_of_a_building(c):
         return 0
     return len(c.metrics.major)
+
+
+def _one_flat_of_a_building(c: Candidate) -> bool:
+    """A flat planned on its own before it is joined to an apartment's corridor (its footprint has a corridor side).
+    Its flaws are judged on the finished building: alone, the flat's entry hall can read as excess passage that the
+    building does not have."""
+    ctx = c.plan.plot.context
+    return ctx is not None and "corridor" in ctx.sides.values()
 
 
 def selection_tier(c: Candidate) -> tuple:
