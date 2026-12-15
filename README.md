@@ -155,7 +155,8 @@ prompt + form ─► parse (OpenAI ▸ Ollama ▸ rule parser) ─► fill the f
 - **Profiles** (`backend/app/rules/vastu_profiles/`):
   - `vastu-planwright-priority` — **the default for new plans.** Three critical anchors: **main entrance NE,
     kitchen SE, master bedroom SW**. Options are ranked anchors first (feasible anchors missed, then their deviation),
-    then strict Vastu breaks, then score; a major layout flaw counts like a missed anchor. Every option carries an
+    then strict Vastu breaks, then score; a valid plan with a major layout flaw (a passage taking half the floor) is
+    ranked below every plan without one, whatever its Vastu. Every option carries an
     anchor report (target, actual zone, entrance pada, reachable from the road or not, exact / compromise / not met /
     infeasible) and a label: *Exact Vastu Anchor Match*, *Anchor Compromise*, *Best Feasible Layout* or *Functional
     Alternative*. The door's zone decides its grade; a good pada only breaks ties.
@@ -169,7 +170,13 @@ prompt + form ─► parse (OpenAI ▸ Ollama ▸ rule parser) ─► fill the f
 - **AI-guided Vastu placement** (on the results page, beside free placement): a model (or the built-in rules without
   a key) proposes a zone strategy for the rooms; it is validated (zones only, rooms from the brief, anchors fixed to
   their targets, areas clamped), the user reviews and accepts it, and the deterministic engine plans it with the
-  priority profile. The guided job shows recommended against actual and can be rated.
+  priority profile. The brief the model sees carries feasibility the application computed (zone sizes, each room's
+  minimum size, which anchors the road can reach or a zone can hold); a recommendation for a floor the brief does not
+  have, a duplicate, a wanted-and-avoided zone or a tampered anchor is corrected and said, and known conflicts carry
+  codes. The guided job shows recommended against actual room by room, per floor and per home, measured in each
+  home's own grid with a share threshold. **Compare with normal generation** plans the same brief without the
+  strategy (same profile, strength and time) and credits the AI only when the guided plan is better with no
+  functional regression (improved / no difference / mixed / worse). Feedback records the measured outcome.
 - After a job: "changes that would meet Vastu better" (tested), and a *ceiling* note when another ground-floor
   arrangement could break fewer rules.
 
@@ -178,7 +185,7 @@ prompt + form ─► parse (OpenAI ▸ Ollama ▸ rule parser) ─► fill the f
 | Area | Supported now |
 |---|---|
 | Plot | Rectangle or irregular (corner points; the house follows an L / T / U / Z shape when that gains enough area, else the largest rectangle after setbacks, the rest stays open), feet or metres, optional setbacks; corner plots can have a side door on the second road |
-| House types | **Independent** house (one floor, or several with a common stair lobby so every floor's home has its own door); **duplex / triplex** (one home over 2 / 3 floors, inside staircase); **stilt** (open parking floor with an entrance lobby + stair core, the homes above; narrow stilt plots get a gated stilt with the stair at the back); **flats per floor** (a separate flat on each floor off a common lobby); **twin / semi-detached** (one home planned against a party wall, the other mirrored or repeated, Vastu graded per home); **apartment buildings** as a concept (see below) |
+| House types | **Independent** house (one floor, or several with a common stair lobby so every floor's home has its own door); **duplex / triplex** (one home over 2 / 3 floors, inside staircase); **stilt** (open parking floor with an entrance lobby + stair core, the homes above; narrow stilt plots get a gated stilt with the stair at the back); **flats per floor** (a separate flat on each floor off a common lobby, each floor its own program, e.g. 2BHK / 1BHK / 3BHK; a copy of the floor below only when asked for, `same_as`); **twin / semi-detached** (both homes alike: one home planned against a party wall, the other mirrored or repeated; or **each home its own rooms**, e.g. a 2BHK beside a 1BHK, via `units` — each planned on its share of the frontage, one party wall with no opening, its own road entrance, rooms labelled "(A)"/"(B)", Vastu graded per home); **apartment buildings** as a concept (see below) |
 | Apartment buildings | 2–8 flats per floor, up to G+39, over stilt parking. One typical floor plan stands for every floor: a row of flats on the road side, a common corridor, and a rear row of flats with the core (lift lobby, lifts, staircase, a fire-escape staircase above 15 m, services). Each distinct flat is planned once by the house planner and copied or mirrored; every flat gets one front door off the corridor. Lifts follow the height (forced from G+4, about one per 40 flats, two from G+10). Area statement on screen and in the PDF. Concept only: no structural grid, fire approval, FAR / height rules, podium or basement |
 | Floors | Houses 1–6 (up to G+5; apartment buildings up to G+39), a dog-leg stair and an optional home lift pinned at the same position on every floor; floors with the same rooms reuse the layout below |
 | Basement | **Below ground**: retaining walls, the stair (and lift) continue down; for **storage** (spare space becomes open storage; habitable rooms get a daylight warning) or **parking** (cars by a **car lift** from the road-side parking — no ramp is drawn). **At ground level** on an independent / duplex / triplex house: the house becomes a stilt house (parking or storage on the ground floor, the home moves up a storey) |
@@ -243,7 +250,9 @@ as the AI recommendations table, are created at start-up). Production values are
 
 Concept plans only (no structure, MEP, fire or bye-law checks; Vastu is a configurable preference, not an authority).
 Plans on small plots (15×30, 20×40 ft) rarely fit a stair, parking and several bedrooms; twin houses need a plot of
-about 33 ft or more; duplex and twin homes rarely reach all three critical anchors at once. In the 3D workspace,
+about 33 ft or more; duplex and twin homes rarely reach all three critical anchors at once. A twin's frontage share
+can be set through the API (`units[].share_pct`) but not yet in the form; twin homes must have the same number of
+floors. Rooms in the AI comparison are graded on the guided plan's first option. In the 3D workspace,
 doors and windows are parametric (not modelled), geometry moves are limited to what the edit commands allow and are
 refused rather than adapted, and the Realistic presentation is rasterised, not path-traced
 (`frontend/src/features/viewer3d/README.md`). The open bug and issue

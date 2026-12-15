@@ -1,12 +1,29 @@
 # Test matrix
 
-| Case ID | Requirement | Old behavior | Expected behavior | Test path | Command | Baseline result | Evidence | Notes |
+Every result below was produced in this checkout. "Baseline" rows are from Phase 0 (starting SHA); "final" rows are from the final code (`584ebd5` plus this docs commit, which changes no code).
+
+| case_id | requirement | old_behavior | expected_behavior | test_path | command | result | evidence | notes |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| FE | Existing React UI | Existing tests | Preserve behavior | frontend/src/tests | npm test | 146 passed, 1 skipped | 24 files, 64.38 s | Reference picture suite conditionally skipped. |
-| WEB | Type checking, lint, build | Existing production app | Build successfully | frontend | npm run lint and npm run build | PASS | 2402 modules transformed | Chunk size warning. |
-| E2E | Form, generation, AI, drawing, 3D, GLB and PDF | Existing workflows | Complete in Chromium | frontend/e2e | npm run test:e2e -- --workers=1 | 3 passed | 4.0 min | Local in-memory authentication. |
-| MATRIX | Orientation and geometry | 20 successful leads | Independently valid saved candidates | docs/upgrade-audit/cases.json | python docs/upgrade-audit/replay.py OUTPUT | 57/57 returned options valid | before.jsonl | 10 s shared budget. |
-| AI | Recommendations and output | Two ties, one mixed score change | Measure with identical limits | docs/upgrade-audit/guidance_bench.py | python docs/upgrade-audit/guidance_bench.py OUTPUT | Three pairs | ai-before.json | Rules provider. |
-| FLAT | Three separate flat programs | Generates 2/1/3 on larger budget | Counts match every level | separate-2-1-3 in cases.json | replay.run(case,120) | Three valid options | separate-baseline-120s.json | 120.47 s. |
-| DOOR | Partial final door interval | Centre x=5950 on N | Choose legal NE x>=6000 | test_door_regression.py, scratch baseline | python -m pytest -q .scratch/upgrade-baseline/test_door_regression.py | 1 failed | Expected NE, got N | New red regression. |
-| BE | Entire backend suite | Baseline | Preserve existing behavior | backend/app/tests | python -m pytest -o addopts= -v --durations=15 | 596 passed, 5 skipped, 2 warnings | 3024.65 s | SQLite plan store. |
+| FE | Existing React UI | 146 passed, 1 skipped (baseline) | Preserve behavior, cover new UI | frontend/src/tests | `npm test` | Final: 33 files, 238 passed, 1 skipped | 56.5 s | Includes the AI panel (6) and quick-plan form (8) tests. |
+| WEB | Type checking, lint, build | PASS (baseline) | Build successfully | frontend | `npm run lint`, `npm run build` | Final: PASS | 2432 modules transformed, 17.1 s | Existing chunk-size warning. |
+| E2E | Form, generation, AI, drawing, 3D, GLB and PDF | 3 passed (baseline) | Complete in Chromium | frontend/e2e | `npm run test:e2e -- --workers=1` | Final: 3 passed | 2.7 min | Local in-memory authentication. |
+| BE | Entire backend suite | 596 passed, 5 skipped (baseline) | Preserve existing behavior | backend/app/tests | `.venv/Scripts/python -m pytest -o addopts= -q` | Final: 680 passed, 5 skipped, 0 failed | 3366 s, idle laptop | SQLite plan store. An earlier run failed 22 (20 = P5, 2 = time-limited tests slowed by checks run alongside; both pass alone, 79 s and 10 s). |
+| V1 | Door centre in a short last interval | Centre x=5950 on N | Choose legal NE x>=6000 | backend/app/tests/test_anchor_priority.py | `pytest app/tests/test_anchor_priority.py` | Pass | Baseline red regression now green | Phase 1. |
+| V2 | Retention keeps the best anchor placement | Duplicates judged on zones only | Keep one per (family, exact anchors) | test_anchor_priority.py, test_zone_assign.py | `pytest` on both files | Pass | corpus `open-kitchen` 2/3 → 3/3 | Phase 1. |
+| P1 | No needless passage (user's "house one") | Passage plan led (privacy summed per building) | Bedroom and kitchen off the living room leads; passage plan still offered | backend/app/tests/test_privacy_passage.py | `pytest app/tests/test_privacy_passage.py` | 6 passed | lead has no passage | Phase 1. |
+| P2 | A plan that does not work never leads on anchors | 30x40-south lead with half-floor passages | Flaws ranked before anchors | test_privacy_passage.py, corpus | `replay.py` | Pass | 44.9 → 5.0 m² unjustified | Trade: one anchor. |
+| P3 | Option grouping | Duplex lost its best plan (69.6) | Coarse groups, exact deviation orders inside | test_privacy_passage.py::test_plans_that_differ_only_in_exact_anchor_deviation_are_both_options | `pytest -k deviation` | Pass | duplex leads with 69.6 again | Found by the gates. |
+| P4 | Apartment flats | Lead fell 62.0 → 25.4 | Flats judged on the finished building | test_privacy_passage.py::test_a_flat_planned_alone_is_not_ranked_on_its_flaws | `pytest -k flat_planned_alone` | Pass (fails without the fix) | apartment lead 62.0 again | Found by the gates. |
+| P5 | Seed preview | 20 seed tests TypeError | Stand-in accepts new keywords | backend/app/tests/test_seeds.py | `pytest app/tests/test_seeds.py` | 35 passed | — | Found by the full suite. |
+| T2 | Open kitchen graded everywhere | Twins and renames lost the kitchen anchor | Worktop stored and graded | test_anchor_priority.py | `pytest app/tests/test_anchor_priority.py` | Pass | corpus `open-kitchen` | Phase 1. |
+| AI1 | Recommendation for a missing floor | Level 6 accepted on a one-floor brief | Moved or dropped with a note | backend/app/tests/test_ai_vastu_feasibility.py | `pytest app/tests/test_ai_vastu_feasibility.py` | 20 passed | — | Phase 2. |
+| AI2 | Comparison per room, per home | One building frame, max over rooms | Each room in its own home frame, with threshold | test_ai_vastu_feasibility.py | as above | Pass | — | Phase 2. |
+| AI3 | Measured uplift against normal generation | Not measured | Baseline job, uplift, 409 before acceptance, idempotent | test_ai_vastu_feasibility.py, aiVastuGuided.test.tsx | as above, `npm test` | Pass | ai-after.json | Rules provider shows no uplift on the 3 pairs. |
+| T1 | Twin houses with different programs | One program for both halves | `units` with per-home validation, planning, edits | backend/app/tests/test_twin_units.py, quickplan.test.tsx | `pytest app/tests/test_twin_units.py` | 16 passed | 2BHK+1BHK: 36 valid pairs, lead Vastu 97.8 | Legacy twins unchanged. |
+| F1 | Duplicate floor program | Silently replaced | Refused with a reason | backend/app/tests/test_flats_per_floor_programs.py | `pytest app/tests/test_flats_per_floor_programs.py` | 12 passed | red before the fix | Phase 4. |
+| F2 | Chain of copied floors | Asked for missing rooms | Follows the chain; loop asked about | as above | as above | Pass | red before the fix | Phase 4. |
+| F3 | Parking ground floor under flats | Became a flat with two lobbies | Common parking, one lobby | as above | as above | Pass | red before the fix | Phase 4. |
+| MATRIX | 126 scenarios | 124/126 as expected | No outcome change, time within +25% | backend/scripts/scenario_matrix.py | `python -m scripts.scenario_matrix` | 124/126, 0 changed, +4% time, 21 scores up, 0 down | BENCHMARK_REPORT.md | Gate. |
+| BENCH | Vastu benchmark, plain profile | mean 85.67, 8 breaks, 48 misses | Not worse | backend/scripts/vastu_bench.py | `python -m scripts.vastu_bench` | identical | BENCHMARK_REPORT.md | Gate. |
+| CORPUS | 23 synthetic briefs | 21 planned, 66/66 valid | All returned options valid | docs/upgrade-audit/replay.py | `python docs/upgrade-audit/replay.py OUT` | 21 planned, 67/67 valid | after.jsonl | Paired run, same session. |
+| CAD | 2D, PDF, SVG, DXF exports | Existing | Unchanged | backend export tests, E2E PDF download | full suite, E2E | Pass | — | No export code changed. |

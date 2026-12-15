@@ -1,0 +1,991 @@
+[
+  {
+    "id": "15x30-north",
+    "provider": "rules",
+    "fallback": null,
+    "strategy": {
+      "strategy_version": "1.0",
+      "summary": "Profile placements: main entrance north-east, kitchen south-east, master bedroom south-west; the other rooms in their profile zones.",
+      "entrance": {
+        "target_zone": "NE",
+        "side": null,
+        "reason": "Critical anchor (main entrance)."
+      },
+      "zones": [
+        {
+          "room_type": "bathroom",
+          "room_name": null,
+          "level": 0,
+          "target_zone": "NW",
+          "secondary_zones": [
+            "W",
+            "S",
+            "SE"
+          ],
+          "avoid_zones": [
+            "NE",
+            "SW",
+            "C"
+          ],
+          "priority": "medium",
+          "reason": "Bathrooms in the north-west / west"
+        },
+        {
+          "room_type": "bedroom",
+          "room_name": null,
+          "level": 0,
+          "target_zone": "S",
+          "secondary_zones": [
+            "W",
+            "NW",
+            "N"
+          ],
+          "avoid_zones": [
+            "NE",
+            "SE"
+          ],
+          "priority": "medium",
+          "reason": "Other bedrooms in the south / west / north-west"
+        },
+        {
+          "room_type": "kitchen",
+          "room_name": null,
+          "level": 0,
+          "target_zone": "SE",
+          "secondary_zones": [
+            "NW"
+          ],
+          "avoid_zones": [],
+          "priority": "critical",
+          "reason": "Critical anchor of the profile: the south-east."
+        },
+        {
+          "room_type": "living",
+          "room_name": null,
+          "level": 0,
+          "target_zone": "N",
+          "secondary_zones": [
+            "E",
+            "NE",
+            "NW"
+          ],
+          "avoid_zones": [],
+          "priority": "medium",
+          "reason": "Living room toward the north / east"
+        },
+        {
+          "room_type": "master_bedroom",
+          "room_name": null,
+          "level": 0,
+          "target_zone": "SW",
+          "secondary_zones": [
+            "S",
+            "W"
+          ],
+          "avoid_zones": [],
+          "priority": "critical",
+          "reason": "Critical anchor of the profile: the south-west."
+        }
+      ],
+      "areas": [],
+      "adjacencies": [],
+      "conflicts": [
+        {
+          "code": "ZONE_SMALLER_THAN_ROOM",
+          "description": "the kitchen needs 5.0 m2 and 1.80 m width; a zone is 4.6 m2 (1.52 x 3.05 m), so most, not all, of it can be there",
+          "affected": [
+            "kitchen"
+          ],
+          "resolution": "Exact then means as much of the room as the zone can hold."
+        },
+        {
+          "code": "ZONE_SMALLER_THAN_ROOM",
+          "description": "the bedroom needs 10.5 m2 and 2.70 m width; a zone is 4.6 m2 (1.52 x 3.05 m), so most, not all, of it can be there",
+          "affected": [
+            "master_bedroom"
+          ],
+          "resolution": "Exact then means as much of the room as the zone can hold."
+        }
+      ],
+      "alternatives": [],
+      "confidence": 0.7
+    },
+    "ordinary": {
+      "score": 72.2,
+      "violations": [],
+      "functional": 89.8,
+      "valid": true,
+      "anchors": {
+        "policy_id": "planwright-vastu-priority",
+        "policy_version": "1.1.0",
+        "profile_id": "vastu-planwright-priority",
+        "ranking_active": true,
+        "frame": {
+          "x": 0.0,
+          "y": 0.0,
+          "w": 4572.0,
+          "h": 9144.0
+        },
+        "entrance": {
+          "scope": "building_main_door",
+          "unit": null,
+          "level": 0,
+          "opening_id": "L0-O1",
+          "point_mm": [
+            3692.0,
+            9144.0
+          ],
+          "target_zone": "NE",
+          "actual_zone": "NE",
+          "boundary_side": "north",
+          "pada": 7,
+          "good_pada": false,
+          "accessible_from_road": true,
+          "target_accessible": true,
+          "accessible_sides": [
+            "north"
+          ],
+          "general_rule_status": "met",
+          "status": "exact",
+          "exact_target_met": true,
+          "reason": "The main door is on the north side, in the north-east of the house. It is in pada 7 of 8 on the north side; the pada does not change the zone. Exact north-east target met."
+        },
+        "rooms": [
+          {
+            "anchor": "kitchen",
+            "room_id": "f0_kit1",
+            "room_name": "Kitchen",
+            "unit": null,
+            "level": 0,
+            "target_zone": "SE",
+            "secondary_zones": [
+              "NW"
+            ],
+            "centre_zone": "NW",
+            "dominant_zone": "NW",
+            "target_share_pct": 0.0,
+            "secondary_share_pct": 75.8,
+            "avoid_share_pct": 0.0,
+            "measurement": "room_cell",
+            "zone_area_m2": 4.645,
+            "min_room_area_m2": 4.5,
+            "min_room_width_mm": 1500.0,
+            "capacity_share_pct": 75.8,
+            "required_share_pct": 50.0,
+            "master_source": "not_applicable",
+            "open_kitchen": false,
+            "counter_zone": null,
+            "status": "compromise",
+            "exact_target_met": false,
+            "reason": "The kitchen lies mostly in the north-west; 0% of it is in the south-east (exact needs 50%). The north-west is this policy's disclosed fallback, not the south-east. Why not the south-east: the master bedroom takes it."
+          },
+          {
+            "anchor": "master_bedroom",
+            "room_id": "f0_bed1",
+            "room_name": "Master Bedroom",
+            "unit": null,
+            "level": 0,
+            "target_zone": "SW",
+            "secondary_zones": [
+              "S",
+              "W"
+            ],
+            "centre_zone": "S",
+            "dominant_zone": "S",
+            "target_share_pct": 33.3,
+            "secondary_share_pct": 33.3,
+            "avoid_share_pct": 33.3,
+            "measurement": "room_cell",
+            "zone_area_m2": 4.645,
+            "min_room_area_m2": 9.5,
+            "min_room_width_mm": 2700.0,
+            "capacity_share_pct": 33.3,
+            "required_share_pct": 33.3,
+            "master_source": "user",
+            "open_kitchen": false,
+            "counter_zone": null,
+            "status": "compromise",
+            "exact_target_met": false,
+            "reason": "The master bedroom lies mostly in the south; 33% of it is in the south-west (exact needs 33%, all a room of this size can have there). The south is this policy's disclosed fallback, not the south-west. Why not the south-west: on this house that part is only about 5'-0\" \u00d7 10'-0\", and a master bedroom needs at least 8'-10\u00bd\" on its short side (102 sq ft), so most of it cannot stand there."
+          }
+        ],
+        "met": 1,
+        "feasible": 3,
+        "total": 3,
+        "violations": 2,
+        "deviation_cost": 3.0,
+        "all_met": false,
+        "label": "best_feasible",
+        "conflicts": [
+          "Master Bedroom: the south-west of this house holds at most 33% of a room this size."
+        ]
+      }
+    },
+    "guided": {
+      "score": 72.2,
+      "violations": [],
+      "functional": 89.8,
+      "valid": true,
+      "anchors": {
+        "policy_id": "planwright-vastu-priority",
+        "policy_version": "1.1.0",
+        "profile_id": "vastu-planwright-priority",
+        "ranking_active": true,
+        "frame": {
+          "x": 0.0,
+          "y": 0.0,
+          "w": 4572.0,
+          "h": 9144.0
+        },
+        "entrance": {
+          "scope": "building_main_door",
+          "unit": null,
+          "level": 0,
+          "opening_id": "L0-O1",
+          "point_mm": [
+            3692.0,
+            9144.0
+          ],
+          "target_zone": "NE",
+          "actual_zone": "NE",
+          "boundary_side": "north",
+          "pada": 7,
+          "good_pada": false,
+          "accessible_from_road": true,
+          "target_accessible": true,
+          "accessible_sides": [
+            "north"
+          ],
+          "general_rule_status": "met",
+          "status": "exact",
+          "exact_target_met": true,
+          "reason": "The main door is on the north side, in the north-east of the house. It is in pada 7 of 8 on the north side; the pada does not change the zone. Exact north-east target met."
+        },
+        "rooms": [
+          {
+            "anchor": "kitchen",
+            "room_id": "f0_kit1",
+            "room_name": "Kitchen",
+            "unit": null,
+            "level": 0,
+            "target_zone": "SE",
+            "secondary_zones": [
+              "NW"
+            ],
+            "centre_zone": "NW",
+            "dominant_zone": "NW",
+            "target_share_pct": 0.0,
+            "secondary_share_pct": 75.8,
+            "avoid_share_pct": 0.0,
+            "measurement": "room_cell",
+            "zone_area_m2": 4.645,
+            "min_room_area_m2": 4.5,
+            "min_room_width_mm": 1500.0,
+            "capacity_share_pct": 75.8,
+            "required_share_pct": 50.0,
+            "master_source": "not_applicable",
+            "open_kitchen": false,
+            "counter_zone": null,
+            "status": "compromise",
+            "exact_target_met": false,
+            "reason": "The kitchen lies mostly in the north-west; 0% of it is in the south-east (exact needs 50%). The north-west is this policy's disclosed fallback, not the south-east. Why not the south-east: the master bedroom takes it."
+          },
+          {
+            "anchor": "master_bedroom",
+            "room_id": "f0_bed1",
+            "room_name": "Master Bedroom",
+            "unit": null,
+            "level": 0,
+            "target_zone": "SW",
+            "secondary_zones": [
+              "S",
+              "W"
+            ],
+            "centre_zone": "S",
+            "dominant_zone": "S",
+            "target_share_pct": 33.3,
+            "secondary_share_pct": 33.3,
+            "avoid_share_pct": 33.3,
+            "measurement": "room_cell",
+            "zone_area_m2": 4.645,
+            "min_room_area_m2": 9.5,
+            "min_room_width_mm": 2700.0,
+            "capacity_share_pct": 33.3,
+            "required_share_pct": 33.3,
+            "master_source": "user",
+            "open_kitchen": false,
+            "counter_zone": null,
+            "status": "compromise",
+            "exact_target_met": false,
+            "reason": "The master bedroom lies mostly in the south; 33% of it is in the south-west (exact needs 33%, all a room of this size can have there). The south is this policy's disclosed fallback, not the south-west. Why not the south-west: on this house that part is only about 5'-0\" \u00d7 10'-0\", and a master bedroom needs at least 8'-10\u00bd\" on its short side (102 sq ft), so most of it cannot stand there."
+          }
+        ],
+        "met": 1,
+        "feasible": 3,
+        "total": 3,
+        "violations": 2,
+        "deviation_cost": 3.0,
+        "all_met": false,
+        "label": "best_feasible",
+        "conflicts": [
+          "Master Bedroom: the south-west of this house holds at most 33% of a room this size."
+        ]
+      }
+    }
+  },
+  {
+    "id": "20x40-south",
+    "provider": "rules",
+    "fallback": null,
+    "strategy": {
+      "strategy_version": "1.0",
+      "summary": "Profile placements: main entrance north-east, kitchen south-east, master bedroom south-west; the other rooms in their profile zones.",
+      "entrance": {
+        "target_zone": "S",
+        "side": null,
+        "reason": "Critical anchor (main entrance)."
+      },
+      "zones": [
+        {
+          "room_type": "bathroom",
+          "room_name": null,
+          "level": 0,
+          "target_zone": "NW",
+          "secondary_zones": [
+            "W",
+            "S",
+            "SE"
+          ],
+          "avoid_zones": [
+            "NE",
+            "SW",
+            "C"
+          ],
+          "priority": "medium",
+          "reason": "Bathrooms in the north-west / west"
+        },
+        {
+          "room_type": "bedroom",
+          "room_name": null,
+          "level": 0,
+          "target_zone": "S",
+          "secondary_zones": [
+            "W",
+            "NW",
+            "N"
+          ],
+          "avoid_zones": [
+            "NE",
+            "SE"
+          ],
+          "priority": "medium",
+          "reason": "Other bedrooms in the south / west / north-west"
+        },
+        {
+          "room_type": "kitchen",
+          "room_name": null,
+          "level": 0,
+          "target_zone": "SE",
+          "secondary_zones": [
+            "NW"
+          ],
+          "avoid_zones": [],
+          "priority": "critical",
+          "reason": "Critical anchor of the profile: the south-east."
+        },
+        {
+          "room_type": "living",
+          "room_name": null,
+          "level": 0,
+          "target_zone": "N",
+          "secondary_zones": [
+            "E",
+            "NE",
+            "NW"
+          ],
+          "avoid_zones": [],
+          "priority": "medium",
+          "reason": "Living room toward the north / east"
+        },
+        {
+          "room_type": "master_bedroom",
+          "room_name": null,
+          "level": 0,
+          "target_zone": "SW",
+          "secondary_zones": [
+            "S",
+            "W"
+          ],
+          "avoid_zones": [],
+          "priority": "critical",
+          "reason": "Critical anchor of the profile: the south-west."
+        }
+      ],
+      "areas": [],
+      "adjacencies": [],
+      "conflicts": [
+        {
+          "code": "PROVIDER_NOTE",
+          "description": "The road does not reach the north-east: a main door there would not open to the road.",
+          "affected": [
+            "main_entrance"
+          ],
+          "resolution": "The door goes to the best reachable zone (south); the kitchen and master bedroom anchors stay exact."
+        },
+        {
+          "code": "ZONE_SMALLER_THAN_ROOM",
+          "description": "the bedroom needs 10.5 m2 and 2.70 m width; a zone is 8.3 m2 (2.03 x 4.06 m), so most, not all, of it can be there",
+          "affected": [
+            "master_bedroom"
+          ],
+          "resolution": "Exact then means as much of the room as the zone can hold."
+        }
+      ],
+      "alternatives": [],
+      "confidence": 0.7
+    },
+    "ordinary": {
+      "score": 25.9,
+      "violations": [
+        "Vastu: main entrance is in the south (preferred: north-east)",
+        "Vastu: Master Bedroom is mostly in the north, and 39% of it lies in the north-east, which Vastu advises against (preferred: south-west)"
+      ],
+      "functional": 84.5,
+      "valid": true,
+      "anchors": {
+        "policy_id": "planwright-vastu-priority",
+        "policy_version": "1.1.0",
+        "profile_id": "vastu-planwright-priority",
+        "ranking_active": true,
+        "frame": {
+          "x": 0.0,
+          "y": 0.0,
+          "w": 6096.0,
+          "h": 12192.0
+        },
+        "entrance": {
+          "scope": "building_main_door",
+          "unit": null,
+          "level": 0,
+          "opening_id": "L0-O1",
+          "point_mm": [
+            2645.3,
+            0.0
+          ],
+          "target_zone": "NE",
+          "actual_zone": "S",
+          "boundary_side": "south",
+          "pada": 5,
+          "good_pada": false,
+          "accessible_from_road": true,
+          "target_accessible": false,
+          "accessible_sides": [
+            "south"
+          ],
+          "general_rule_status": "not_met",
+          "status": "infeasible",
+          "exact_target_met": false,
+          "reason": "The main door is on the south side, in the south of the house. It is in pada 5 of 8 on the south side; the pada does not change the zone. The north-east cannot hold the entrance on this plot: it is reached from the south road only, and the north-east lies on the north and east sides. Confirm a permitted north or east entrance (or a side road there) to make it possible; until then this is a declared compromise, not a match."
+        },
+        "rooms": [
+          {
+            "anchor": "kitchen",
+            "room_id": "f0_kit1",
+            "room_name": "Kitchen",
+            "unit": null,
+            "level": 0,
+            "target_zone": "SE",
+            "secondary_zones": [
+              "NW"
+            ],
+            "centre_zone": "SE",
+            "dominant_zone": "SE",
+            "target_share_pct": 51.3,
+            "secondary_share_pct": 0.0,
+            "avoid_share_pct": 0.0,
+            "measurement": "room_cell",
+            "zone_area_m2": 8.258,
+            "min_room_area_m2": 5.0,
+            "min_room_width_mm": 1800.0,
+            "capacity_share_pct": 51.3,
+            "required_share_pct": 50.0,
+            "master_source": "not_applicable",
+            "open_kitchen": false,
+            "counter_zone": null,
+            "status": "exact",
+            "exact_target_met": true,
+            "reason": "The kitchen lies mostly in the south-east; 51% of it is in the south-east (exact needs 50%). Exact south-east target met."
+          },
+          {
+            "anchor": "master_bedroom",
+            "room_id": "f0_bed1",
+            "room_name": "Master Bedroom",
+            "unit": null,
+            "level": 0,
+            "target_zone": "SW",
+            "secondary_zones": [
+              "S",
+              "W"
+            ],
+            "centre_zone": "N",
+            "dominant_zone": "N",
+            "target_share_pct": 0.0,
+            "secondary_share_pct": 0.6,
+            "avoid_share_pct": 38.6,
+            "measurement": "room_cell",
+            "zone_area_m2": 8.258,
+            "min_room_area_m2": 10.5,
+            "min_room_width_mm": 2700.0,
+            "capacity_share_pct": 38.6,
+            "required_share_pct": 38.6,
+            "master_source": "user",
+            "open_kitchen": false,
+            "counter_zone": null,
+            "status": "not_met",
+            "exact_target_met": false,
+            "reason": "The master bedroom lies mostly in the north; 0% of it is in the south-west (exact needs 39%, all a room of this size can have there). The south-west target was not met. Why not the south-west: on this house that part is only about 6'-8\" \u00d7 13'-4\", and a master bedroom needs at least 8'-10\u00bd\" on its short side (113 sq ft), so most of it cannot stand there."
+          }
+        ],
+        "met": 1,
+        "feasible": 2,
+        "total": 3,
+        "violations": 1,
+        "deviation_cost": 3.0,
+        "all_met": false,
+        "label": "best_feasible",
+        "conflicts": [
+          "The main door is on the south side, in the south of the house. It is in pada 5 of 8 on the south side; the pada does not change the zone. The north-east cannot hold the entrance on this plot: it is reached from the south road only, and the north-east lies on the north and east sides. Confirm a permitted north or east entrance (or a side road there) to make it possible; until then this is a declared compromise, not a match.",
+          "Master Bedroom: the south-west of this house holds at most 39% of a room this size."
+        ]
+      }
+    },
+    "guided": {
+      "score": 25.9,
+      "violations": [
+        "Vastu: main entrance is in the south (preferred: north-east)",
+        "Vastu: Master Bedroom is mostly in the north, and 39% of it lies in the north-east, which Vastu advises against (preferred: south-west)"
+      ],
+      "functional": 84.5,
+      "valid": true,
+      "anchors": {
+        "policy_id": "planwright-vastu-priority",
+        "policy_version": "1.1.0",
+        "profile_id": "vastu-planwright-priority",
+        "ranking_active": true,
+        "frame": {
+          "x": 0.0,
+          "y": 0.0,
+          "w": 6096.0,
+          "h": 12192.0
+        },
+        "entrance": {
+          "scope": "building_main_door",
+          "unit": null,
+          "level": 0,
+          "opening_id": "L0-O1",
+          "point_mm": [
+            2645.3,
+            0.0
+          ],
+          "target_zone": "NE",
+          "actual_zone": "S",
+          "boundary_side": "south",
+          "pada": 5,
+          "good_pada": false,
+          "accessible_from_road": true,
+          "target_accessible": false,
+          "accessible_sides": [
+            "south"
+          ],
+          "general_rule_status": "not_met",
+          "status": "infeasible",
+          "exact_target_met": false,
+          "reason": "The main door is on the south side, in the south of the house. It is in pada 5 of 8 on the south side; the pada does not change the zone. The north-east cannot hold the entrance on this plot: it is reached from the south road only, and the north-east lies on the north and east sides. Confirm a permitted north or east entrance (or a side road there) to make it possible; until then this is a declared compromise, not a match."
+        },
+        "rooms": [
+          {
+            "anchor": "kitchen",
+            "room_id": "f0_kit1",
+            "room_name": "Kitchen",
+            "unit": null,
+            "level": 0,
+            "target_zone": "SE",
+            "secondary_zones": [
+              "NW"
+            ],
+            "centre_zone": "SE",
+            "dominant_zone": "SE",
+            "target_share_pct": 51.3,
+            "secondary_share_pct": 0.0,
+            "avoid_share_pct": 0.0,
+            "measurement": "room_cell",
+            "zone_area_m2": 8.258,
+            "min_room_area_m2": 5.0,
+            "min_room_width_mm": 1800.0,
+            "capacity_share_pct": 51.3,
+            "required_share_pct": 50.0,
+            "master_source": "not_applicable",
+            "open_kitchen": false,
+            "counter_zone": null,
+            "status": "exact",
+            "exact_target_met": true,
+            "reason": "The kitchen lies mostly in the south-east; 51% of it is in the south-east (exact needs 50%). Exact south-east target met."
+          },
+          {
+            "anchor": "master_bedroom",
+            "room_id": "f0_bed1",
+            "room_name": "Master Bedroom",
+            "unit": null,
+            "level": 0,
+            "target_zone": "SW",
+            "secondary_zones": [
+              "S",
+              "W"
+            ],
+            "centre_zone": "N",
+            "dominant_zone": "N",
+            "target_share_pct": 0.0,
+            "secondary_share_pct": 0.6,
+            "avoid_share_pct": 38.6,
+            "measurement": "room_cell",
+            "zone_area_m2": 8.258,
+            "min_room_area_m2": 10.5,
+            "min_room_width_mm": 2700.0,
+            "capacity_share_pct": 38.6,
+            "required_share_pct": 38.6,
+            "master_source": "user",
+            "open_kitchen": false,
+            "counter_zone": null,
+            "status": "not_met",
+            "exact_target_met": false,
+            "reason": "The master bedroom lies mostly in the north; 0% of it is in the south-west (exact needs 39%, all a room of this size can have there). The south-west target was not met. Why not the south-west: on this house that part is only about 6'-8\" \u00d7 13'-4\", and a master bedroom needs at least 8'-10\u00bd\" on its short side (113 sq ft), so most of it cannot stand there."
+          }
+        ],
+        "met": 1,
+        "feasible": 2,
+        "total": 3,
+        "violations": 1,
+        "deviation_cost": 3.0,
+        "all_met": false,
+        "label": "best_feasible",
+        "conflicts": [
+          "The main door is on the south side, in the south of the house. It is in pada 5 of 8 on the south side; the pada does not change the zone. The north-east cannot hold the entrance on this plot: it is reached from the south road only, and the north-east lies on the north and east sides. Confirm a permitted north or east entrance (or a side road there) to make it possible; until then this is a declared compromise, not a match.",
+          "Master Bedroom: the south-west of this house holds at most 39% of a room this size."
+        ]
+      }
+    }
+  },
+  {
+    "id": "30x40-east",
+    "provider": "rules",
+    "fallback": null,
+    "strategy": {
+      "strategy_version": "1.0",
+      "summary": "Profile placements: main entrance north-east, kitchen south-east, master bedroom south-west; the other rooms in their profile zones.",
+      "entrance": {
+        "target_zone": "NE",
+        "side": null,
+        "reason": "Critical anchor (main entrance)."
+      },
+      "zones": [
+        {
+          "room_type": "bathroom",
+          "room_name": null,
+          "level": 0,
+          "target_zone": "NW",
+          "secondary_zones": [
+            "W",
+            "S",
+            "SE"
+          ],
+          "avoid_zones": [
+            "NE",
+            "SW",
+            "C"
+          ],
+          "priority": "medium",
+          "reason": "Bathrooms in the north-west / west"
+        },
+        {
+          "room_type": "bedroom",
+          "room_name": null,
+          "level": 0,
+          "target_zone": "S",
+          "secondary_zones": [
+            "W",
+            "NW",
+            "N"
+          ],
+          "avoid_zones": [
+            "NE",
+            "SE"
+          ],
+          "priority": "medium",
+          "reason": "Other bedrooms in the south / west / north-west"
+        },
+        {
+          "room_type": "kitchen",
+          "room_name": null,
+          "level": 0,
+          "target_zone": "SE",
+          "secondary_zones": [
+            "NW"
+          ],
+          "avoid_zones": [],
+          "priority": "critical",
+          "reason": "Critical anchor of the profile: the south-east."
+        },
+        {
+          "room_type": "living",
+          "room_name": null,
+          "level": 0,
+          "target_zone": "N",
+          "secondary_zones": [
+            "E",
+            "NE",
+            "NW"
+          ],
+          "avoid_zones": [],
+          "priority": "medium",
+          "reason": "Living room toward the north / east"
+        },
+        {
+          "room_type": "master_bedroom",
+          "room_name": null,
+          "level": 0,
+          "target_zone": "SW",
+          "secondary_zones": [
+            "S",
+            "W"
+          ],
+          "avoid_zones": [],
+          "priority": "critical",
+          "reason": "Critical anchor of the profile: the south-west."
+        }
+      ],
+      "areas": [],
+      "adjacencies": [],
+      "conflicts": [],
+      "alternatives": [],
+      "confidence": 0.7
+    },
+    "ordinary": {
+      "score": 94.1,
+      "violations": [],
+      "functional": 80.9,
+      "valid": true,
+      "anchors": {
+        "policy_id": "planwright-vastu-priority",
+        "policy_version": "1.1.0",
+        "profile_id": "vastu-planwright-priority",
+        "ranking_active": true,
+        "frame": {
+          "x": 0.0,
+          "y": 0.0,
+          "w": 12192.0,
+          "h": 9144.0
+        },
+        "entrance": {
+          "scope": "building_main_door",
+          "unit": null,
+          "level": 0,
+          "opening_id": "L0-O1",
+          "point_mm": [
+            12192.0,
+            6500.9
+          ],
+          "target_zone": "NE",
+          "actual_zone": "NE",
+          "boundary_side": "east",
+          "pada": 3,
+          "good_pada": true,
+          "accessible_from_road": true,
+          "target_accessible": true,
+          "accessible_sides": [
+            "east"
+          ],
+          "general_rule_status": "met",
+          "status": "exact",
+          "exact_target_met": true,
+          "reason": "The main door is on the east side, in the north-east of the house. It is in pada 3 of 8 on the east side (a traditionally good pada); the pada does not change the zone. Exact north-east target met."
+        },
+        "rooms": [
+          {
+            "anchor": "kitchen",
+            "room_id": "f0_kit1",
+            "room_name": "Kitchen",
+            "unit": null,
+            "level": 0,
+            "target_zone": "SE",
+            "secondary_zones": [
+              "NW"
+            ],
+            "centre_zone": "SE",
+            "dominant_zone": "SE",
+            "target_share_pct": 61.4,
+            "secondary_share_pct": 0.0,
+            "avoid_share_pct": 0.0,
+            "measurement": "room_cell",
+            "zone_area_m2": 12.387,
+            "min_room_area_m2": 5.0,
+            "min_room_width_mm": 1800.0,
+            "capacity_share_pct": 61.4,
+            "required_share_pct": 50.0,
+            "master_source": "not_applicable",
+            "open_kitchen": false,
+            "counter_zone": null,
+            "status": "exact",
+            "exact_target_met": true,
+            "reason": "The kitchen lies mostly in the south-east; 61% of it is in the south-east (exact needs 50%). Exact south-east target met."
+          },
+          {
+            "anchor": "master_bedroom",
+            "room_id": "f0_bed1",
+            "room_name": "Master Bedroom",
+            "unit": null,
+            "level": 0,
+            "target_zone": "SW",
+            "secondary_zones": [
+              "S",
+              "W"
+            ],
+            "centre_zone": "SW",
+            "dominant_zone": "SW",
+            "target_share_pct": 37.8,
+            "secondary_share_pct": 48.4,
+            "avoid_share_pct": 0.0,
+            "measurement": "room_cell",
+            "zone_area_m2": 12.387,
+            "min_room_area_m2": 10.5,
+            "min_room_width_mm": 2700.0,
+            "capacity_share_pct": 37.8,
+            "required_share_pct": 37.8,
+            "master_source": "user",
+            "open_kitchen": false,
+            "counter_zone": null,
+            "status": "exact",
+            "exact_target_met": true,
+            "reason": "The master bedroom lies mostly in the south-west; 38% of it is in the south-west (exact needs 38%, all a room of this size can have there). Exact south-west target met."
+          }
+        ],
+        "met": 3,
+        "feasible": 3,
+        "total": 3,
+        "violations": 0,
+        "deviation_cost": 0.0,
+        "all_met": true,
+        "label": "exact_anchor_match",
+        "conflicts": []
+      }
+    },
+    "guided": {
+      "score": 92.8,
+      "violations": [],
+      "functional": 81.9,
+      "valid": true,
+      "anchors": {
+        "policy_id": "planwright-vastu-priority",
+        "policy_version": "1.1.0",
+        "profile_id": "vastu-planwright-priority",
+        "ranking_active": true,
+        "frame": {
+          "x": 0.0,
+          "y": 0.0,
+          "w": 12192.0,
+          "h": 9144.0
+        },
+        "entrance": {
+          "scope": "building_main_door",
+          "unit": null,
+          "level": 0,
+          "opening_id": "L0-O1",
+          "point_mm": [
+            12192.0,
+            6538.9
+          ],
+          "target_zone": "NE",
+          "actual_zone": "NE",
+          "boundary_side": "east",
+          "pada": 3,
+          "good_pada": true,
+          "accessible_from_road": true,
+          "target_accessible": true,
+          "accessible_sides": [
+            "east"
+          ],
+          "general_rule_status": "met",
+          "status": "exact",
+          "exact_target_met": true,
+          "reason": "The main door is on the east side, in the north-east of the house. It is in pada 3 of 8 on the east side (a traditionally good pada); the pada does not change the zone. Exact north-east target met."
+        },
+        "rooms": [
+          {
+            "anchor": "kitchen",
+            "room_id": "f0_kit1",
+            "room_name": "Kitchen",
+            "unit": null,
+            "level": 0,
+            "target_zone": "SE",
+            "secondary_zones": [
+              "NW"
+            ],
+            "centre_zone": "SE",
+            "dominant_zone": "SE",
+            "target_share_pct": 74.4,
+            "secondary_share_pct": 0.0,
+            "avoid_share_pct": 0.0,
+            "measurement": "room_cell",
+            "zone_area_m2": 12.387,
+            "min_room_area_m2": 5.0,
+            "min_room_width_mm": 1800.0,
+            "capacity_share_pct": 74.4,
+            "required_share_pct": 50.0,
+            "master_source": "not_applicable",
+            "open_kitchen": false,
+            "counter_zone": null,
+            "status": "exact",
+            "exact_target_met": true,
+            "reason": "The kitchen lies mostly in the south-east; 74% of it is in the south-east (exact needs 50%). Exact south-east target met."
+          },
+          {
+            "anchor": "master_bedroom",
+            "room_id": "f0_bed1",
+            "room_name": "Master Bedroom",
+            "unit": null,
+            "level": 0,
+            "target_zone": "SW",
+            "secondary_zones": [
+              "S",
+              "W"
+            ],
+            "centre_zone": "SW",
+            "dominant_zone": "SW",
+            "target_share_pct": 56.0,
+            "secondary_share_pct": 38.9,
+            "avoid_share_pct": 0.0,
+            "measurement": "room_cell",
+            "zone_area_m2": 12.387,
+            "min_room_area_m2": 10.5,
+            "min_room_width_mm": 2700.0,
+            "capacity_share_pct": 56.0,
+            "required_share_pct": 50.0,
+            "master_source": "user",
+            "open_kitchen": false,
+            "counter_zone": null,
+            "status": "exact",
+            "exact_target_met": true,
+            "reason": "The master bedroom lies mostly in the south-west; 56% of it is in the south-west (exact needs 50%). Exact south-west target met."
+          }
+        ],
+        "met": 3,
+        "feasible": 3,
+        "total": 3,
+        "violations": 0,
+        "deviation_cost": 0.0,
+        "all_met": true,
+        "label": "exact_anchor_match",
+        "conflicts": []
+      }
+    }
+  }
+]
