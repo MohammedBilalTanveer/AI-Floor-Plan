@@ -4,15 +4,18 @@
 //   materials     polished surfaces (stone, tile, ceramic, metal, glass, lacquer) reflect the sky photo more and read
 //                 a little glossier; every texture is sampled at the card's full anisotropic filtering
 //   effects       full-resolution ambient occlusion and a soft bloom on lamps and glowing glass (Live3DView)
+//   indoors       the room photographed from where you stand lights and reflects (RoomProbe): polished floors
+//                 and worktops mirror the room, walls get its warm bounce instead of the sky's blue
+//   shadows       soft shadows (PCSS): sharp at the foot of a chair, blurred across the floor
 //   resolution    device pixel ratio up to 2, 4096 px sun shadows (the "high" quality)
-//   the device    a slow frame rate steps it down (lower resolution, no bloom); weak hardware starts stepped down
+//   the device    a slow frame rate steps the resolution down (and fewer shadow samples); the look stays
 //
 // Standard mode keeps the original fast look; switching back restores every material exactly.
 
 import type * as THREE from "three";
 
 /** What Realistic changes on a material, and by how much. */
-export const POLISH = { envMapIntensity: 1.35, roughness: 0.85 } as const;
+export const POLISH = { envMapIntensity: 1.6, roughness: 0.55 } as const;
 
 const POLISHED = /stone|granite|marble|kota|tile|ceramic|steel|chrome|brass|metal|glass|mirror|lacquer|counter|quartz|vitrified|aluminium/i;
 

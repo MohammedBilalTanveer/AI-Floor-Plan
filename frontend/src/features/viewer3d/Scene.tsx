@@ -4,7 +4,7 @@
 
 import { Environment, Html, Lightformer, Sky } from "@react-three/drei";
 import { type ThreeEvent, useFrame, useThree } from "@react-three/fiber";
-import { type MutableRefObject, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { type MutableRefObject, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { formatArea, formatLength } from "../../lib/format";
 import type { BuildingPlan, Unit } from "../../lib/types";
@@ -18,6 +18,9 @@ import { CameraRig, type Teleport, type WalkInput } from "./CameraRigs";
 import type { Daylight } from "./daylight";
 import { onFoot, sideVectors, type Mode, type View } from "./navigation";
 import { NO_PHOTO } from "./Photo";
+import { RoomProbe } from "./RoomProbe";
+import { FloorMirror } from "./FloorMirror";
+import type { Resolver } from "./design/resolve";
 
 export type { Mode, View } from "./navigation";
 export { framing } from "./navigation";
@@ -86,6 +89,12 @@ export interface SceneProps {
   selection?: SceneSelection | null;
   unit: Unit;
   quality: Quality;
+  /** the Realistic presentation (indoors: the room's own light and reflections, see RoomProbe; soft shadows) */
+  realistic?: boolean;
+  /** Realistic on a slower device: lighter reflections */
+  reduced?: boolean;
+  /** each part's finish on each storey (the design), for the floor mirror */
+  resolve?: Resolver;
   /** a photo is being made: labels stay off the picture */
   photo?: boolean;
   /** written every frame with the camera's place (the minimap reads it) */
@@ -156,12 +165,22 @@ export function Scene(p: SceneProps) {
   const inView = model.storeys.filter((s) => shown.has(s.storey)).reduce((n, s) => n + (modelParts.get(s.source)?.length ?? 0), 0);
   const detailed = (storey: number) => layerOn("furniture") && (p.quality !== "low" ? inView <= MODEL_BUDGET || storey === focus : storey === focus);
   const evening = d.lamps > 0.25;
+  // Realistic, indoors: the room as the light and reflections (taken again when the room's look changes)
+  const [probe, setProbe] = useState<THREE.Texture | null>(null);
+  const indoors = mode === "interior" || onFoot(mode);
+  const probeOn = !!p.realistic && !!sky && indoors && !p.photo && floorView !== "explode";
+  const probeVersion = `${versionOf(merged)}|${versionOf(materials)}|${d.lamps.toFixed(2)}|${d.sun.map((v) => v.toFixed(2)).join(",")}|${[...shown].join(",")}`;
+  const skyYaw = sky ? Math.atan2(d.sun[0], d.sun[2]) - Math.atan2(sky.sun.x, sky.sun.z) : 0;
 
   return (
     <>
       <fog attach="fog" args={[haze, size * 2.5, size * 9]} />
       {sky && <HazeRing color={haze} />}
-      {sky ? <RealSky sky={sky} daylight={d} /> : (
+      {sky && (
+        <RoomProbe model={model} storey={focus} sky={sky.environment} skyRotation={skyYaw} version={probeVersion}
+          enabled={probeOn} onProbe={setProbe} />
+      )}
+      {sky ? <RealSky sky={sky} daylight={d} probe={probeOn ? probe : null} /> : (
         // until the photographed sky arrives (or if it never does): a procedural sky and soft studio light
         <>
           <color attach="background" args={[skyColor]} />
@@ -211,6 +230,14 @@ export function Scene(p: SceneProps) {
         </group>
       ))}
 
+      {probeOn && p.resolve && (() => {
+        const st = model.storeys.find((s) => s.storey === focus);
+        return st && (
+          <group position={[0, (st.storey - st.source) * H + lift(st.storey), 0]}>
+            <FloorMirror model={model} storey={focus} materials={materials} resolve={p.resolve} enabled={probeOn} reduced={!!p.reduced} />
+          </group>
+        );
+      })()}
       <group position={[0, lift(focus), 0]}>
         {!p.photo && <Highlight model={model} selected={p.selected} focus={focus} />}
         {toggles.labels && !p.photo && (mode === "cutaway" || mode === "top" || mode === "interior" || floorView === "explode") && (
@@ -232,28 +259,40 @@ export function Scene(p: SceneProps) {
   );
 }
 
+const PROBE_INTENSITY = 1;
+const versions = new WeakMap<object, number>();
+let nextVersion = 1;
+/** A number per object, so a new merge or material set reads as a change. */
+function versionOf(o: object): number {
+  let v = versions.get(o);
+  if (!v) versions.set(o, (v = nextVersion++));
+  return v;
+}
+
 /** The photographed sky: lighting from its HDR, the picture behind the building, both turned so the sky's sun
  * stands where the shadow-casting sun is. */
-function RealSky({ sky, daylight }: { sky: SkyAsset; daylight: Daylight }) {
+function RealSky({ sky, daylight, probe }: { sky: SkyAsset; daylight: Daylight; probe: THREE.Texture | null }) {
   const scene = useThree((s) => s.scene);
   const [sx, , sz] = daylight.sun;
   useLayoutEffect(() => {
     // an azimuth that a turn about Y by ``a`` adds ``a`` to
     const azimuth = (v: THREE.Vector3) => Math.atan2(v.x, v.z);
     const yaw = Math.atan2(sx, sz) - azimuth(sky.sun);
-    scene.environment = sky.environment;
+    // indoors in Realistic, the room's own picture (taken in world axes) lights and reflects; else the sky
+    scene.environment = probe ?? sky.environment;
     scene.background = sky.background;
-    scene.environmentRotation.set(0, yaw, 0);
+    scene.environmentRotation.set(0, probe ? 0 : yaw, 0);
     scene.backgroundRotation.set(0, yaw, 0);
     return () => {
       scene.environment = null;
       scene.background = null;
     };
-  }, [scene, sky, sx, sz]);
+  }, [scene, sky, sx, sz, probe]);
   useLayoutEffect(() => {
-    scene.environmentIntensity = daylight.envIntensity;
+    // the room's picture already holds the room's brightness: it is used as it is
+    scene.environmentIntensity = probe ? PROBE_INTENSITY : daylight.envIntensity;
     scene.backgroundIntensity = daylight.backgroundIntensity;
-  }, [scene, daylight.envIntensity, daylight.backgroundIntensity]);
+  }, [scene, daylight.envIntensity, daylight.backgroundIntensity, probe]);
   return null;
 }
 
@@ -549,8 +588,10 @@ function Labels({ rooms, unit, selected, onPick }: { rooms: RoomInfo[]; unit: Un
 /** Development builds only: the browser tests read the camera from here to check that moving works. */
 function DebugHook({ model }: { model: BuiltModel }) {
   const camera = useThree((s) => s.camera);
+  const scene = useThree((s) => s.scene);
+  const gl = useThree((s) => s.gl);
   useEffect(() => {
-    (window as unknown as { __viewer3d?: unknown }).__viewer3d = { camera, stairWalks: model.stairWalks };
-  }, [camera, model]);
+    (window as unknown as { __viewer3d?: unknown }).__viewer3d = { camera, scene, gl, stairWalks: model.stairWalks };
+  }, [camera, scene, gl, model]);
   return null;
 }

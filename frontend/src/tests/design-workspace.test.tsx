@@ -243,3 +243,42 @@ describe("Realistic presentation", () => {
     expect(weakDevice({ hardwareConcurrency: 12, deviceMemory: 16 })).toBe(false);
   });
 });
+
+describe("Realistic indoors", () => {
+  it("photographs the room the camera stands in, at eye height and clear of its walls; outside a room, none", async () => {
+    const { probeSpot, probeDue, PROBE_MOVE } = await import("../features/viewer3d/RoomProbe");
+    const living = model.rooms.find((r) => r.storey === 0 && r.type === "living")!;
+    const [x0, z0, x1, z1] = living.area;
+    const spot = probeSpot(model, 0, x0 + 0.05, (z0 + z1) / 2)!;
+    expect(spot.room).toBe(living.id);
+    expect(spot.x).toBeGreaterThanOrEqual(x0 + 0.4 - 1e-9); // pulled in from the wall
+    expect(spot.y).toBeCloseTo(1.5, 5);
+    expect(probeSpot(model, 0, x1 + 50, z1 + 50)).toBeNull();
+    // taken again in another room, after a move of a few metres, or when the room's look changes; not otherwise
+    const last = { x: spot.x, z: spot.z, room: spot.room, key: "a" };
+    expect(probeDue(last, { x: spot.x + 0.5, z: spot.z, room: spot.room }, "a")).toBe(false);
+    expect(probeDue(last, { x: spot.x + PROBE_MOVE + 0.1, z: spot.z, room: spot.room }, "a")).toBe(true);
+    expect(probeDue(last, { x: spot.x, z: spot.z, room: "other" }, "a")).toBe(true);
+    expect(probeDue(last, { x: spot.x, z: spot.z, room: spot.room }, "b")).toBe(true);
+  });
+
+  it("mirrors a polished floor, sharper the glossier it is; a matte one not at all", async () => {
+    const THREE = await import("three");
+    const { mirrorOf, mirrorFloors } = await import("../features/viewer3d/FloorMirror");
+    const glossy = mirrorOf(0.1)!;
+    const honed = mirrorOf(0.5)!;
+    expect(glossy.strength).toBeGreaterThan(honed.strength);
+    expect(glossy.blur).toBeLessThan(honed.blur);
+    expect(mirrorOf(0.8)).toBeNull();
+    const living = model.rooms.find((r) => r.storey === 0 && r.type === "living")!;
+    const tile = new THREE.MeshStandardMaterial({ roughness: 0.15 });
+    tile.name = "tile_large";
+    const carpet = new THREE.MeshStandardMaterial({ roughness: 0.15 });
+    carpet.name = "rug_wool";
+    const floors = mirrorFloors(model, 0, living.id, { tile_large: tile, rug_wool: carpet }, () => "tile_large");
+    expect(floors.length).toBeGreaterThan(0);
+    expect(floors.every((f) => f.part.roomId === living.id && f.part.layer === "floor")).toBe(true);
+    expect(mirrorFloors(model, 0, living.id, { tile_large: tile, rug_wool: carpet }, () => "rug_wool")).toEqual([]);
+    expect(mirrorFloors(model, 0, null, { tile_large: tile }, () => "tile_large")).toEqual([]);
+  });
+});

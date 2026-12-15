@@ -1,7 +1,7 @@
 // The live 3D view of a plan revision. The model is rebuilt from the canonical plan whenever the revision
 // changes (never from a drawing), and the header always says which revision it shows.
 
-import { PerformanceMonitor } from "@react-three/drei";
+import { PerformanceMonitor, SoftShadows } from "@react-three/drei";
 import { Canvas } from "@react-three/fiber";
 import { Bloom, EffectComposer, N8AO } from "@react-three/postprocessing";
 import {
@@ -626,7 +626,7 @@ function Viewer({
               onClick={() => setLost(false)}>Restart the 3D view</button>
           </Notice>
         ) : (
-          <Canvas shadows="soft" dpr={quality === "high" ? [1, 2] : quality === "standard" ? [1, 1.5] : [1, 1]}
+          <Canvas shadows="soft" dpr={realistic ? (reduced ? [1, 1.25] : [1, 2]) : quality === "high" ? [1, 2] : quality === "standard" ? [1, 1.5] : [1, 1]}
             gl={{ antialias: quality !== "low", preserveDrawingBuffer: true }}
             aria-label={`3D model of ${title}, version ${shown.revision}`}
             onCreated={({ gl }) => {
@@ -643,7 +643,7 @@ function Viewer({
             <CameraProbe api={cameraApi} />
             <Scene plan={shown.plan} model={edited} merged={merged} materials={materials} mode={mode} daylight={light} floorView={floorView}
               overlay={overlay?.(edited)}
-              toggles={prefs.toggles} focus={focusStorey} selected={selectedRoom} inside={inside} unit={unit} quality={quality} resetKey={resetKey}
+              toggles={prefs.toggles} focus={focusStorey} selected={selectedRoom} inside={inside} unit={unit} quality={quality} realistic={realistic} reduced={reduced} resolve={resolve} resetKey={resetKey}
               walk={walk} view={view} teleport={teleport} onWalkRoom={setWalkRoom} photo={busy} pose={pose} onWalkStorey={setStorey}
               selection={selection} onPickObject={(sel) => {
                 if (!sel && (mode === "interior" || onFoot(mode))) return;
@@ -659,11 +659,14 @@ function Viewer({
             {realistic && !busy && (
               <PerformanceMonitor onDecline={() => setReduced(true)} onIncline={() => setReduced(weakDevice())} flipflops={3} />
             )}
+            {/* Realistic: soft shadows that sharpen near what casts them and blur further away (PCSS) */}
+            {realistic && <SoftShadows size={reduced ? 18 : 24} samples={reduced ? 6 : 12} focus={0.4} />}
             {!busy && quality !== "low" && (
-              realistic && !reduced ? (
-                <EffectComposer multisampling={4}>
-                  <N8AO aoRadius={0.7} intensity={2.4} distanceFalloff={0.5} halfRes={false} quality="high" />
-                  <Bloom mipmapBlur luminanceThreshold={0.85} luminanceSmoothing={0.2} intensity={0.25 + 0.45 * light.lamps} />
+              // a slower device keeps the Realistic look at a lower resolution (see the Canvas dpr), not the Standard one
+              realistic ? (
+                <EffectComposer multisampling={reduced ? 0 : 4}>
+                  <N8AO aoRadius={0.7} intensity={2.6} distanceFalloff={0.5} halfRes={reduced} quality={reduced ? "medium" : "high"} />
+                  <Bloom mipmapBlur luminanceThreshold={0.8} luminanceSmoothing={0.25} intensity={0.3 + 0.45 * light.lamps} />
                 </EffectComposer>
               ) : (
                 <EffectComposer multisampling={quality === "high" ? 4 : 0}>
