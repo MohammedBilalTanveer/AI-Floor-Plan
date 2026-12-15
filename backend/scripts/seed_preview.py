@@ -88,12 +88,12 @@ def run_seed_only(norm, seed: Seed):
     real = G.enumerate_layouts
 
     def only_seed(rooms, level, fp_w, fp_d, wall, max_trees=140, include_mirrors=False, rank=None, vastu=False,
-                  use="home", seeds=None, n_floors=1, zone_family=False):
+                  use="home", seeds=None, n_floors=1, zone_family=False, **more):
         mine = seed_variants(rooms, level, fp_w, fp_d, seeds[0], True, n_floors, G.floor_unit(rooms), seeds=[seed]) \
             if use == "home" and seeds else []
-        if not mine:
+        if not mine:  # (``more``: the enumerator's newer keywords, such as zone_diagnostics, passed through as they are)
             return real(rooms, level, fp_w, fp_d, wall, max_trees, include_mirrors, rank, vastu, use, seeds, n_floors,
-                        zone_family)
+                        zone_family, **more)
         if include_mirrors:
             mine = mine + [type(v)(mirror(v.tree), v.family, v.extra_rooms, alternative=True) for v in mine]
         return mine
