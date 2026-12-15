@@ -1,7 +1,7 @@
 // Character mode: walking through the house seen from behind a person. The walking itself is the Walk mode's (the same
 // steps, walls, furniture, stairs and storeys, see navigation.stepWalker); what differs is the view:
 //
-//   the character   Kenney's Mini Characters (CC0), 1.7 m tall, idle / walk / sprint clips cross-faded; a plain
+//   the character   Kenney's Mini Characters (CC0), 1.3 m tall, idle / walk / sprint clips cross-faded; a plain
 //                   figure stands in until it loads (and in tests)
 //   the camera      behind and above the character, dragged round it (drag), nearer or further (scroll); it comes
 //                   in front of a wall that would be between them, and stays under the ceiling indoors
@@ -21,7 +21,10 @@ import { groundAt, obstaclesFor, roomAt, startSpot, stepWalker, storeyReached } 
 import { NO_PHOTO } from "./Photo";
 import { RUN_SPEED, useWalkKeys, WALK_SPEED } from "./walking";
 
-export const CHARACTER_HEIGHT = 1.7;
+/** How tall the character stands. The Mini Characters are cartoon-proportioned (a big head, a broad body: as wide
+ * as they are tall in their bind pose), so at a person's 1.7 m it stood as tall as a door and nearly as wide as the
+ * doorway; at 1.3 m it passes a 0.9 m door with room either side and sits right beside sofas, beds and worktops. */
+export const CHARACTER_HEIGHT = 1.3;
 export type Gait = "idle" | "walk" | "sprint";
 
 /** The orbit of the camera round the character. */
@@ -277,7 +280,8 @@ const Walker = forwardRef<THREE.Group, { gait: Gait }>(function Walker({ gait },
   return (
     <group ref={ref} userData={{ [NO_PHOTO]: true, character: true }} name="Character">
       {figure ? <primitive object={figure.scene} /> : (
-        <group>
+        // drawn for 1.7 m, scaled to the character's height
+        <group scale={CHARACTER_HEIGHT / 1.7}>
           <mesh position={[0, 0.5, 0]} castShadow>
             <capsuleGeometry args={[0.2, 0.6, 4, 12]} />
             <meshStandardMaterial color="#0d9488" roughness={0.6} />

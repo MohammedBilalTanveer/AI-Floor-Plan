@@ -51,6 +51,10 @@ function renderAt(path: string) {
 
 afterEach(() => vi.unstubAllGlobals());
 
+// Each step waits for a reply and a re-render of a page that also draws a large plan picture: well within a second on
+// a laptop, but on a busy CI runner (every test file running at once) one second was not always enough.
+const WAIT = { timeout: 5000 };
+
 describe("password rules", () => {
   it("mirror the server policy", () => {
     expect(passwordChecks("Plan2026x", "asha@example.com").every((c) => c.ok)).toBe(true);
@@ -60,45 +64,45 @@ describe("password rules", () => {
   });
 });
 
-describe("auth flow", () => {
+describe("auth flow", { timeout: 20_000 }, () => {
   it("redirects anonymous users from protected pages to sign-in", async () => {
     mockApi();
     renderAt("/projects");
-    expect(await screen.findByRole("heading", { name: "Welcome back" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Welcome back" }, WAIT)).toBeInTheDocument();
     expect(screen.queryByText("My projects page")).not.toBeInTheDocument();
   });
 
   it("validates the form, shows server errors and signs in", async () => {
     const calls = mockApi();
     renderAt("/login?next=/projects");
-    await screen.findByRole("heading", { name: "Welcome back" });
+    await screen.findByRole("heading", { name: "Welcome back" }, WAIT);
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
-    expect(await screen.findByText("Enter your email")).toBeInTheDocument();
+    expect(await screen.findByText("Enter your email", undefined, WAIT)).toBeInTheDocument();
 
     // not registered: says so, and offers sign-up with the email carried over
     fireEvent.change(screen.getByLabelText("Email"), { target: { value: "new@example.com" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "Plan2026x" } });
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
-    expect(await screen.findByText("This email isn't registered")).toBeInTheDocument();
+    expect(await screen.findByText("This email isn't registered", undefined, WAIT)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Create account" }).getAttribute("href")).toBe("/signup?email=new%40example.com&next=%2Fprojects");
 
     // Google-only account
     fireEvent.change(screen.getByLabelText("Email"), { target: { value: "ravi@gmail.com" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "Plan2026x" } });
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
-    expect(await screen.findByText("This email signs in with Google")).toBeInTheDocument();
+    expect(await screen.findByText("This email signs in with Google", undefined, WAIT)).toBeInTheDocument();
 
     // wrong password: says which field and how many tries are left
     fireEvent.change(screen.getByLabelText("Email"), { target: { value: "asha@example.com" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "wrong-one-1" } });
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
-    expect(await screen.findByText("Incorrect password")).toBeInTheDocument();
+    expect(await screen.findByText("Incorrect password", undefined, WAIT)).toBeInTheDocument();
     expect(screen.getByText(/2 attempts left/)).toBeInTheDocument();
     expect(screen.getByLabelText("Password").getAttribute("aria-invalid")).toBe("true");
 
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "Plan2026x" } });
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
-    expect(await screen.findByText("My projects page")).toBeInTheDocument();
+    expect(await screen.findByText("My projects page", undefined, WAIT)).toBeInTheDocument();
     // the session cookie is sent with same-origin credentials; no token is persisted to storage
     const login = calls.find((c) => c.url.endsWith("/auth/login"))!;
     expect(login.init?.credentials).toBe("same-origin");
@@ -108,10 +112,10 @@ describe("auth flow", () => {
   it("checks sign-up fields before calling the server", async () => {
     const calls = mockApi();
     renderAt("/signup");
-    await screen.findByRole("heading", { name: "Create your account" });
+    await screen.findByRole("heading", { name: "Create your account" }, WAIT);
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "short" } });
     fireEvent.click(screen.getByRole("button", { name: "Create account" }));
-    await waitFor(() => expect(screen.getByText("Enter your name")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("Enter your name")).toBeInTheDocument(), WAIT);
     expect(screen.getByText("Choose a stronger password")).toBeInTheDocument();
     expect(calls.some((c) => c.url.endsWith("/auth/signup"))).toBe(false);
   });
@@ -119,13 +123,13 @@ describe("auth flow", () => {
   it("tells a registered user to sign in instead of signing up again", async () => {
     mockApi();
     renderAt("/signup?email=asha@example.com");
-    await screen.findByRole("heading", { name: "Create your account" });
+    await screen.findByRole("heading", { name: "Create your account" }, WAIT);
     expect((screen.getByLabelText("Email") as HTMLInputElement).value).toBe("asha@example.com");
     fireEvent.change(screen.getByLabelText("Full name"), { target: { value: "Asha" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "Plan2026x" } });
     fireEvent.change(screen.getByLabelText("Confirm password"), { target: { value: "Plan2026x" } });
     fireEvent.click(screen.getByRole("button", { name: "Create account" }));
-    expect(await screen.findByText("This email already has an account")).toBeInTheDocument();
+    expect(await screen.findByText("This email already has an account", undefined, WAIT)).toBeInTheDocument();
     const links = screen.getAllByRole("link", { name: "Sign in" }).map((a) => a.getAttribute("href"));
     expect(links).toContain("/login?email=asha%40example.com");
   });
@@ -133,7 +137,7 @@ describe("auth flow", () => {
   it("always shows a Google option, explaining when it isn't set up", async () => {
     mockApi();
     renderAt("/login");
-    expect(await screen.findByText(/Google sign-in isn't set up on this server yet/)).toBeInTheDocument();
+    expect(await screen.findByText(/Google sign-in isn't set up on this server yet/, undefined, WAIT)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Sign in with Google/ })).toBeDisabled();
   });
 });
@@ -153,7 +157,7 @@ describe("session restore", () => {
     fireEvent.change(screen.getByLabelText("Email"), { target: { value: "asha@example.com" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "Plan2026x" } });
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
-    expect(await screen.findByText("My projects page")).toBeInTheDocument();
+    expect(await screen.findByText("My projects page", undefined, WAIT)).toBeInTheDocument();
     await new Promise((r) => setTimeout(r, 1200)); // let the slow check (and its retry) finish
     expect(screen.getByText("My projects page")).toBeInTheDocument();
   });

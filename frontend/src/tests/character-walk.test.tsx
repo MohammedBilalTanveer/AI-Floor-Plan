@@ -82,6 +82,14 @@ describe("one step on foot", () => {
   });
 });
 
+describe("the character's size", () => {
+  it("is well under a door's 2.1 m, as the cartoon figure is about as broad as it is tall", () => {
+    // at 1.7 m it stood as tall as the door and filled the doorway
+    expect(CHARACTER_HEIGHT).toBeLessThanOrEqual(1.4);
+    expect(CHARACTER_HEIGHT).toBeGreaterThanOrEqual(1.1);
+  });
+});
+
 describe("the character's camera", () => {
   const open = () => false;
   const f = { yaw: 0, pitch: 0.35, distance: 3.2 };
