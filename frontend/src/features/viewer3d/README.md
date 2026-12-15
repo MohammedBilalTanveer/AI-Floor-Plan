@@ -139,12 +139,28 @@ design and plan steps.
 
 ## Presentation: Standard and Realistic
 
-*Standard* is the existing real-time view (quality from the toolbar). *Realistic* raises it: high quality;
-stone, tile, metal and glass a little glossier with stronger sky reflections (`realism.ts`); textures sharpened
-at grazing angles (maximum anisotropy); full-resolution ambient occlusion; a soft bloom on lamps and bright
-glass. A device with four cores or fewer, 4 GB of memory or less, or a frame rate that keeps dropping gets
-Realistic at standard quality, and the status line says so. Both are rasterised real-time views; **Photo** is
-the separate path-traced still. The choice is saved with the design.
+*Standard* is the existing real-time view (quality from the toolbar). *Realistic* is a different look, not just
+higher settings:
+
+* **The room's own light indoors** (`RoomProbe.tsx`). From where you stand, the room is photographed into a cube
+  map (128 px, prefiltered) and used as the environment instead of the sky: walls take the room's warm bounce,
+  glossy surfaces reflect the room. It is taken again in another room, after a move of 2.5 m, or when a finish,
+  the furniture, the time of day or the floors shown change. Outdoors, the photographed sky as before.
+* **Floor reflections** (`FloorMirror.tsx`). A polished floor (tile, marble, granite, Kota stone, rougher than
+  0.6 excluded) in the room you are in mirrors the room: the scene is drawn once more from the camera mirrored in
+  the floor (half the screen's size, clipped at the floor, without a new shadow pass), and mixed into the floor's
+  own finish by a Fresnel term, blurred more the rougher the finish.
+* **Soft shadows** (PCSS) that sharpen at contact and soften with distance, stronger ambient occlusion,
+  glossier stone, tile, metal and glass (`realism.ts`), bloom on lamps.
+* **Panelled doors** (`doors.ts`). Every door leaf is drawn as a door modelled in Blender: an internal door with
+  two raised panels and a chrome lever, the main door with six panels, a brass lever, a lock plate and a
+  peephole. The model is fitted to the leaf's box by its slab (`fit` in the manifest, so the handles keep their
+  size) and turned so the handle is at the free edge; its wood takes the door's finish from the design.
+
+A device with four cores or fewer, 4 GB of memory or less, or a frame rate that keeps dropping keeps all of this
+at a lower resolution (smaller reflections, half-resolution occlusion, fewer shadow samples), and the status
+line says "reduced". Both modes are rasterised real-time views, not path tracing; **Photo** is the separate
+path-traced still. The choice is saved with the design.
 
 ## Rendering
 
@@ -186,7 +202,7 @@ writes the manifest `assets.json` (model sizes, texture real-world sizes and mea
 is opened, and cached by the browser.
 
 **Blender fixtures and the character.** `npm run assets:blender` (`scripts/build_blender_assets.mjs`) runs
-Blender 4.2 headless on `blender/fixtures.py`, which models the WC, basin, hob, kitchen sink, split AC, geyser
+Blender 4.2 headless on `blender/fixtures.py`, which models the WC, basin, hob, kitchen sink, split AC, geyser, the two door leaves
 and fridge (real sizes, PBR materials, origin at the bottom centre, front toward +Z). Each is optimised with
 gltf-transform (dedup, flatten, join, weld, prune, meshopt) into `public/3d/models/<key>.glb`, checked to stand
 on the floor, and recorded in the manifest with its triangle count (`source: "blender:<key>"`). The same script
@@ -224,13 +240,19 @@ and the sky procedurally, so the view never waits on a download.
   code checks. Furniture and cars are indicative and never authoritative.
 * Walls, rooms and openings are rectangles (the planner's geometry); there are no sloped roofs, curved walls
   or railings other than the stair's glass balustrade and the parapets.
-* Doors and windows are parametric boxes, not Blender models; the furniture models are a fixed catalogue.
+* Windows (and doors in Standard mode) are parametric boxes; the furniture models are a fixed catalogue.
 * Geometry edits are the ones the server's commands allow (rectangular rooms, walls on the grid). A move that
   would break the stair alignment, a doorway or the footprint is refused, not adapted.
 * Realistic mode is a rasterised real-time view, not path tracing; Photo is the path-traced still.
-* Shadows and the evening light are approximations; there is no global illumination.
+* Shadows and the evening light are approximations; there is no global illumination. The room probe is taken
+  from one point, and the floor mirror covers the floor of the room you are in, one room at a time.
 
 ## Changelog
+
+* **Realistic that looks different:** room-captured environment indoors, planar reflections on polished floors,
+  PCSS soft shadows, stronger polish, Blender-modelled panelled doors that take the design's door finish; a slower
+  device keeps the look at lower resolution instead of falling back to Standard. Tests for the probe spot and
+  timing, which floors mirror, the door fitting and orientation, and the finish swap.
 
 * **Design workspace:** a design document beside the plan (`GET`/`PUT /plans/{id}/design`, versioned and checked
   against the catalogue); finishes catalogue, themes and building / floor / storey / room / object precedence;
