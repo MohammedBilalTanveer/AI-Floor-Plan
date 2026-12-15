@@ -2,10 +2,11 @@
 // (copies of a typical floor share their geometry), the furniture models, the lamps, the selected room's highlight,
 // room labels, the camera for each view mode, and the walkthrough.
 
-import { Environment, Html, Lightformer, Sky } from "@react-three/drei";
+import { Environment, Html, Lightformer, Line, Sky } from "@react-three/drei";
 import { type ThreeEvent, useFrame, useThree } from "@react-three/fiber";
 import { type MutableRefObject, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { formatArea, formatLength } from "../../lib/format";
 import type { BuildingPlan, Unit } from "../../lib/types";
 import { placeModel, type Sky as SkyAsset, useModels, useSky } from "./assets";
@@ -181,7 +182,7 @@ export function Scene(p: SceneProps) {
         <RoomProbe model={model} storey={focus} sky={sky.environment} skyRotation={skyYaw} version={probeVersion}
           enabled={probeOn} onProbe={setProbe} />
       )}
-      {sky ? <RealSky sky={sky} daylight={d} probe={probeOn ? probe : null} /> : (
+      {sky ? <RealSky sky={sky} daylight={d} probe={probeOn ? probe : null} indoors={indoors} /> : (
         // until the photographed sky arrives (or if it never does): a procedural sky and soft studio light
         <>
           <color attach="background" args={[skyColor]} />
@@ -241,7 +242,10 @@ export function Scene(p: SceneProps) {
         );
       })()}
       <group position={[0, lift(focus), 0]}>
-        {!p.photo && <Highlight model={model} selected={p.selected} focus={focus} />}
+        {!p.photo && (
+          <Highlight model={model} selected={p.selected} focus={focus}
+            fill={roomWash(mode, p.selection)} />
+        )}
         {toggles.labels && !p.photo && (mode === "cutaway" || mode === "top" || mode === "interior" || floorView === "explode") && (
           <Labels rooms={model.rooms.filter((r) => r.storey === focus)} unit={p.unit} selected={p.selected} onPick={(id) => p.onPick(id, focus)} />
         )}
@@ -273,28 +277,50 @@ function versionOf(o: object): number {
 
 /** The photographed sky: lighting from its HDR, the picture behind the building, both turned so the sky's sun
  * stands where the shadow-casting sun is. */
-function RealSky({ sky, daylight, probe }: { sky: SkyAsset; daylight: Daylight; probe: THREE.Texture | null }) {
+/** How strongly the neutral room picture lights and reflects indoors in Standard (it is brighter than the sky's). */
+export const ROOM_ENV_SCALE = 0.6;
+
+/** What lights and reflects: indoors in Realistic the room's own picture; indoors in Standard a neutral room (the
+ * blue sky reflected in a polished floor indoors turned dark granite and tiles teal); outdoors the sky. */
+export function environmentFor(indoors: boolean, probe: boolean): "probe" | "room" | "sky" {
+  return probe ? "probe" : indoors ? "room" : "sky";
+}
+
+function RealSky({ sky, daylight, probe, indoors }: { sky: SkyAsset; daylight: Daylight; probe: THREE.Texture | null; indoors: boolean }) {
   const scene = useThree((s) => s.scene);
+  const gl = useThree((s) => s.gl);
   const [sx, , sz] = daylight.sun;
+  const source = environmentFor(indoors, !!probe);
+  // the neutral room picture, made once when first needed
+  const [room, setRoom] = useState<THREE.Texture | null>(null);
+  useEffect(() => {
+    if (source !== "room" || room) return;
+    const pmrem = new THREE.PMREMGenerator(gl);
+    const scenery = new RoomEnvironment();
+    setRoom(pmrem.fromScene(scenery, 0.04).texture);
+    scenery.dispose();
+    pmrem.dispose();
+  }, [source, room, gl]);
+  useEffect(() => () => room?.dispose(), [room]);
   useLayoutEffect(() => {
     // an azimuth that a turn about Y by ``a`` adds ``a`` to
     const azimuth = (v: THREE.Vector3) => Math.atan2(v.x, v.z);
     const yaw = Math.atan2(sx, sz) - azimuth(sky.sun);
     // indoors in Realistic, the room's own picture (taken in world axes) lights and reflects; else the sky
-    scene.environment = probe ?? sky.environment;
+    scene.environment = probe ?? (source === "room" && room ? room : sky.environment);
     scene.background = sky.background;
-    scene.environmentRotation.set(0, probe ? 0 : yaw, 0);
+    scene.environmentRotation.set(0, scene.environment === sky.environment ? yaw : 0, 0);
     scene.backgroundRotation.set(0, yaw, 0);
     return () => {
       scene.environment = null;
       scene.background = null;
     };
-  }, [scene, sky, sx, sz, probe]);
+  }, [scene, sky, sx, sz, probe, source, room]);
   useLayoutEffect(() => {
     // the room's picture already holds the room's brightness: it is used as it is
-    scene.environmentIntensity = probe ? PROBE_INTENSITY : daylight.envIntensity;
+    scene.environmentIntensity = probe ? PROBE_INTENSITY : source === "room" && room ? daylight.envIntensity * ROOM_ENV_SCALE : daylight.envIntensity;
     scene.backgroundIntensity = daylight.backgroundIntensity;
-  }, [scene, daylight.envIntensity, daylight.backgroundIntensity, probe]);
+  }, [scene, daylight.envIntensity, daylight.backgroundIntensity, probe, source, room]);
   return null;
 }
 
@@ -482,29 +508,55 @@ function IrregularLawn({ plan, model, material }: { plan: BuildingPlan; model: B
   return <mesh geometry={geometry} material={material} rotation-x={-Math.PI / 2} position={[0, -model.heights.plinth + 0.001, 0]} receiveShadow />;
 }
 
-function Highlight({ model, selected, focus }: { model: BuiltModel; selected: string | null; focus: number }) {
+/** Colour of the selection outline. */
+export const SELECT_COLOR = "#14b8a6";
+
+/** The selected room: an outline round its floor. Only seen from above (Top, Cutaway, Exterior) does the floor get a
+ * faint wash as well, so the room stands out on the plan; standing in the room, or with one of its objects selected,
+ * there is no wash, so the floor shows its real finish (a tinted wash turned every tile and granite the same teal). */
+function Highlight({ model, selected, focus, fill }: { model: BuiltModel; selected: string | null; focus: number; fill: boolean }) {
   const room = selected ? model.rooms.find((r) => r.id === selected && r.storey === focus) ?? model.rooms.find((r) => r.id === selected) : null;
-  if (!room) return null;
+  // the same points while the room is the same, so the thick line keeps its geometry between renders
+  const outline = useMemo((): [number, number, number][] | null => {
+    if (!room) return null;
+    const [x0, z0, x1, z1] = room.area;
+    const y = room.floorY + 0.03;
+    return [[x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1], [x0, y, z0]];
+  }, [room]);
+  if (!room || !outline) return null;
   const [x0, z0, x1, z1] = room.area;
   const y = room.floorY + 0.03;
-  const outline = new Float32Array([x0, y, z0, x1, y, z0, x1, y, z0, x1, y, z1, x1, y, z1, x0, y, z1, x0, y, z1, x0, y, z0]);
   return (
-    <group userData={{ [NO_PHOTO]: true }}>
-      <mesh position={[(x0 + x1) / 2, y, (z0 + z1) / 2]} rotation-x={-Math.PI / 2}>
-        <planeGeometry args={[x1 - x0, z1 - z0]} />
-        <meshBasicMaterial color="#0f766e" transparent opacity={0.28} depthWrite={false} />
-      </mesh>
-      <lineSegments>
-        <bufferGeometry><bufferAttribute attach="attributes-position" args={[outline, 3]} /></bufferGeometry>
-        <lineBasicMaterial color="#0f766e" />
-      </lineSegments>
+    <group userData={{ [NO_PHOTO]: true, highlight: true }}>
+      {fill && (
+        <mesh position={[(x0 + x1) / 2, y, (z0 + z1) / 2]} rotation-x={-Math.PI / 2}>
+          <planeGeometry args={[x1 - x0, z1 - z0]} />
+          <meshBasicMaterial color={SELECT_COLOR} transparent opacity={0.12} depthWrite={false} />
+        </mesh>
+      )}
+      <Line points={outline} color={SELECT_COLOR} lineWidth={3} />
     </group>
   );
 }
 
-/** The selected object (a wall, a door, a furniture item ...): its pieces drawn as a slightly larger see-through shell
- * with an outline, on the storey it was picked on. An overlay only: the object's own materials never change, so a
- * highlight can never leak into a photo, a GLB or a saved finish. */
+/** Whether the selected room's floor gets the faint wash: only seen from above, and only when the room itself (not
+ * one of its objects) is selected. */
+export function roomWash(mode: Mode, selection: SceneSelection | null | undefined): boolean {
+  return (mode === "top" || mode === "cutaway" || mode === "exterior") && (!selection || selection.kind === "room");
+}
+
+/** The edges of a geometry as point pairs, for a thick outline. */
+export function edgePairs(edges: THREE.BufferGeometry): [number, number, number][] {
+  const a = edges.getAttribute("position");
+  const out: [number, number, number][] = [];
+  for (let i = 0; i < a.count; i++) out.push([a.getX(i), a.getY(i), a.getZ(i)]);
+  return out;
+}
+
+/** The selected object (a wall, a floor, a door, a furniture item ...): a thick outline round its pieces, drawn on top,
+ * on the storey it was picked on. No tinted shell: the object shows its real finish, so a finish being previewed or
+ * applied is seen as it is. An overlay only: the object's own materials never change, so a highlight can never leak
+ * into a photo, a GLB or a saved finish. */
 function ObjectHighlight({ model, selection }: { model: BuiltModel; selection: SceneSelection }) {
   const parts = useMemo(() => partsOfSelection(model, selection), [model, selection]);
   const st = model.storeys.find((s) => s.storey === selection.storey);
@@ -513,17 +565,18 @@ function ObjectHighlight({ model, selection }: { model: BuiltModel; selection: S
     min: [x.box.min[0] - 0.015, x.box.min[1] - 0.015, x.box.min[2] - 0.015] as [number, number, number],
     max: [x.box.max[0] + 0.015, x.box.max[1] + 0.015, x.box.max[2] + 0.015] as [number, number, number],
   }))) : null), [parts]);
-  const edges = useMemo(() => (geometry ? new THREE.EdgesGeometry(geometry, 30) : null), [geometry]);
-  useEffect(() => () => { geometry?.dispose(); edges?.dispose(); }, [geometry, edges]);
-  if (!geometry || !edges) return null;
+  const pairs = useMemo(() => {
+    if (!geometry) return null;
+    const edges = new THREE.EdgesGeometry(geometry, 30);
+    const out = edgePairs(edges);
+    edges.dispose();
+    return out.length ? out : null;
+  }, [geometry]);
+  useEffect(() => () => geometry?.dispose(), [geometry]);
+  if (!pairs) return null;
   return (
     <group position={[0, dy, 0]} userData={{ [NO_PHOTO]: true, highlight: true }}>
-      <mesh geometry={geometry} renderOrder={5}>
-        <meshBasicMaterial color="#0f766e" transparent opacity={0.22} depthWrite={false} />
-      </mesh>
-      <lineSegments geometry={edges} renderOrder={6}>
-        <lineBasicMaterial color="#0d9488" depthTest={false} transparent opacity={0.9} />
-      </lineSegments>
+      <Line points={pairs} segments color={SELECT_COLOR} lineWidth={2.5} depthTest={false} transparent opacity={0.95} renderOrder={6} />
     </group>
   );
 }

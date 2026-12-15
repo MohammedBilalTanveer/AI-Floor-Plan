@@ -122,12 +122,13 @@ export function DragOverlay({ model, plan, selection, onDrop, unitLabel }: {
   const distance = offset ? Math.round(Math.hypot(offset[0], offset[1]) * 1000) : 0;
   return (
     <group position={[0, dy, 0]} userData={{ [NO_PHOTO]: true }}>
-      {/* the handle: the object's box, grabbed to drag */}
+      {/* the handle: the object's box, grabbed to drag. It draws nothing (the selection outline shows what is
+          selected, the cursor that it can be grabbed): a tinted box laid over the object turned a dark floor teal */}
       <mesh position={centre} onPointerDown={onDown}
         onPointerOver={(e) => { e.stopPropagation(); document.body.style.cursor = "grab"; }}
         onPointerOut={() => { document.body.style.cursor = ""; }}>
         <boxGeometry args={[size.x, size.y, size.z]} />
-        <meshBasicMaterial color="#0d9488" transparent opacity={offset ? 0.05 : 0.1} depthWrite={false} />
+        <meshBasicMaterial transparent opacity={0} colorWrite={false} depthWrite={false} />
       </mesh>
       {/* the preview where it would go */}
       {moved && (
