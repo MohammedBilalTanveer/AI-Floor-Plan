@@ -77,7 +77,7 @@ from app.planning.shape import compose, cut_cells, outside_rooms, wing_plan, wit
 from app.planning.tree import Leaf, group_node, is_outside, leaves, mirror, relabel, signature, swap_nodes, touching
 from app.rules.vastu import STRICT_STRENGTHS, evaluate_vastu, grading, load_profile, room_credit, parent_profile_id, steered_rules, violations
 from app.schemas.requirements import Assumption, NormalizedRequirements, RoomInstance
-from app.services.requirements import MAX_FLOORS_SUPPORTED, floor_name
+from app.services.requirements import MAX_FLOORS_SUPPORTED, MIN_TWIN_HOME_WIDTH_MM, floor_name
 from app.validation.validator import validate_floor, validate_plan, wall_alignment_ratio
 
 log = get_logger("generator")
@@ -144,6 +144,8 @@ TWIN_NOTES = {
     "mirrored": "Mirrored twins: the two homes are mirror images, meeting at the party wall",
     "repeated": "Repeated twins: both homes are laid out the same way round",
 }
+TWIN_PAIR_K = 3  # twins with different homes: each home's best plans, every one tried beside each of the other's
+MIN_TWIN_RUN_S = 8.0  # ... and the least time one home's search gets, the job's time shared between them
 BASEMENT_ROOM_CAP = 2.0  # x the room's usual target area
 MAX_JOINT_PAIRS = 60
 # below this buildable width a lift (which stands behind the staircase) is the usual reason nothing fits
@@ -1366,7 +1368,7 @@ class LayoutGenerator:
         if tried and not self.free_place:  # (a free-placement run keeps its one time limit, the sized try included)
             self.deadline = time.monotonic() + limit  # the whole plot's own search: its full time, after the tries
         if self.req.house_type == "twin":
-            return self._with_held(self._run_twin(), held)
+            return self._with_held(self._run_twin_units() if self.req.units else self._run_twin(), held)
         if self.req.apartment is not None:
             from app.planning.apartment import ApartmentPlanner
 
@@ -1845,6 +1847,140 @@ class LayoutGenerator:
         stats = {**half.stats, "twin": {"half_options": len(half.candidates), "valid": len(out)}}
         return GenerationOutcome(select_final(out, self.s.max_candidates), None if out else half.infeasibility, stats,
                                  half.dropped_rooms)
+
+    def _twin_widths(self) -> list[int]:
+        """Home A's frontage options (grid units): the share asked for; otherwise one in proportion to what each home's
+        largest floor asks for (tried first) and an even split, each home kept at least the narrowest workable width."""
+        W = self.W
+        lo = math.ceil(MIN_TWIN_HOME_WIDTH_MM / self.grid)
+        a, b = sorted(self.req.units, key=lambda u: u.id)
+        if a.share_pct is not None or b.share_pct is not None:
+            share = a.share_pct if a.share_pct is not None else 100 - (b.share_pct or 50)
+            return [min(max(round(W * share / 100), lo), W - lo)]
+
+        def need(u) -> float:  # the floor that asks the most decides how wide a home must be
+            per = Counter()
+            for f in u.floors:
+                for r in f.rooms:
+                    per[f.level] += r.spec.target_area_m2
+            return max(per.values(), default=1.0)
+
+        even = W // 2
+        prop = min(max(round(W * need(a) / (need(a) + need(b))), lo), W - lo)
+        return [prop, even] if abs(prop - even) >= 2 else [even]
+
+    def _run_twin_units(self) -> GenerationOutcome:
+        """Twin houses whose two homes differ (a 2BHK beside a 1BHK). The footprint is split along the road into two
+        widths (_twin_widths), each home on either side; each home is planned for its own rooms on its own part,
+        against the party wall, with its own entrance from the road; then every pairing of the two homes' best plans is
+        put together as one building (one party wall, no door through it), validated, and graded per home: a home that
+        misses its Vastu anchors counts as a miss however well the other does (anchors are counted per home)."""
+        sb = self.req.setbacks_mm or {"front": 0.0, "rear": 0.0, "left": 0.0, "right": 0.0}
+        units = {u.id: u for u in self.req.units}
+        W, g = self.W, self.grid
+        configs = [(k, a_left) for k in self._twin_widths() for a_left in (True, False)]
+        keys = list(dict.fromkeys(key for k, a_left in configs
+                                  for key in (("a", k, "left" if a_left else "right"),
+                                              ("b", W - k, "right" if a_left else "left"))))
+        runs: dict[tuple, GenerationOutcome] = {}
+
+        def plan_home(uid: str, k: int, side: str) -> GenerationOutcome:
+            key = (uid, k, side)
+            if key not in runs:
+                start = 0 if side == "left" else W - k
+                left_mm = sb["left"] + start * g
+                req = self.req.model_copy(update={
+                    "house_type": "independent", "side_entrances": [], "units": [], "floors": units[uid].floors,
+                    "setbacks_mm": {**sb, "left": left_mm, "right": self.req.frontage_mm - left_mm - k * g}})
+                party = self.frame.world_direction("right" if side == "left" else "left")
+                ctx = FootprintSpec(sides={party: "party"}, entrances=[Entrance(direction=self.req.road_side)])
+                pending = sum(1 for x in keys if x not in runs)
+                budget = max(MIN_TWIN_RUN_S, (self.deadline - time.monotonic()) / max(1, pending))
+                s = self.s.model_copy(update={"generation_timeout_seconds": budget})
+                self.progress("generating_candidates", {"home": uid.upper()})
+                runs[key] = LayoutGenerator(req, s, self.cancel, self.progress, context=ctx).run()
+            return runs[key]
+
+        plot = self.plot.model_copy(update={
+            "footprint": self.frame.to_world_rect(Rect(x=self.u0, y=self.v0, w=W * g, h=self.dfp)).rounded(),
+            "context": FootprintSpec(entrances=[Entrance(direction=self.req.road_side, unit="a"),
+                                                Entrance(direction=self.req.road_side, unit="b")])})
+        out: list[Candidate] = []
+        failed: tuple[str, int, GenerationOutcome] | None = None
+        tried = []
+        for k, a_left in configs:
+            self._check()
+            if out and time.monotonic() > self.deadline:
+                break
+            sides = ("left", "right") if a_left else ("right", "left")
+            ra = plan_home("a", k, sides[0])
+            rb = plan_home("b", W - k, sides[1]) if ra.candidates else None
+            tried.append({"home_a_width_mm": k * g, "home_a_side": sides[0],
+                          "home_a_options": len(ra.candidates), "home_b_options": len(rb.candidates) if rb else 0})
+            if not ra.candidates or rb is None or not rb.candidates:
+                if failed is None or not ra.candidates:
+                    failed = ("a", k, ra) if not ra.candidates else ("b", W - k, rb)  # type: ignore[assignment]
+                continue
+            note = (f"Home A {format_length(k * g, self.unit)} wide on the {self.frame.world_direction(sides[0])} side, "
+                    f"Home B {format_length((W - k) * g, self.unit)} wide; one party wall between them")
+            for ca, cb in itertools.product(ra.candidates[:TWIN_PAIR_K], rb.candidates[:TWIN_PAIR_K]):
+                cand = self._twin_pair(ca, cb, plot, note, ra.dropped_rooms, rb.dropped_rooms)
+                if cand is not None:
+                    out.append(cand)
+        stats = {"twin": {"programs": "different", "configs": tried, "valid": len(out)}}
+        if out:
+            return GenerationOutcome(select_final(out, self.s.max_candidates), None, stats, [])
+        infeasible = {"code": "NO_FEASIBLE_LAYOUT", "message": "The two homes could not be put together.",
+                      "suggestions": [], "explained": []}
+        if failed is not None and failed[2].infeasibility is not None:
+            uid, k, res = failed
+            infeasible = dict(res.infeasibility)
+            infeasible["message"] = (f"Home {uid.upper()} ({format_length(k * g, self.unit)} of the frontage): "
+                                     + str(infeasible.get("message", "")))
+            other = "B" if uid == "a" else "A"
+            infeasible["suggestions"] = [
+                f"Give Home {uid.upper()} a larger share of the frontage, or fewer rooms per floor; Home {other} keeps "
+                "its own rooms."] + list(infeasible.get("suggestions") or [])
+        return GenerationOutcome([], infeasible, stats, [])
+
+    def _twin_pair(self, ca: Candidate, cb: Candidate, plot: PlotGeometry, note: str, dropped_a: list[str],
+                   dropped_b: list[str]) -> Candidate | None:
+        """Two homes planned on their own parts of the footprint, put together as one twin building: rooms tagged
+        with their home (stable ids ``a_*`` / ``b_*``), walls and doors rebuilt for the whole building, validated."""
+        pa, pb = ca.plan, cb.plan
+        levels = sorted({f.level for f in pa.floors} | {f.level for f in pb.floors})
+        above, lowest = sum(1 for lv in levels if lv >= 0), min(levels)
+        prefs = self.req.preferences
+        floors = []
+        for lvl in levels:
+            rooms, cells = [], {}
+            for tag, hp in (("a", pa), ("b", pb)):
+                fl = hp.floor(lvl)
+                for r in (fl.rooms if fl else []):
+                    rid = f"{tag}_{r.id}"
+                    rooms.append(RoomInstance(
+                        id=rid, type=r.type, name=f"{r.name} ({tag.upper()})", level=r.level, spec=r.spec, unit=tag,
+                        above=f"{tag}_{r.above}" if r.above else None,
+                        attached_to=f"{tag}_{r.attached_to}" if r.attached_to else None,
+                        is_master=r.is_master, open_kitchen=r.open_kitchen, provenance=r.provenance))
+                    cells[rid] = r.rect
+            floors.append(build_floor(lvl, floor_name(lvl), rooms, cells, plot, self.wall, floors=above,
+                                      vastu=prefs.vastu_enabled, ventilation=prefs.ventilation_priority,
+                                      lowest=lowest, steer=self._steer, vastu_profile=prefs.vastu_profile))
+        plan = BuildingPlan(
+            id=uuid.uuid4().hex, title=self.req.project_name, house_type="twin", plot=plot, wall_spec=self.wall,
+            floors=floors, display_unit=self.unit,
+            generator=pa.generator.model_copy(update={"family": f"twin-units:{pa.generator.family}+{pb.generator.family}"}),
+            requirements_fingerprint=self.fingerprint, assumptions=pa.assumptions, rule_versions=pa.rule_versions)
+        plan.preferences = prefs.model_dump()
+        plan.required_rooms = {lvl: [f"a_{i}" for i in pa.required_rooms.get(lvl, [])]
+                               + [f"b_{i}" for i in pb.required_rooms.get(lvl, [])] for lvl in levels}
+        report = validate_plan(plan, plan.required_rooms)
+        if not report.valid:
+            return None
+        vastu = evaluate_vastu(plan, prefs.vastu_enabled, prefs.vastu_profile, prefs.vastu_strength)
+        dropped = [f"Home A: {d}" for d in dropped_a] + [f"Home B: {d}" for d in dropped_b]
+        return assemble_candidate(plan, report, vastu, prefs, dropped, [note])
 
     def _with_basement(self, combos: list[list[FloorCandidate]], rooms: list[RoomInstance],
                        n_floors: int) -> list[list[FloorCandidate]]:

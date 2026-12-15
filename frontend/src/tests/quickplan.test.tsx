@@ -136,4 +136,40 @@ describe("requirement helpers", () => {
     expect(matchPreset(PRESETS["3bhk"].rooms)).toBe("3bhk");
     expect(matchPreset([PRESETS["3bhk"].rooms[0]])).toBeNull();
   });
+
+  it("lets a twin house's two homes have different rooms, sent as two programs", async () => {
+    renderQuick();
+    fireEvent.change(frontage(), { target: { value: "50" } });
+    fireEvent.change(depth(), { target: { value: "40" } });
+    fireEvent.click(screen.getByRole("radio", { name: "North" }));
+    fireEvent.change(screen.getByLabelText("Type of house"), { target: { value: "twin" } });
+    fireEvent.click(within(screen.getByRole("radiogroup", { name: "Ground floor rooms" })).getByRole("radio", { name: "2BHK" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Different rooms for each home" }));
+    fireEvent.click(within(screen.getByRole("radiogroup", { name: "Home B · Ground floor rooms" })).getByRole("radio", { name: "1BHK" }));
+    expect(screen.getByRole("radiogroup", { name: "Home A · Ground floor rooms" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("radio", { name: "No" }));
+    fireEvent.click(screen.getByRole("button", { name: /Generate plans/ }));
+    expect(await screen.findByText("job page")).toBeInTheDocument();
+    const body: RequirementsInput = mocked.validate.mock.calls[0][0];
+    expect(body.units?.map((x) => x.id)).toEqual(["a", "b"]);
+    expect(matchPreset(body.units![0].floors[0].rooms)).toBe("2bhk");
+    expect(matchPreset(body.units![1].floors[0].rooms)).toBe("1bhk");
+    expect(body.units![0].floors).toEqual(body.floors);
+  });
+
+  it("sends no separate homes when both are the same, or the house is not a twin", async () => {
+    renderQuick();
+    fireEvent.change(frontage(), { target: { value: "50" } });
+    fireEvent.change(depth(), { target: { value: "40" } });
+    fireEvent.click(screen.getByRole("radio", { name: "North" }));
+    fireEvent.change(screen.getByLabelText("Type of house"), { target: { value: "twin" } });
+    fireEvent.click(within(screen.getByRole("radiogroup", { name: "Ground floor rooms" })).getByRole("radio", { name: "2BHK" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Different rooms for each home" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Same rooms in both homes" }));
+    fireEvent.click(screen.getByRole("radio", { name: "No" }));
+    fireEvent.click(screen.getByRole("button", { name: /Generate plans/ }));
+    expect(await screen.findByText("job page")).toBeInTheDocument();
+    expect(mocked.validate.mock.calls[0][0].units).toBeUndefined();
+  });
+
 });

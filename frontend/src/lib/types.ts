@@ -49,8 +49,16 @@ export interface RoomRequirement {
 /** level 0 = ground, -1 = basement; ``same_as`` repeats the rooms of another level */
 export interface FloorRequirements { level: number; rooms: RoomRequirement[]; use?: FloorUse; same_as?: number | null }
 
+/** One home of a twin house whose homes differ: its own rooms, floor by floor (A is the floors of the brief). */
+export interface DwellingProgram {
+  id: "a" | "b"; label?: string | null; floors: FloorRequirements[];
+  /** this home's share of the frontage, %; unset: the planner tries an even split and one in proportion to the rooms */
+  share_pct?: number | null;
+}
 export interface RequirementsInput {
   project_name: string | null;
+  /** twin houses only: the two homes' own rooms, when they differ */
+  units?: DwellingProgram[];
   plot: PlotInput;
   building: {
     floors: number | null; building_type: "residential"; parking: boolean | null; parking_required: boolean;

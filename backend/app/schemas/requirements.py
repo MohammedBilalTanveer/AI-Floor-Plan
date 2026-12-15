@@ -125,12 +125,25 @@ class Preferences(BaseModel):
     privacy_priority: Level3 = "medium"
 
 
+class DwellingProgram(BaseModel):
+    """One home of a twin house whose two homes differ (a 2BHK beside a 1BHK): its own rooms, floor by floor.
+    Without these, the rooms in ``floors`` are for one home and the other is its mirror image or a repeat."""
+    model_config = ConfigDict(extra="forbid")
+    id: Literal["a", "b"]
+    label: str | None = Field(None, max_length=40)
+    floors: list[FloorRequirements] = Field(default_factory=list, max_length=MAX_STOREYS + 1)
+    # this home's share of the frontage, %; None: searched (an even split and one in proportion to the rooms)
+    share_pct: float | None = Field(None, ge=25, le=75)
+
+
 class RequirementsInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     project_name: str | None = Field(None, max_length=80)
     plot: PlotInput = Field(default_factory=PlotInput)
     building: BuildingRequirements = Field(default_factory=BuildingRequirements)
     floors: list[FloorRequirements] = Field(default_factory=list, max_length=MAX_STOREYS + 1)
+    # twin houses only: the two homes' own programs, when they differ (empty: the legacy one-program twin)
+    units: list[DwellingProgram] = Field(default_factory=list, max_length=2)
     preferences: Preferences = Field(default_factory=Preferences)
     provenance: dict[str, ProvenanceSource] = Field(default_factory=dict)
     confirmed_assumptions: list[str] = Field(default_factory=list, max_length=50)
@@ -160,6 +173,14 @@ class NormalizedFloor(BaseModel):
     level: int
     rooms: list[RoomInstance]
     use: Literal["home", "parking", "flat", "basement"] = "home"  # "parking": a stilt floor
+
+
+class NormalizedUnit(BaseModel):
+    """A twin home's own normalized program (``RequirementsInput.units``): its floors, rooms and frontage share."""
+    id: Literal["a", "b"]
+    label: str
+    floors: list[NormalizedFloor]
+    share_pct: float | None = None
 
 
 class Assumption(BaseModel):
@@ -210,12 +231,15 @@ class NormalizedRequirements(BaseModel):
     assumptions: list[Assumption] = Field(default_factory=list)
     stated_area_m2: float | None = None
     apartment: ApartmentSpec | None = None  # an apartment building: the floors are the stilt floor and one flat
+    # a twin house whose homes differ: each home's own program (the floors above are home A's); empty otherwise
+    units: list[NormalizedUnit] = Field(default_factory=list)
     basement_parking: bool = False  # cars park in the basement, reached by a car lift from the ground-floor parking
 
     def fingerprint(self) -> str:
         import hashlib
 
-        return hashlib.sha256(self.model_dump_json(exclude={"provenance", "assumptions"}).encode()).hexdigest()[:16]
+        skip = {"provenance", "assumptions"} | (set() if self.units else {"units"})  # (unchanged without twin homes)
+        return hashlib.sha256(self.model_dump_json(exclude=skip).encode()).hexdigest()[:16]
 
 
 class RequirementsValidation(BaseModel):

@@ -32,6 +32,7 @@ from app.schemas.requirements import (
     FloorRequirements,
     NormalizedFloor,
     NormalizedRequirements,
+    NormalizedUnit,
     RequirementsInput,
     RequirementsValidation,
     RoomInstance,
@@ -157,7 +158,104 @@ def _stair_spec(unit: str, findings: list[Finding], level: int) -> RoomSpecSnaps
     return spec.model_copy(update={"min_long_mm": max(spec.min_long_mm, stair_min_long_mm(WallSpec().floor_to_floor_mm))})
 
 
+def _program_text(floors: list[NormalizedFloor]) -> str:
+    """A home's rooms in a few words: "2 bedrooms, 2 bathrooms, kitchen, living"."""
+    n = Counter(r.type for f in floors for r in f.rooms if not r.id.startswith("void"))
+    parts = []
+    for t in ("bedroom", "bathroom", "kitchen", "living", "dining"):
+        if n[t]:
+            label = t.replace("_", " ")
+            parts.append(f"{n[t]} {label}s" if n[t] > 1 else label if t in ("kitchen", "living", "dining") else f"1 {label}")
+    return ", ".join(parts) or "no rooms"
+
+
 def validate_requirements(inp: RequirementsInput) -> RequirementsValidation:
+    """The brief checked and normalized. A twin house may give each of its two homes its own rooms (``units``): each
+    home is then checked as its own program, and the twin as a whole (plot, road, party wall) as before."""
+    if not inp.units:
+        return _validate_one(inp)
+    if inp.building.house_type != "twin":
+        v = _validate_one(inp.model_copy(update={"units": []}))
+        v.findings.append(Finding(code="INVALID_INPUT", severity="warning", category="program",
+                                  message="Separate rooms for two homes apply to twin houses only; they were ignored."))
+        return v
+    by_id = {u.id: u for u in inp.units}
+    bad = []
+    if len(inp.units) != 2 or set(by_id) != {"a", "b"}:
+        bad.append("A twin house has two homes, A and B: give the rooms of each once.")
+    a_share, b_share = (by_id.get(i).share_pct if by_id.get(i) else None for i in ("a", "b"))
+    if a_share is not None and b_share is not None and abs(a_share + b_share - 100) > 0.5:
+        bad.append(f"The two homes' shares of the frontage add up to {a_share + b_share:g}%, not 100%.")
+    if bad:
+        return RequirementsValidation(status="invalid", findings=[
+            Finding(code="INVALID_INPUT", severity="fail", category="program", message=m,
+                    suggestion="Give Home A and Home B their rooms, and at most one share (the other gets the rest).")
+            for m in bad])
+    a, b = by_id["a"], by_id["b"]
+    main = _validate_one(inp.model_copy(update={"units": [], "floors": a.floors}))
+    same = ([f.model_dump() for f in a.floors] == [f.model_dump() for f in b.floors]
+            and a.share_pct in (None, 50) and b.share_pct in (None, 50))
+    if same:  # both homes alike: the legacy twin (mirrored or repeated) is exactly this house
+        main.assumptions.append(Assumption(id="twin_same_rooms", message="Both homes have the same rooms: planned as "
+                                           "mirrored or repeated twins.", field="units"))
+        return main
+
+    homes: dict[str, RequirementsValidation] = {}
+    findings, questions = list(main.findings), list(main.questions)
+    if main.normalized is not None and (a.share_pct is not None or b.share_pct is not None):
+        n = main.normalized
+        sb = n.setbacks_mm or {"left": 0.0, "right": 0.0}
+        fw = n.frontage_mm - sb["left"] - sb["right"]
+        share_a = a.share_pct if a.share_pct is not None else 100 - (b.share_pct or 50)
+        for u, pct in ((a, share_a), (b, 100 - share_a)):
+            if fw * pct / 100 < MIN_TWIN_HOME_WIDTH_MM:
+                findings.append(Finding(
+                    code="FOOTPRINT_TOO_SMALL", severity="fail", category="site",
+                    message=(f"Home {u.id.upper()} would be only {from_mm(fw * pct / 100, n.unit):.1f} {n.unit} wide with "
+                             f"{pct:g}% of the frontage (at least {from_mm(MIN_TWIN_HOME_WIDTH_MM, n.unit):.1f} {n.unit})."),
+                    suggestion="Give that home a larger share, or leave the split to the planner."))
+    asked = {q.id for q in questions}
+    for idx, u in enumerate((a, b)):
+        label = f"Home {u.id.upper()}"
+        sub = inp.model_copy(update={"units": [], "floors": u.floors,
+                                     "building": inp.building.model_copy(update={"house_type": "independent"})})
+        v = homes[u.id] = _validate_one(sub)
+        for f in v.findings:
+            if f.category == "program":  # the plot, road and site are the twin's own, checked once above
+                findings.append(f.model_copy(update={"message": f"{label}: {f.message}"}))
+        for q in v.questions:
+            if q.field.startswith("floors"):
+                questions.append(q.model_copy(update={"id": f"units.{idx}.{q.id}", "field": f"units.{idx}.{q.field}",
+                                                      "question": f"{label}: {q.question}"}))
+            elif q.id not in asked:
+                questions.append(q)
+                asked.add(q.id)
+    order = {"ok": 0, "needs_clarification": 1, "invalid": 2}
+    status = max([main.status] + [v.status for v in homes.values()], key=order.__getitem__)
+    if any(f.severity == "fail" for f in findings):
+        status = "invalid"
+    assumptions = [x for x in main.assumptions if x.id != "twin"]
+    normalized = None
+    if status == "ok" and main.normalized is not None and all(v.normalized for v in homes.values()):
+        units = [NormalizedUnit(id=u.id, label=u.label or f"Home {u.id.upper()}",
+                                floors=homes[u.id].normalized.floors, share_pct=u.share_pct)  # type: ignore[union-attr]
+                 for u in (a, b)]
+        twin = next((x for x in main.assumptions if x.id == "twin"), None)
+        assumptions.insert(0, Assumption(
+            id="twin", field="units",
+            message=("Twin houses: two homes side by side sharing one party wall, each with its own entrance from the "
+                     f"road. {units[0].label}: {_program_text(units[0].floors)}; {units[1].label}: "
+                     f"{_program_text(units[1].floors)}. The frontage is shared "
+                     + (f"{a.share_pct or 100 - (b.share_pct or 50):g}% / {b.share_pct or 100 - (a.share_pct or 50):g}%."
+                        if a.share_pct is not None or b.share_pct is not None
+                        else "evenly or in proportion to each home's rooms, whichever plans better."))
+            if twin else "Twin houses with different homes."))
+        normalized = main.normalized.model_copy(update={"units": units, "assumptions": assumptions})
+    return RequirementsValidation(status=status, normalized=normalized, findings=findings, questions=questions,
+                                  assumptions=assumptions)
+
+
+def _validate_one(inp: RequirementsInput) -> RequirementsValidation:
     ground_basement = inp.building.basement and inp.building.basement_level == "ground"
     inp = basement_parking_below(basement_at_ground(inp))
     findings: list[Finding] = []

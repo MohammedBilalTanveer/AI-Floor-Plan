@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 
 from app.core.errors import AppError, ErrorCode
 from app.domain.findings import Candidate
+from app.domain.footprint import COMMON, unit_of
 from app.domain.geometry import Rect
 from app.domain.plan import BuildingPlan
 from app.domain.units import TOL_MM
@@ -70,6 +71,17 @@ def _move_wall(plan: BuildingPlan, cmd: MoveWall) -> dict[str, Rect]:
     return move_wall_cells(plan, {r.id: r.rect for r in fl.rooms}, cmd.room_id, cmd.side, cmd.delta_mm)
 
 
+def _one_home(fl, room_ids: list[str]) -> None:
+    """An edit stays inside one home: in a building of several homes (twins, flats) no change may move a room of
+    another home, so the party wall and the neighbour's rooms stay where they are (the shared stair and lobby may
+    follow a home's wall)."""
+    homes = {unit_of(fl.room(r).unit) for r in room_ids if fl.room(r) is not None} - {COMMON}
+    if len(homes) > 1:
+        raise AppError(ErrorCode.EDIT_REJECTED, "This change would move rooms of two different homes; the wall "
+                       "between them stays where it is.", 422, object_ids=room_ids,
+                       suggestion="Change rooms within one home at a time.")
+
+
 def apply_edit(candidate: Candidate, cmd) -> Candidate:
     plan = candidate.plan.model_copy(deep=True)
     fl = plan.floor(cmd.level)
@@ -91,12 +103,14 @@ def apply_edit(candidate: Candidate, cmd) -> Candidate:
         if cmd.room_a not in cells or cmd.room_b not in cells:
             raise AppError(ErrorCode.NOT_FOUND, "Room not found.", 404)
         cells[cmd.room_a], cells[cmd.room_b] = cells[cmd.room_b], cells[cmd.room_a]
+        _one_home(fl, [cmd.room_a, cmd.room_b])
     elif isinstance(cmd, MoveWall):
         cells = _move_wall(plan, cmd)
     elif isinstance(cmd, MoveRoom):
         if cmd.room_id not in cells:
             raise AppError(ErrorCode.NOT_FOUND, "Room not found.", 404)
         cells = move_room_cells(plan, cells, cmd)
+    _one_home(fl, [rid for rid, c in cells.items() if fl.room(rid) is not None and fl.room(rid).rect != c])
     floors_total = sum(f.repeats for f in plan.floors if f.level >= 0)  # storeys above ground
     new_floor = build_floor(cmd.level, fl.name, rooms, cells, plan.plot, plan.wall_spec, floors=floors_total,
                             vastu=prefs.vastu_enabled, ventilation=prefs.ventilation_priority,

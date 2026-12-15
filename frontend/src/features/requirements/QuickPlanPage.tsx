@@ -42,6 +42,13 @@ function quickDefaults(req: RequirementsInput): RequirementsInput {
 /** The request as sent: floors in sync, road on the facing side, and "use the whole plot" when setbacks are unknown. */
 export function quickBody(req: RequirementsInput): RequirementsInput {
   const body: RequirementsInput = { ...req, floors: roomFloors(req) };
+  const homeB = req.units?.find((x) => x.id === "b");
+  if (req.building.house_type === "twin" && homeB) {
+    // a twin whose homes differ: home A has the floors above, home B its own (same number of floors)
+    body.units = [{ id: "a", floors: body.floors }, { ...homeB, floors: syncFloors(homeB.floors, req.building.floors ?? 1) }];
+  } else {
+    delete body.units;
+  }
   const facing = req.plot.facing;
   body.plot = { ...req.plot, road_sides: req.plot.road_sides.length ? req.plot.road_sides : facing ? [facing] : [] };
   if (!req.plot.setbacks_known) body.confirmed_assumptions = [...new Set([...req.confirmed_assumptions, "provisional_footprint"])];
@@ -167,8 +174,11 @@ export function QuickPlanPage() {
   const floors = roomFloors(req);
   const plotErrors = useMemo(() => validatePlot(req), [req]);
   const errors = showErrors ? plotErrors : {};
-  const emptyFloors = floors.filter((f) => f.rooms.length === 0 && !isStiltGround(req, f.level) && !isParkingBasement(req, f.level));
   const kind = req.building.house_type ?? "independent";
+  // a twin house whose homes differ: home B's own floors (home A's are the floors above)
+  const homeB = kind === "twin" ? req.units?.find((x) => x.id === "b") : undefined;
+  const homeBFloors = homeB ? syncFloors(homeB.floors, floorsCount).filter((f) => f.level >= 0) : [];
+  const emptyFloors = [...floors, ...homeBFloors].filter((f) => f.rooms.length === 0 && !isStiltGround(req, f.level) && !isParkingBasement(req, f.level));
   const u = req.plot.unit ?? "ft";
   const area = plotArea(req.plot.width, req.plot.length, req.plot.unit);
   const sb = req.plot.setbacks ?? { front: 0, rear: 0, left: 0, right: 0 };
@@ -198,6 +208,23 @@ export function QuickPlanPage() {
     d.floors = roomFloors(d);
     d.floors.find((f) => f.level === level)!.rooms = PRESETS[key].rooms.map((r) => ({ ...r }));
   }, [`floors.${level}.rooms`]);
+
+  /** twin houses: both homes with the same rooms (mirror image or repeat), or each with its own */
+  const setTwinHomes = (different: boolean) => patch((d) => {
+    if (!different) {
+      delete d.units;
+      return;
+    }
+    const copy = roomFloors(d).filter((f) => f.level >= 0).map((f) => ({ ...f, rooms: f.rooms.map((r) => ({ ...r })) }));
+    d.units = [{ id: "a", floors: [] }, { id: "b", floors: copy }];
+  }, ["units"]);
+
+  const setHomeBPreset = (level: number, key: string) => patch((d) => {
+    const b = d.units?.find((x) => x.id === "b");
+    if (!b) return;
+    b.floors = syncFloors(b.floors, d.building.floors ?? 1);
+    b.floors.find((f) => f.level === level)!.rooms = PRESETS[key].rooms.map((r) => ({ ...r }));
+  }, [`units.1.floors.${level}.rooms`]);
 
   // what the preview shows for each part of the form
   const firstRooms = floors.find((f) => !isStiltGround(req, f.level) && f.level >= 0)?.rooms ?? [];
@@ -377,7 +404,18 @@ export function QuickPlanPage() {
                 options={Array.from({ length: MAX_FLOORS }, (_, i) => ({ value: String(i + 1), label: i === 0 ? "Ground only" : `G + ${i}` }))} />
             )}
             {kind === "stilt" && <p className="field-hint">The ground floor is the open parking floor; the home starts on the first floor.</p>}
-            {kind === "twin" && <p className="field-hint">Two homes side by side. The rooms below are for one home; the other is its mirror image or a repeat.</p>}
+            {kind === "twin" && (
+              <div className="mt-3 space-y-2">
+                <Segmented ariaLabel="Rooms of the two homes" value={homeB ? "different" : "same"}
+                  onChange={(v) => setTwinHomes(v === "different")}
+                  options={[{ value: "same", label: "Same rooms in both homes" }, { value: "different", label: "Different rooms for each home" }]} />
+                <p className="field-hint">
+                  {homeB
+                    ? "Two homes side by side, each with the rooms you choose below (for example a 2BHK beside a 1BHK). Each gets its own entrance from the road; the frontage is split evenly or in proportion to the rooms, whichever plans better."
+                    : "Two homes side by side. The rooms below are for one home; the other is its mirror image or a repeat."}
+                </p>
+              </div>
+            )}
             {kind === "flats_per_floor" && <p className="field-hint">Each floor is its own flat, with a front door off a common lobby by the stairs. Choose each flat's rooms below.</p>}
             {kind === "apartment" && <ApartmentHint req={req} />}
             {(kind === "apartment" ? floorsCount < 5 : floorsCount >= LIFT_FROM_FLOORS) && (
@@ -430,7 +468,7 @@ export function QuickPlanPage() {
                 const hall = f.rooms.findIndex((r) => DOUBLE_HEIGHT_TYPES.includes(r.type));
                 const kitchen = f.rooms.findIndex((r) => r.type === "kitchen");
                 const canDouble = hall >= 0 && f.level >= 0 && f.level < floorsCount - 1 && kind !== "flats_per_floor" && kind !== "apartment";
-                const label = kind === "apartment" ? EACH_FLAT : floorName(f.level);
+                const label = kind === "apartment" ? EACH_FLAT : homeB && f.level >= 0 ? `Home A · ${floorName(f.level)}` : floorName(f.level);
                 const below = floors.find((x) => x.level === f.level - 1);
                 const same = f.level >= 2 && !!below && below.rooms.length > 0 &&
                   JSON.stringify(below.rooms) === JSON.stringify(f.rooms);
@@ -479,6 +517,28 @@ export function QuickPlanPage() {
                         Open kitchen (a counter in the {(ROOM_LABELS[f.rooms[hall].type] ?? "hall").toLowerCase()}, no separate kitchen room)
                       </label>
                     )}
+                  </div>
+                );
+              })}
+              {homeBFloors.map((f) => {
+                const label = `Home B · ${floorName(f.level)}`;
+                const current = matchPreset(f.rooms);
+                const missing = showErrors && f.rooms.length === 0;
+                return (
+                  <div key={`b-${f.level}`} className={cx("rounded-xl border p-3.5", missing ? "border-bad/50" : "border-line")}>
+                    <p className="text-sm font-medium">{label}</p>
+                    <div className="mt-2 flex flex-wrap gap-1.5" role="radiogroup" aria-label={`${label} rooms`}>
+                      {presetsFor(f.level).map((k) => (
+                        <button key={k} type="button" role="radio" aria-checked={current === k} onClick={() => setHomeBPreset(f.level, k)}
+                          className={cx("rounded-full border px-3 py-1 text-label font-medium transition-colors",
+                            current === k ? "border-accent bg-accent text-white" : "border-line bg-surface text-muted hover:text-ink")}>
+                          {PRESETS[k].label}
+                        </button>
+                      ))}
+                    </div>
+                    <p className={cx("mt-2 text-xs", missing ? "font-medium text-bad" : "text-muted")}>
+                      {f.rooms.length ? roomsText(f.rooms) : missing ? "Choose the rooms for this floor" : "Pick one of the layouts above"}
+                    </p>
                   </div>
                 );
               })}
