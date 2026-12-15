@@ -68,6 +68,7 @@ CREATE TABLE IF NOT EXISTS layout_recommendations (
   notes_json TEXT,
   fallback TEXT,
   guided_job_id TEXT,
+  baseline_job_id TEXT,
   feedback_json TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
@@ -140,9 +141,12 @@ class _SQLite:
                 raise
 
     def add_owner_column(self, tx: Tx, table: str) -> None:
+        self.add_column(tx, table, "owner_id")
+
+    def add_column(self, tx: Tx, table: str, column: str) -> None:
         cols = {r["name"] for r in tx.all(f"PRAGMA table_info({table})")}
-        if "owner_id" not in cols:
-            tx.run(f"ALTER TABLE {table} ADD COLUMN owner_id TEXT")
+        if column not in cols:
+            tx.run(f"ALTER TABLE {table} ADD COLUMN {column} TEXT")
 
     def lock_key(self, tx: Tx, key: str) -> None:
         pass  # every transaction already holds the process-wide lock
@@ -170,7 +174,10 @@ class _Postgres:
             yield Tx(lambda sql, args=(): conn.execute(sql.replace("?", "%s"), args))
 
     def add_owner_column(self, tx: Tx, table: str) -> None:
-        tx.run(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS owner_id TEXT")
+        self.add_column(tx, table, "owner_id")
+
+    def add_column(self, tx: Tx, table: str, column: str) -> None:
+        tx.run(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column} TEXT")
 
     def lock_key(self, tx: Tx, key: str) -> None:
         tx.one("SELECT pg_advisory_xact_lock(hashtext(?))", (key,))  # released at commit/rollback
@@ -188,6 +195,8 @@ class Store:
                 tx.run(stmt)
             for table in TABLES:  # databases created before accounts existed
                 self.db.add_owner_column(tx, table)
+            # recommendations saved before the normal-generation comparison existed
+            self.db.add_column(tx, "layout_recommendations", "baseline_job_id")
             for stmt in _statements(OWNER_INDEXES):
                 tx.run(stmt)
 
@@ -397,7 +406,7 @@ def _rec(r: dict) -> dict:
     return {"id": r["id"], "job_id": r["job_id"], "project_id": r["project_id"], "owner_id": r["owner_id"],
             "status": r["status"], "provider": r["provider"], "model": r["model"], "prompt_version": r["prompt_version"],
             "strategy": json.loads(r["strategy_json"]), "notes": json.loads(r["notes_json"] or "[]"),
-            "fallback": r["fallback"], "guided_job_id": r["guided_job_id"],
+            "fallback": r["fallback"], "guided_job_id": r["guided_job_id"], "baseline_job_id": r.get("baseline_job_id"),
             "feedback": json.loads(r["feedback_json"]) if r["feedback_json"] else None,
             "created_at": r["created_at"], "updated_at": r["updated_at"]}
 

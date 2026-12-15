@@ -70,7 +70,14 @@ class AdjacencyRecommendation(_Strict):
     _c = field_validator("reason")(_clean)
 
 
+ConflictCode = Literal["ENTRANCE_TARGET_UNREACHABLE", "ZONE_SMALLER_THAN_ROOM", "ROOM_GROUP_SPLIT", "ADJACENCY_CONFLICT",
+                       "AREA_CONFLICT", "PROVIDER_NOTE"]
+
+
 class ConflictNote(_Strict):
+    # what kind of conflict: set by the provider, or by the validation for the conflicts it finds itself; a provider's
+    # conflict without a code is kept as a PROVIDER_NOTE
+    code: ConflictCode | None = None
     description: str = Field(max_length=300)
     affected: list[str] = Field(default_factory=list, max_length=6)
     resolution: str = Field("", max_length=300)

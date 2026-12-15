@@ -398,8 +398,16 @@ class GuidedRequest(BaseModel):
 
 
 class FeedbackRequest(BaseModel):
-    rating: int = Field(ge=1, le=5)
+    """What the user says about a recommendation. The server adds what was measured (recommended against actual, the
+    comparison with the normal generation, the known conflicts); nothing about the user or the project is kept."""
+    rating: int | None = Field(None, ge=1, le=5)
     comment: str | None = Field(None, max_length=500)
+    useful: bool | None = None
+    reason: str | None = Field(None, max_length=300)
+
+
+class RejectRequest(BaseModel):
+    reason: str | None = Field(None, max_length=300)
 
 
 def _job_requirements(store: Store, job_id: str, user: UserPublic) -> tuple[dict, RequirementsInput]:
@@ -466,14 +474,51 @@ def ai_vastu_guided(job_id: str, body: GuidedRequest, idempotency_key: str | Non
 
 
 @router.post("/vastu-recommendations/{rec_id}/reject", tags=["ai-vastu"])
-def reject_vastu_recommendation(rec_id: str, store: Store = Depends(get_store),
+def reject_vastu_recommendation(rec_id: str, body: RejectRequest | None = None, store: Store = Depends(get_store),
                                 user: UserPublic = Depends(current_user)) -> dict:
     rec = _own(store.get_recommendation(rec_id), user)
     if not rec:
         raise AppError(ErrorCode.NOT_FOUND, "Recommendation not found.", 404)
     if rec["status"] == "proposed":
-        store.set_recommendation(rec_id, status="rejected")
+        reason = body.reason if body and body.reason else None
+        store.set_recommendation(rec_id, status="rejected",
+                                 **({"feedback": {"accepted": False, "reason": reason,
+                                                  "conflicts": _conflict_codes(rec)}} if reason else {}))
     return _rec_public(store.get_recommendation(rec_id))  # type: ignore[arg-type]
+
+
+def _conflict_codes(rec: dict) -> list[str]:
+    return sorted({c.get("code") or "PROVIDER_NOTE" for c in (rec.get("strategy") or {}).get("conflicts", [])})
+
+
+def _first_option(store: Store, job_id: str | None) -> tuple[str | None, dict | None]:
+    """A job's state and its first option's stored plan row (None until it has one)."""
+    if not job_id:
+        return None, None
+    job = store.get_job(job_id) or {}
+    cands = ((job.get("result") or {}).get("candidates") or []) if job.get("state") == "completed" else []
+    return job.get("state"), (store.get_plan(cands[0]["plan_id"]) if cands else None)
+
+
+@router.post("/vastu-recommendations/{rec_id}/baseline", tags=["ai-vastu"], status_code=202,
+             dependencies=[Depends(rate_limit)])
+def vastu_recommendation_baseline(rec_id: str, idempotency_key: str | None = Header(None, max_length=100),
+                                  jobs: JobManager = Depends(get_jobs), store: Store = Depends(get_store),
+                                  user: UserPublic = Depends(current_user)) -> dict:
+    """Plan the same brief normally (same profile, strength and search budget, no strategy), so the guided plan can be
+    measured against it. Asked for on demand: it is a second plan search."""
+    rec = _own(store.get_recommendation(rec_id), user)
+    if not rec:
+        raise AppError(ErrorCode.NOT_FOUND, "Recommendation not found.", 404)
+    if rec["status"] != "accepted" or not rec.get("guided_job_id"):
+        raise AppError(ErrorCode.INPUT_CONFLICT, "Accept the recommendation first.", 409)
+    if rec.get("baseline_job_id"):
+        return {"job_id": rec["baseline_job_id"], "recommendation_id": rec_id}
+    job, inp = _job_requirements(store, rec["job_id"], user)
+    follow = jobs.submit(VR.baseline_requirements(inp), job.get("project_id"),
+                         f"{user.id}:{idempotency_key}:baseline" if idempotency_key else None, owner_id=user.id)
+    store.set_recommendation(rec_id, baseline_job_id=follow["id"])
+    return {"job_id": follow["id"], "state": follow["state"], "recommendation_id": rec_id}
 
 
 @router.get("/vastu-recommendations/{rec_id}", tags=["ai-vastu"])
@@ -483,17 +528,24 @@ def get_vastu_recommendation(rec_id: str, store: Store = Depends(get_store),
     rec = _own(store.get_recommendation(rec_id), user)
     if not rec:
         raise AppError(ErrorCode.NOT_FOUND, "Recommendation not found.", 404)
-    out = {**_rec_public(rec), "comparison": None, "guided_job_state": None}
-    if rec.get("guided_job_id"):
-        gj = store.get_job(rec["guided_job_id"]) or {}
-        out["guided_job_state"] = gj.get("state")
-        cands = ((gj.get("result") or {}).get("candidates") or []) if gj.get("state") == "completed" else []
-        if cands:
-            row = store.get_plan(cands[0]["plan_id"])
-            if row:
-                strategy = LayoutStrategy.model_validate(rec["strategy"])
-                out["comparison"] = {"plan_id": row["plan_id"], "version": row["version"],
-                                     **VR.compare(strategy, Candidate.model_validate(row["candidate"]))}
+    return _with_outcome(store, rec)
+
+
+def _with_outcome(store: Store, rec: dict) -> dict:
+    """The recommendation with what was measured: recommended against actual on the guided job's first option, and,
+    once the normal generation has run, the comparison with it (``uplift``)."""
+    out = {**_rec_public(rec), "comparison": None, "guided_job_state": None, "baseline_job_state": None, "uplift": None}
+    state, row = _first_option(store, rec.get("guided_job_id"))
+    out["guided_job_state"] = state
+    if row:
+        guided = Candidate.model_validate(row["candidate"])
+        strategy = LayoutStrategy.model_validate(rec["strategy"])
+        out["comparison"] = {"plan_id": row["plan_id"], "version": row["version"], **VR.compare(strategy, guided)}
+        bstate, brow = _first_option(store, rec.get("baseline_job_id"))
+        out["baseline_job_state"] = bstate
+        if brow:
+            out["uplift"] = {"plan_id": brow["plan_id"],
+                             **VR.uplift(guided, Candidate.model_validate(brow["candidate"]))}
     return out
 
 
@@ -503,5 +555,15 @@ def vastu_recommendation_feedback(rec_id: str, body: FeedbackRequest, store: Sto
     rec = _own(store.get_recommendation(rec_id), user)
     if not rec:
         raise AppError(ErrorCode.NOT_FOUND, "Recommendation not found.", 404)
-    store.set_recommendation(rec_id, feedback=body.model_dump())
+    measured = _with_outcome(store, rec)
+    cmp, up = measured["comparison"], measured["uplift"]
+    outcome = {
+        "followed": cmp["followed"] if cmp else None, "total": cmp["total"] if cmp else None,
+        "rooms": [{"room_type": r["room_type"], "level": r["level"], "recommended": r["recommended"],
+                   "actual": r["actual"], "status": r["status"]} for r in (cmp["rooms"] if cmp else [])],
+        "entrance": cmp["entrance"] if cmp else None,
+        "uplift": up["verdict"] if up else None,
+    }
+    store.set_recommendation(rec_id, feedback={**body.model_dump(), "accepted": rec["status"] == "accepted",
+                                               "conflicts": _conflict_codes(rec), "outcome": outcome})
     return {"ok": True}

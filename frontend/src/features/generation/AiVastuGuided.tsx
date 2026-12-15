@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api, ApiError } from "../../lib/api";
 import { uid } from "../../lib/format";
-import type { AnchorItem, AnchorSummary, LayoutStrategy, VastuRecommendation } from "../../lib/types";
+import type { AnchorItem, AnchorSummary, LayoutStrategy, StrategyConflictCode, StrategyUplift, VastuRecommendation } from "../../lib/types";
 import { Alert, Badge, Button, cx } from "../../components/ui";
 
 export const ZONE_LABEL: Record<string, string> = {
@@ -46,36 +46,71 @@ export function AnchorStrip({ anchors }: { anchors: AnchorSummary }) {
   );
 }
 
+export const CONFLICT_TEXT: Record<StrategyConflictCode, string> = {
+  ENTRANCE_TARGET_UNREACHABLE: "Entrance not reachable",
+  ZONE_SMALLER_THAN_ROOM: "Zone smaller than the room",
+  ROOM_GROUP_SPLIT: "Rooms that belong together",
+  ADJACENCY_CONFLICT: "Adjacency conflict",
+  AREA_CONFLICT: "Area conflict",
+  PROVIDER_NOTE: "Adviser's note",
+};
+
+/** What the application (not the model) worked out about an anchor before planning: shown on its card. */
+function feasibilityLabel(rec: VastuRecommendation, roomType: string): { text: string; tone: "ok" | "warn" | "neutral" } | null {
+  const a = rec.brief?.feasibility?.anchors?.[roomType];
+  if (!a) return null;
+  if (!a.feasible) return { text: "not reachable from the road", tone: "neutral" };
+  if (a.fits_inside_zone === false) return { text: "zone smaller than the room: as much as fits", tone: "warn" };
+  return { text: "feasible", tone: "ok" };
+}
+
 /** Review cards of a recommended strategy: what the engine will be asked to aim for, before anything is planned. */
 export function StrategyReview({ rec }: { rec: VastuRecommendation }) {
   const s: LayoutStrategy = rec.strategy;
+  const entrance = feasibilityLabel(rec, "main_entrance");
   return (
     <div className="space-y-3" aria-label="Recommended strategy">
       <p className="text-sm">{s.summary}</p>
       <p className="text-2xs text-muted">
         Recommended by {rec.provider === "rules" ? "Planwright's built-in Vastu rules" : `${rec.provider}${rec.model ? ` (${rec.model})` : ""}`}
-        {" "}· zones only; the engine draws the plan and checks it.
+        {" "}· zones only; the AI recommends a strategy, Planwright's engine draws the plan and checks it.
+        {rec.brief && <> Profile {rec.brief.profile}{rec.brief.profile_version ? ` v${rec.brief.profile_version}` : ""}: a configurable
+          design preference, not a regulation.</>}
       </p>
       {rec.fallback && <Alert tone="info" title="Using the built-in rules">The AI model was not used ({rec.fallback}).</Alert>}
       <div className="grid gap-2 sm:grid-cols-2">
         <div className="rounded-md border border-line p-2">
-          <p className="text-xs font-medium">Main entrance → {ZONE_LABEL[s.entrance.target_zone]}</p>
+          <p className="flex items-center justify-between gap-2 text-xs font-medium">
+            <span>Main entrance → {ZONE_LABEL[s.entrance.target_zone]}</span>
+            {entrance && <Badge tone={entrance.tone}>{entrance.text}</Badge>}
+          </p>
           {s.entrance.reason && <p className="text-2xs text-muted">{s.entrance.reason}</p>}
         </div>
-        {s.zones.map((z) => (
-          <div key={`${z.room_type}-${z.level}`} className="rounded-md border border-line p-2">
-            <p className="flex items-center justify-between gap-2 text-xs font-medium">
-              <span>{z.room_name ?? pretty(z.room_type)} → {ZONE_LABEL[z.target_zone]}</span>
-              {z.priority === "critical" && <Badge tone="accent">critical</Badge>}
-            </p>
-            {z.secondary_zones.length > 0 && <p className="text-2xs text-muted">or {z.secondary_zones.map((x) => ZONE_LABEL[x]).join(", ")}</p>}
-            {z.reason && <p className="text-2xs text-muted">{z.reason}</p>}
-          </div>
-        ))}
+        {s.zones.map((z) => {
+          const f = z.priority === "critical" ? feasibilityLabel(rec, z.room_type) : null;
+          return (
+            <div key={`${z.room_type}-${z.level}`} className="rounded-md border border-line p-2">
+              <p className="flex items-center justify-between gap-2 text-xs font-medium">
+                <span>{z.room_name ?? pretty(z.room_type)} → {ZONE_LABEL[z.target_zone]}</span>
+                <span className="flex gap-1">
+                  {z.priority === "critical" && <Badge tone="accent">critical</Badge>}
+                  {f && <Badge tone={f.tone}>{f.text}</Badge>}
+                </span>
+              </p>
+              <p className="text-2xs text-muted">
+                Exact target {ZONE_LABEL[z.target_zone]}{z.secondary_zones.length > 0 ? `; second choice ${z.secondary_zones.map((x) => ZONE_LABEL[x]).join(", ")}` : ""}
+                {z.level ? ` · floor ${z.level}` : ""}
+              </p>
+              {z.reason && <p className="text-2xs text-muted">{z.reason}</p>}
+            </div>
+          );
+        })}
       </div>
       {s.conflicts.length > 0 && (
-        <Alert tone="warn" title="Conflicts">
-          <ul className="list-disc pl-4">{s.conflicts.map((c, i) => <li key={i}>{c.description} {c.resolution}</li>)}</ul>
+        <Alert tone="warn" title="Known conflicts, before planning">
+          <ul className="list-disc pl-4">{s.conflicts.map((c, i) => (
+            <li key={i}>{c.code && c.code !== "PROVIDER_NOTE" && <strong>{CONFLICT_TEXT[c.code]}: </strong>}{c.description} {c.resolution}</li>
+          ))}</ul>
         </Alert>
       )}
       {rec.notes.length > 0 && (
@@ -154,19 +189,58 @@ export function AiVastuGuidedPanel({ jobId }: { jobId: string }) {
 }
 
 const CMP_TONE = { followed: "ok", secondary: "warn", not_followed: "bad", missing: "neutral" } as const;
+const UPLIFT_TONE = { improved: "ok", tied: "neutral", mixed: "warn", worsened: "bad" } as const;
+const UPLIFT_TEXT = { improved: "Improved", tied: "No difference", mixed: "Mixed", worsened: "Worse" } as const;
+const signed = (n: number, digits = 1) => `${n > 0 ? "+" : ""}${n.toFixed(digits)}`;
+const floorName = (level?: number) => (level == null ? "" : level === 0 ? "Ground" : level < 0 ? "Basement" : `Floor ${level}`);
+
+/** The guided plan against the normal generation of the same brief: improved only when it measurably is. */
+export function UpliftSummary({ uplift }: { uplift: StrategyUplift }) {
+  const d = uplift.delta;
+  return (
+    <div aria-label="Compared with normal generation" className="mt-3 rounded-md border border-line bg-paper p-2 text-xs">
+      <p className="flex items-center gap-2 font-medium">
+        Compared with normal generation <Badge tone={UPLIFT_TONE[uplift.verdict]}>{UPLIFT_TEXT[uplift.verdict]}</Badge>
+      </p>
+      <p className="mt-1 text-2xs text-muted">
+        Critical anchors {uplift.guided.anchors_met ?? "—"} vs {uplift.baseline.anchors_met ?? "—"} ({signed(d.anchors_met, 0)}) ·
+        Vastu {uplift.guided.vastu_score ?? "—"} vs {uplift.baseline.vastu_score ?? "—"} ({signed(d.vastu_score)}) ·
+        functional {uplift.guided.functional.toFixed(1)} vs {uplift.baseline.functional.toFixed(1)} ({signed(d.functional)})
+      </p>
+      <p className="text-2xs text-muted">Same brief, profile, strength and search time; only the strategy differs. {uplift.explanation}.</p>
+    </div>
+  );
+}
 
 /** On a guided job's page: recommended against actual on its first option, and a rating. */
 export function StrategyComparisonPanel({ recId, ready }: { recId: string; ready: boolean }) {
   const [rec, setRec] = useState<VastuRecommendation | null>(null);
   const [rated, setRated] = useState<number | null>(null);
+  const [comparing, setComparing] = useState(false);
   useEffect(() => {
     if (!ready) return;
     let live = true;
     api.vastuRecommendation(recId).then((r) => { if (live) { setRec(r); setRated(r.feedback?.rating ?? null); } }).catch(() => {});
     return () => { live = false; };
   }, [recId, ready]);
+  // the normal generation runs as its own job: ask again until it has a plan (or stopped without one)
+  const waiting = !!rec?.baseline_job_id && !rec.uplift && !["failed", "cancelled", "completed"].includes(rec.baseline_job_state ?? "");
+  useEffect(() => {
+    if (!waiting) return;
+    const t = setTimeout(() => { api.vastuRecommendation(recId).then(setRec).catch(() => {}); }, 4000);
+    return () => clearTimeout(t);
+  }, [waiting, rec, recId]);
   const cmp = rec?.comparison;
   if (!rec || !cmp) return null;
+  const compareWithNormal = async () => {
+    setComparing(true);
+    try {
+      await api.vastuBaseline(recId, uid());
+      setRec(await api.vastuRecommendation(recId));
+    } catch { /* the comparison is optional */ } finally { setComparing(false); }
+  };
+  const floors = cmp.by_floor ?? [];
+  const several = floors.length > 1;
   const rate = async (n: number) => {
     setRated(n);
     try { await api.vastuFeedback(recId, n); } catch { /* a rating is a bonus */ }
@@ -181,12 +255,27 @@ export function StrategyComparisonPanel({ recId, ready }: { recId: string; ready
         {cmp.vastu_score != null ? ` · Vastu ${Math.round(cmp.vastu_score)}` : ""}{cmp.validation_valid ? "" : " · has validation issues"}
       </p>
       {cmp.entrance.reason && cmp.entrance.status !== "exact" && <p className="text-2xs text-muted">{cmp.entrance.reason}</p>}
+      <p className="mt-1 text-2xs text-muted">
+        Followed means the room lies mostly in the recommended zone with at least {cmp.threshold_pct ?? 50}% of it there (or as much
+        as a room of its size can have), measured in its own home's Vastu grid.
+      </p>
+      {several && (
+        <ul aria-label="By floor and home" className="mt-2 flex flex-wrap gap-1.5">
+          {floors.map((g) => (
+            <li key={`${g.level}-${g.unit ?? ""}`}><Badge tone={g.followed === g.total ? "ok" : "neutral"}>
+              {floorName(g.level)}{g.unit ? ` · ${g.unit}` : ""}: {g.followed} of {g.total} followed
+            </Badge></li>
+          ))}
+        </ul>
+      )}
       <table className="mt-2 w-full text-xs">
-        <thead><tr className="text-left text-muted"><th>Room</th><th>Recommended</th><th>Actual</th><th>Result</th></tr></thead>
+        <thead><tr className="text-left text-muted"><th>Room</th>{several && <th>Floor</th>}<th>Recommended</th><th>Actual</th><th>Result</th></tr></thead>
         <tbody>
-          {cmp.rooms.map((r) => (
-            <tr key={r.room_type} className="border-t border-line">
-              <td className="py-1">{r.room_names[0] ?? pretty(r.room_type)}{r.room_names.length > 1 ? ` (+${r.room_names.length - 1})` : ""}</td>
+          {cmp.rooms.map((r, i) => (
+            <tr key={r.room_id ?? `${r.room_type}-${i}`} className="border-t border-line">
+              <td className="py-1">{r.room_names[0] ?? pretty(r.room_type)}{r.room_names.length > 1 ? ` (+${r.room_names.length - 1})` : ""}
+                {r.measured_on === "worktop" && <span className="text-2xs text-muted"> (worktop)</span>}</td>
+              {several && <td>{floorName(r.level)}{r.unit ? ` · ${r.unit}` : ""}</td>}
               <td>{ZONE_LABEL[r.recommended]}</td>
               <td>{Array.isArray(r.actual) ? r.actual.map((a) => ZONE_LABEL[a] ?? a).join(", ") : r.actual ? ZONE_LABEL[r.actual] ?? r.actual : "—"}
                 {r.target_share_pct != null ? ` · ${r.target_share_pct}% in target` : ""}</td>
@@ -198,6 +287,15 @@ export function StrategyComparisonPanel({ recId, ready }: { recId: string; ready
         </tbody>
       </table>
       {cmp.adjacencies.length > 0 && <p className="mt-2 text-2xs text-muted">Adjacencies were advisory; check them on the drawing.</p>}
+      {rec.uplift ? <UpliftSummary uplift={rec.uplift} /> : rec.baseline_job_id ? (
+        <p className="mt-3 text-2xs text-muted">
+          {waiting ? "Planning the same brief without the strategy, to compare…" : "The normal generation found no plan to compare with."}
+        </p>
+      ) : (
+        <Button className="mt-3" size="sm" variant="secondary" loading={comparing} onClick={compareWithNormal}>
+          Compare with normal generation
+        </Button>
+      )}
       <div className="mt-3 flex items-center gap-1 text-xs" aria-label="Rate this recommendation">
         <ThumbsUp className="h-3.5 w-3.5 text-muted" /> Was the strategy useful?
         {[1, 2, 3, 4, 5].map((n) => (

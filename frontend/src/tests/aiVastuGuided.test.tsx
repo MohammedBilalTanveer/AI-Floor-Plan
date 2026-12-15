@@ -8,7 +8,7 @@ import type { AnchorSummary, VastuRecommendation } from "../lib/types";
 vi.mock("../lib/api", async (importOriginal) => {
   const mod = await importOriginal<typeof import("../lib/api")>();
   return { ...mod, api: { ...mod.api, vastuRecommend: vi.fn(), vastuGuided: vi.fn(), vastuReject: vi.fn(),
-    vastuRecommendation: vi.fn(), vastuFeedback: vi.fn() } };
+    vastuRecommendation: vi.fn(), vastuFeedback: vi.fn(), vastuBaseline: vi.fn() } };
 });
 
 const REC: VastuRecommendation = {
@@ -96,5 +96,57 @@ describe("AI-guided Vastu placement", () => {
     expect(screen.getByText("not followed")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "4" }));
     expect(api.vastuFeedback).toHaveBeenCalledWith("r1", 4);
+  });
+
+  it("labels each anchor with what the application found feasible, and conflicts by kind, before planning", async () => {
+    vi.mocked(api.vastuRecommend).mockResolvedValue({
+      ...REC,
+      strategy: { ...REC.strategy, conflicts: [{ code: "ENTRANCE_TARGET_UNREACHABLE", description: "No road reaches the north-east.",
+        affected: ["main_entrance"], resolution: "Best reachable zone." }] },
+      brief: { profile: "vastu-planwright-priority", profile_version: "1.1.0", entrance_reachable_zones: ["NW", "W", "SW"],
+        feasibility: { footprint_basis: "buildable", anchors: {
+          main_entrance: { target: "NE", feasible: false },
+          kitchen: { target: "SE", feasible: true, fits_inside_zone: false } } } },
+    });
+    renderPanel();
+    fireEvent.click(screen.getByRole("button", { name: "Recommend a Vastu strategy" }));
+    expect(await screen.findByText("not reachable from the road")).toBeInTheDocument();
+    expect(screen.getByText(/zone smaller than the room/)).toBeInTheDocument();
+    expect(screen.getByText(/Entrance not reachable:/)).toBeInTheDocument();
+    expect(screen.getByText(/Profile vastu-planwright-priority v1.1.0/)).toBeInTheDocument();
+    expect(screen.getByText(/Exact target South-east; second choice North-west/)).toBeInTheDocument();
+  });
+
+  it("shows each floor's rooms apart and compares with the normal generation on request", async () => {
+    const accepted: VastuRecommendation = {
+      ...REC, status: "accepted", guided_job_id: "j2", guided_job_state: "completed",
+      comparison: {
+        plan_id: "p", version: 1, followed: 1, total: 2, vastu_score: 88, validation_valid: true, adjacencies: [], threshold_pct: 50,
+        entrance: { recommended: "NE", actual: "NE", status: "exact", reason: null },
+        by_floor: [{ level: 0, unit: null, followed: 1, secondary: 0, total: 1 }, { level: 1, unit: null, followed: 0, secondary: 0, total: 1 }],
+        rooms: [
+          { room_type: "kitchen", room_id: "f0_kit1", level: 0, recommended: "SE", actual: "SE", status: "followed", priority: "critical",
+            room_names: ["Kitchen"], target_share_pct: 92, required_share_pct: 50 },
+          { room_type: "bedroom", room_id: "f1_bed1", level: 1, recommended: "W", actual: "NW", status: "not_followed", priority: "medium",
+            room_names: ["Bedroom 2"], target_share_pct: 20, required_share_pct: 50 },
+        ],
+      },
+    };
+    vi.mocked(api.vastuRecommendation).mockResolvedValueOnce(accepted).mockResolvedValue({
+      ...accepted, baseline_job_id: "j3", baseline_job_state: "completed",
+      uplift: { plan_id: "q", verdict: "tied", credited: false, explanation: "practically the same result",
+        delta: { anchors_met: 0, vastu_score: 0.4, functional: -0.2 },
+        guided: { valid: true, vastu_score: 88, anchors_met: 3, anchors_total: 3, anchors_missed: 0, functional: 80, major_flaws: 0, unjustified_circulation_m2: 0, total: 85 },
+        baseline: { valid: true, vastu_score: 87.6, anchors_met: 3, anchors_total: 3, anchors_missed: 0, functional: 80.2, major_flaws: 0, unjustified_circulation_m2: 0, total: 85 } },
+    });
+    vi.mocked(api.vastuBaseline).mockResolvedValue({ job_id: "j3", recommendation_id: "r1" });
+    render(<StrategyComparisonPanel recId="r1" ready />);
+    expect(await screen.findByText("Ground: 1 of 1 followed")).toBeInTheDocument();
+    expect(screen.getByText("Floor 1: 0 of 1 followed")).toBeInTheDocument();
+    expect(screen.getByText(/at least 50% of it there/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Compare with normal generation" }));
+    expect(await screen.findByText("No difference")).toBeInTheDocument();
+    expect(api.vastuBaseline).toHaveBeenCalledWith("r1", expect.any(String));
+    expect(screen.getByText(/only the strategy differs/)).toBeInTheDocument();
   });
 });

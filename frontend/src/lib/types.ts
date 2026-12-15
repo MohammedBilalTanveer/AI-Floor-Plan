@@ -393,26 +393,62 @@ export interface LayoutStrategy {
     avoid_zones: VastuZone[]; priority: "critical" | "high" | "medium" | "low"; reason: string }[];
   areas: { room_type: string; target_m2: number; reason: string }[];
   adjacencies: { a: string; b: string; relation: "adjacent" | "near" | "apart"; reason: string }[];
-  conflicts: { description: string; affected: string[]; resolution: string }[];
+  conflicts: { code?: StrategyConflictCode | null; description: string; affected: string[]; resolution: string }[];
   alternatives: { title: string; detail: string }[];
   confidence: number;
+}
+export type StrategyConflictCode = "ENTRANCE_TARGET_UNREACHABLE" | "ZONE_SMALLER_THAN_ROOM" | "ROOM_GROUP_SPLIT"
+  | "ADJACENCY_CONFLICT" | "AREA_CONFLICT" | "PROVIDER_NOTE";
+/** What the application computed about the brief before asking the model (never the model's own geometry). */
+export interface StrategyFeasibility {
+  footprint_basis: "buildable" | "plot";
+  footprint_m?: { width: number; depth: number };
+  zone?: { width_m: number; depth_m: number; area_m2: number };
+  anchors?: Record<string, { target: VastuZone; feasible: boolean; fits_inside_zone?: boolean; min_area_m2?: number; code?: string }>;
+  conflicts?: { code: string; detail: string }[];
+  unsupported?: string[];
+}
+export interface StrategyBrief {
+  profile: string; profile_version?: string | null;
+  entrance_reachable_zones: VastuZone[];
+  feasibility?: StrategyFeasibility;
 }
 export interface VastuRecommendation {
   id: string; job_id: string; project_id: string | null;
   status: "proposed" | "accepted" | "rejected";
   provider: string; model: string | null; prompt_version: string | null;
   strategy: LayoutStrategy; notes: string[]; fallback: string | null;
-  guided_job_id: string | null; feedback: { rating: number; comment?: string | null } | null;
+  guided_job_id: string | null; baseline_job_id?: string | null;
+  feedback: { rating?: number | null; comment?: string | null; useful?: boolean | null; reason?: string | null } | null;
   created_at: string; updated_at: string;
+  /** only on the answer that created the recommendation */
+  brief?: StrategyBrief;
   comparison?: StrategyComparison | null; guided_job_state?: string | null;
+  baseline_job_state?: string | null; uplift?: StrategyUplift | null;
+}
+export interface PlanMeasures {
+  valid: boolean; vastu_score: number | null; anchors_met: number | null; anchors_total: number | null;
+  anchors_missed: number | null; functional: number; major_flaws: number; unjustified_circulation_m2: number | null;
+  total: number;
+}
+/** The guided plan against the normal generation of the same brief (same profile, strength and budget). */
+export interface StrategyUplift {
+  plan_id: string;
+  verdict: "improved" | "tied" | "mixed" | "worsened"; credited: boolean; explanation: string;
+  delta: { anchors_met: number; vastu_score: number; functional: number };
+  guided: PlanMeasures; baseline: PlanMeasures;
 }
 export interface StrategyComparison {
   plan_id: string; version: number;
-  rooms: { room_type: string; recommended: VastuZone; secondary?: VastuZone[]; actual: string | string[] | null;
-    target_share_pct?: number; status: "followed" | "secondary" | "not_followed" | "missing"; priority: string;
+  rooms: { room_type: string; room_id?: string | null; level?: number; unit?: string | null;
+    recommended: VastuZone; secondary?: VastuZone[]; actual: string | string[] | null;
+    target_share_pct?: number; required_share_pct?: number; measured_on?: "room" | "worktop";
+    status: "followed" | "secondary" | "not_followed" | "missing"; priority: string;
     room_names: string[]; vastu_grade?: string | string[] | null }[];
   entrance: { recommended: VastuZone; actual: string | null; status: AnchorStatus; reason: string | null };
   followed: number; secondary?: number; total: number;
+  by_floor?: { level: number; unit: string | null; followed: number; secondary: number; total: number }[];
+  threshold_pct?: number; profile?: { id: string; version: string | null };
   adjacencies: { a: string; b: string; relation: string; status: "advisory" }[];
   vastu_score: number | null; validation_valid: boolean;
 }

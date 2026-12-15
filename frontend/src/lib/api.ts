@@ -176,10 +176,18 @@ export const api = {
       headers: { "Idempotency-Key": idempotencyKey },
     }),
   vastuRecommendation: (id: string) => request<VastuRecommendation>(`/vastu-recommendations/${id}`),
-  vastuReject: (id: string) => request<VastuRecommendation>(`/vastu-recommendations/${id}/reject`, { method: "POST" }),
+  vastuReject: (id: string, reason?: string) =>
+    request<VastuRecommendation>(`/vastu-recommendations/${id}/reject`, {
+      method: "POST", ...(reason ? { body: JSON.stringify({ reason }) } : {}),
+    }),
   vastuFeedback: (id: string, rating: number, comment?: string) =>
     request<{ ok: boolean }>(`/vastu-recommendations/${id}/feedback`, {
       method: "POST", body: JSON.stringify({ rating, comment }),
+    }),
+  /** Plan the same brief normally (no strategy) so the guided plan can be measured against it: a second job. */
+  vastuBaseline: (id: string, idempotencyKey: string) =>
+    request<{ job_id: string; state?: string; recommendation_id: string }>(`/vastu-recommendations/${id}/baseline`, {
+      method: "POST", headers: { "Idempotency-Key": idempotencyKey },
     }),
   job: (id: string) => request<Job>(`/jobs/${id}`),
   cancelJob: (id: string) => request<{ cancelled: boolean }>(`/jobs/${id}/cancel`, { method: "POST" }),
