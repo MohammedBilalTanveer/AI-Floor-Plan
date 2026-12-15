@@ -110,17 +110,22 @@ def test_fixed_cells_keep_the_sides_a_pinned_rectangle_touches():
         assert abs(cells[2] * c - w * g) <= 1.1 * c
 
 
+WALL = 60.0
+
+
 def test_the_proposer_places_every_room_round_a_fixed_staircase():
     gen = LayoutGenerator(norm_of(brief([P2, UP])), settings(), free_place=True)
     ground = [f for f in gen.req.floors if f.level == 0][0].rooms
-    first, _ = FP.free_place_variants(gen, ground, 0, None, solves=1)
+    # a generous wall-clock stop: the solver's deterministic budget decides the result on any machine (the default
+    # 3 s stop cut every solve short, so a slower CI runner found nothing)
+    first, _ = FP.free_place_variants(gen, ground, 0, None, solves=1, wall_time=WALL)
     assert first
     fc = gen.solve_floor(0, ground, 2, only=first)
     assert fc
     core = gen._core(fc[0])
     upper = [f for f in gen.req.floors if f.level == 1][0].rooms
     fixed = gen._pins(upper, core)
-    variants, rep = FP.free_place_variants(gen, upper, 1, None, solves=2, fixed=fixed, det_time=0.4)
+    variants, rep = FP.free_place_variants(gen, upper, 1, None, solves=2, fixed=fixed, det_time=0.4, wall_time=WALL)
     assert rep.proposals
     stair = next(r.id for r in upper if r.type == "staircase")
     cells = FP.fixed_cells(gen, fixed, rep.grid[2], rep.grid[0], rep.grid[1])[stair]

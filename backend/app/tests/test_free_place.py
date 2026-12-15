@@ -85,7 +85,9 @@ def test_the_proposer_is_deterministic():
     def run():
         gen = LayoutGenerator(norm_of(two_bhk()), settings(), free_place=True)
         rooms = [f for f in gen.req.floors if f.level == 0][0].rooms
-        variants, _ = FP.free_place_variants(gen, rooms, 0, None, solves=3)
+        # a generous wall-clock stop: the solver's deterministic budget decides the result on any machine (the default
+        # 3 s stop cut every solve short, so a slower CI runner found nothing)
+        variants, _ = FP.free_place_variants(gen, rooms, 0, None, solves=3, wall_time=60.0)
         return [signature(v.tree) for v in variants]
     assert run() == run()
 
