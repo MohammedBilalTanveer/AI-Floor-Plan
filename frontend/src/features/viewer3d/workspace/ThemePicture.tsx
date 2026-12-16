@@ -1,41 +1,58 @@
-// A theme card's pictures: the theme on a room, with the house front in its corner (see themePictures.ts). Drawn
-// when the card first scrolls into view; until then, and where WebGL is not available, the card shows no picture.
+// A theme's picture: the theme on a living room, with the house front in its corner (``inset``), or either one on its
+// own. It shows the path-traced picture made ahead of time (public/3d/themes, see themePictures.ts), loaded lazily;
+// where that is missing it draws the theme live, and where that cannot be done either (no WebGL) it shows the theme's
+// swatches, so a card is never empty.
 
-import { useEffect, useRef, useState } from "react";
-import { PICTURE_SIZE, themePicture } from "./themePictures";
+import { useEffect, useState } from "react";
+import { cx } from "../../../components/ui";
+import { THEME_BY_ID } from "../design/catalog";
+import { Swatch } from "./Swatches";
+import { livePicture, type PictureKind, pictureUrl } from "./themePictures";
 
-export function ThemePicture({ themeId, name }: { themeId: string; name: string }) {
-  const box = useRef<HTMLDivElement>(null);
-  const [seen, setSeen] = useState(false);
-  const [room, setRoom] = useState<string | null>(null);
-  const [front, setFront] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    const el = box.current;
-    if (!el) return;
-    if (typeof IntersectionObserver === "undefined") { setSeen(true); return; }
-    const io = new IntersectionObserver((entries) => { if (entries.some((e) => e.isIntersecting)) { setSeen(true); io.disconnect(); } }, { rootMargin: "200px" });
-    io.observe(el);
-    return () => io.disconnect();
-  }, []);
-  useEffect(() => {
-    if (!seen) return;
-    let live = true;
-    themePicture(themeId, "room").then((url) => { if (!live) return; if (url) setRoom(url); else setFailed(true); });
-    themePicture(themeId, "front").then((url) => { if (live && url) setFront(url); });
-    return () => { live = false; };
-  }, [seen, themeId]);
-  if (failed) return null;
+/** One picture: the pre-rendered one, else live, else none. */
+function usePicture(themeId: string, kind: PictureKind) {
+  const [src, setSrc] = useState<string>(() => pictureUrl(themeId, kind));
+  const [none, setNone] = useState(false);
+  useEffect(() => { setSrc(pictureUrl(themeId, kind)); setNone(false); }, [themeId, kind]);
+  const failed = () => {
+    if (src !== pictureUrl(themeId, kind)) { setNone(true); return; }
+    livePicture(themeId, kind).then((url) => { if (url) setSrc(url); else setNone(true); });
+  };
+  return { src, none, failed };
+}
+
+export function ThemePicture({ themeId, name, kind = "room", inset = true, className, rounded = false }: {
+  themeId: string;
+  name: string;
+  kind?: PictureKind;
+  /** the house front small in the corner of the room */
+  inset?: boolean;
+  className?: string;
+  rounded?: boolean;
+}) {
+  const main = usePicture(themeId, kind);
+  const front = usePicture(themeId, "front");
+  const [loaded, setLoaded] = useState(false);
+  const theme = THEME_BY_ID.get(themeId);
+  const words = kind === "room" ? "a living room" : "the house front";
   return (
-    <div ref={box} className="relative w-full overflow-hidden bg-sunken" style={{ aspectRatio: `${PICTURE_SIZE.width} / ${PICTURE_SIZE.height}` }}>
-      {room ? (
-        <img src={room} alt={`${name}: a living room in this theme`} className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.03]" />
+    <div className={cx("relative w-full overflow-hidden bg-sunken", rounded && "rounded-lg", className)} style={{ aspectRatio: "8 / 5" }}>
+      {main.none ? (
+        // no picture at all: the theme's finishes as a mosaic
+        <div className="grid h-full w-full grid-cols-3 grid-rows-2" role="img" aria-label={`${name}: its finishes`}>
+          {(theme?.swatch ?? []).slice(0, 6).map((s, i) => <Swatch key={i} id={s} size="sm" className="!h-full !w-full !rounded-none" />)}
+        </div>
       ) : (
-        <div className="h-full w-full animate-pulse bg-gradient-to-br from-sunken to-line/60" aria-hidden />
+        <>
+          {!loaded && <div className="absolute inset-0 animate-pulse bg-gradient-to-br from-sunken to-line/60" aria-hidden />}
+          <img src={main.src} alt={`${name}: ${words} in this theme`} loading="lazy" decoding="async"
+            onLoad={() => setLoaded(true)} onError={main.failed}
+            className={cx("h-full w-full object-cover transition duration-500 group-hover:scale-[1.03]", loaded ? "opacity-100" : "opacity-0")} />
+        </>
       )}
-      {front && (
-        <img src={front} alt={`${name}: the house front in this theme`}
-          className="absolute bottom-1.5 right-1.5 w-[38%] rounded border-2 border-white object-cover shadow-md" />
+      {inset && kind === "room" && !front.none && !main.none && (
+        <img src={front.src} alt={`${name}: the house front in this theme`} loading="lazy" decoding="async" onError={front.failed}
+          className="absolute bottom-1.5 right-1.5 aspect-[8/5] w-[36%] rounded-md border-2 border-white object-cover shadow-md" />
       )}
     </div>
   );

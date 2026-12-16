@@ -227,7 +227,8 @@ function horizonOf(image: CanvasImageSource): THREE.Color {
 
 const skyLoads = new Map<SkyKey, Promise<Sky>>();
 
-function loadSky(key: SkyKey): Promise<Sky> {
+/** The sky (its HDR and its picture), loaded once. */
+export function loadSky(key: SkyKey): Promise<Sky> {
   let p = skyLoads.get(key);
   if (!p) {
     const meta = SKY_META[key];

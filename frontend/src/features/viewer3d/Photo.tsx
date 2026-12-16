@@ -39,7 +39,7 @@ const RELIEF_MAPS = ["normalMap", "roughnessMap", "metalnessMap", "aoMap", "bump
 /** The furniture models store their vertices compressed (16-bit, normalised: KHR_mesh_quantization). The tracer
  * merges every mesh into one geometry, and mixing those with the building's full-precision geometry leaves the
  * whole picture black, so a photo traces full-precision copies; returns how to put the originals back. */
-function fullPrecision(scene: THREE.Scene): () => void {
+export function fullPrecision(scene: THREE.Scene): () => void {
   const copies = new Map<THREE.BufferGeometry, THREE.BufferGeometry>();
   const swapped: [THREE.Mesh, THREE.BufferGeometry][] = [];
   scene.traverse((o) => {

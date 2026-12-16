@@ -1,0 +1,17 @@
+<!doctype html>
+<!-- The theme picture generator's page (development server only; not part of the build). See
+     scripts/render_theme_pictures.mjs. It exposes window.renderThemePicture for the script to call. -->
+<html lang="en">
+  <head><meta charset="UTF-8" /><title>Theme pictures</title></head>
+  <body style="margin:0;font:13px system-ui">
+    <p id="status">Loading…</p>
+    <script type="module">
+      import { renderThemePicture } from "/src/features/viewer3d/workspace/themePictureStudio.ts";
+      import { THEMES } from "/src/features/viewer3d/design/catalog.ts";
+      window.themeIds = THEMES.map((t) => t.id);
+      window.renderThemePicture = (id, kind, w, h, samples, _progress, tiles) =>
+        renderThemePicture(id, kind, w, h, samples, (n) => { document.getElementById("status").textContent = `${id} ${kind}: ${n}/${samples}`; }, tiles);
+      document.getElementById("status").textContent = "Ready";
+    </script>
+  </body>
+</html>

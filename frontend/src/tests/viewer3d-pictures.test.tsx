@@ -2,11 +2,11 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { render } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import demo from "../fixtures/demo.json";
-import { TEXTURE_META, type TextureKey } from "../features/viewer3d/assets";
+import { MODEL_META, TEXTURE_META, type TextureKey } from "../features/viewer3d/assets";
 import { buildModel } from "../features/viewer3d/build";
 import { THEMES, tokenOf, TOKENS } from "../features/viewer3d/design/catalog";
 import { originalFinishes } from "../features/viewer3d/design/resolve";
@@ -15,7 +15,8 @@ import { EYE, FOV, framing, sideVectors } from "../features/viewer3d/navigation"
 import { applyRealism } from "../features/viewer3d/realism";
 import { Swatch, swatchStyle } from "../features/viewer3d/workspace/Swatches";
 import { ThemePicture } from "../features/viewer3d/workspace/ThemePicture";
-import { frontPieces, pictureFinishes, roomPieces, themePicture } from "../features/viewer3d/workspace/themePictures";
+import { livePicture, pictureUrl } from "../features/viewer3d/workspace/themePictures";
+import { frontModels, frontPieces, pictureFinishes, roomModels, roomPieces } from "../features/viewer3d/workspace/themeScene";
 import type { BuildingPlan } from "../lib/types";
 
 const PUBLIC = path.join(__dirname, "..", "..", "public");
@@ -129,10 +130,34 @@ describe("the theme pictures", () => {
     expect(room.some((p) => p.slot === "featureWall")).toBe(true);
   });
 
-  it("has no picture where WebGL cannot draw (the card keeps its swatch strip)", async () => {
-    await expect(themePicture(THEMES[0].id, "room")).resolves.toBeNull();
+  it("dresses the real furniture models in the theme's fabric and cabinetry", () => {
+    for (const m of [...roomModels(), ...frontModels()]) expect(MODEL_META[m.key], m.key).toBeTruthy();
+    const room = roomModels();
+    expect(room.find((m) => m.key === "sofa")?.slot).toBe("sofaFabric");
+    expect(room.find((m) => m.key === "coffee_table")?.slot).toBe("cabinetry");
+  });
+
+  it("has a path-traced picture of every theme, on a room and on a house front, on disk", () => {
+    for (const t of THEMES) {
+      for (const kind of ["room", "front"] as const) {
+        const url = pictureUrl(t.id, kind);
+        expect(url).toBe(`/3d/themes/${t.id}-${kind}.webp`);
+        const file = path.join(PUBLIC, url);
+        expect(fs.existsSync(file), file).toBe(true);
+        // a real picture, not a placeholder
+        expect(fs.statSync(file).size, file).toBeGreaterThan(15_000);
+      }
+    }
+  });
+
+  it("shows the picture, and where it fails and WebGL cannot draw either, the theme's swatches", async () => {
+    await expect(livePicture(THEMES[0].id, "room")).resolves.toBeNull();
     const { container } = render(<ThemePicture themeId={THEMES[0].id} name={THEMES[0].name} />);
-    await new Promise((r) => setTimeout(r, 0));
+    const img = screen.getByRole("img", { name: `${THEMES[0].name}: a living room in this theme` });
+    expect(img).toHaveAttribute("src", pictureUrl(THEMES[0].id, "room"));
+    expect(img).toHaveAttribute("loading", "lazy");
+    fireEvent.error(img);
+    expect(await screen.findByRole("img", { name: `${THEMES[0].name}: its finishes` })).toBeInTheDocument();
     expect(container.querySelector("img")).toBeNull();
   });
 });
