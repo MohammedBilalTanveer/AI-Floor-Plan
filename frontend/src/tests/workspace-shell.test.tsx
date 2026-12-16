@@ -180,3 +180,38 @@ describe("the panel tabs and the shared scope", () => {
   });
 });
 
+
+describe("the Interior and Exterior groups", () => {
+  it("put every finish slot of each side in exactly one group, and nothing that is not a slot", async () => {
+    const { SLOTS } = await import("../features/viewer3d/design/catalog");
+    const { EXTERIOR_GROUPS, INTERIOR_GROUPS } = await import("../features/viewer3d/workspace/FinishesTab");
+    for (const [area, groups] of [["interior", INTERIOR_GROUPS], ["exterior", EXTERIOR_GROUPS]] as const) {
+      const grouped = groups.flatMap((g) => g.slots);
+      expect(new Set(grouped).size, `${area}: a slot in two groups`).toBe(grouped.length);
+      expect([...grouped].sort()).toEqual(SLOTS.filter((s) => s.area === area).map((s) => s.id).sort());
+    }
+  });
+
+  it("previews a finish from a group, and keeps it on Apply", async () => {
+    open();
+    await screen.findByText("3D needs WebGL", undefined, { timeout: 15000 });
+    fireEvent.click(screen.getByRole("tab", { name: "Interior" }));
+    // Walls is open; Kitchen opens on a click, and both stay open
+    expect(screen.getByRole("button", { name: /Interior walls/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /^Kitchen/ }));
+    expect(screen.getByRole("button", { name: /Kitchen countertops/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Interior walls/ })).toBeInTheDocument();
+    // search narrows to matching finishes
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search interior finishes" }), { target: { value: "counter" } });
+    expect(screen.queryByRole("button", { name: /Interior walls/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Kitchen countertops/ }));
+    const picker = screen.getByRole("group", { name: "Finishes for Kitchen countertops" });
+    const choice = within(picker).getAllByRole("button", { pressed: false })[0];
+    fireEvent.click(choice);
+    expect(screen.getByText(/Previewing/)).toHaveTextContent(/for kitchen countertops on the whole building/);
+    expect(screen.getByRole("button", { name: "Undo" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    expect(screen.getByRole("button", { name: "Undo" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: /Kitchen countertops/ })).toHaveTextContent("Set here");
+  });
+});

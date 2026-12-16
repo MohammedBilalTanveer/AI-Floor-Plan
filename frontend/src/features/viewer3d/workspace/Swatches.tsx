@@ -69,46 +69,52 @@ export function FinishPicker({ categories, value, onPick, label }: {
     const order = [...categories, ...(Object.keys(CATEGORY_NAMES) as TokenCategory[]).filter((c) => !categories.includes(c))];
     return order.filter((c) => by.has(c)).map((c) => ({ category: c, tokens: by.get(c)! }));
   }, [categories, more]);
+  const shown = hover ?? value;
   return (
-    <div className="space-y-2" role="group" aria-label={`Finishes for ${label}`}>
+    <div className="space-y-2.5" role="group" aria-label={`Finishes for ${label}`}>
       {groups.map((g) => (
         <div key={g.category}>
-          <p className="mb-1 text-2xs font-medium text-muted">{CATEGORY_NAMES[g.category]}</p>
-          <div className="flex flex-wrap gap-1">
-            {g.tokens.map((t) => (
-              <button key={t.id} type="button" onClick={() => onPick(t.id)} title={t.label} aria-label={t.label} aria-pressed={value === t.id}
-                onMouseEnter={() => setHover(t.id)} onMouseLeave={() => setHover((h) => (h === t.id ? null : h))}
-                onFocus={() => setHover(t.id)} onBlur={() => setHover((h) => (h === t.id ? null : h))}
-                className={cx("rounded-md p-0.5", value === t.id ? "ring-2 ring-accent" : "hover:ring-1 hover:ring-line")}>
-                <Swatch id={t.id} />
-              </button>
-            ))}
+          <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-muted">{CATEGORY_NAMES[g.category]}</p>
+          <div className="grid grid-cols-4 gap-1.5">
+            {g.tokens.map((t) => {
+              const on = value === t.id;
+              return (
+                <button key={t.id} type="button" onClick={() => onPick(t.id)} title={t.label} aria-label={t.label} aria-pressed={on}
+                  onMouseEnter={() => setHover(t.id)} onMouseLeave={() => setHover((h) => (h === t.id ? null : h))}
+                  onFocus={() => setHover(t.id)} onBlur={() => setHover((h) => (h === t.id ? null : h))}
+                  className={cx("group/sw relative flex min-w-0 flex-col items-stretch gap-1 rounded-lg p-1 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+                    on ? "bg-accent-soft ring-2 ring-accent" : "hover:bg-sunken")}>
+                  <span aria-hidden className="block aspect-square w-full rounded-md border border-line shadow-inner" style={swatchStyle(t, 64)} />
+                  <span className="line-clamp-2 text-[10px] leading-tight text-ink">{t.label}</span>
+                  {on && <span aria-hidden className="absolute right-1.5 top-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-accent text-[10px] font-bold text-white shadow">✓</span>}
+                </button>
+              );
+            })}
           </div>
         </div>
       ))}
-      {(hover ?? value) && (
-        <div className="flex items-center gap-2 rounded-md border border-line bg-sunken/50 p-1.5" aria-live="polite">
-          <Swatch id={hover ?? value} size="lg" />
+      {shown && (
+        <div className="flex items-center gap-2 rounded-lg border border-line bg-sunken/50 p-1.5" aria-live="polite">
+          <Swatch id={shown} size="lg" />
           <div className="min-w-0 text-2xs">
-            <p className="truncate font-medium text-ink">{tokenLabel(hover ?? value)}</p>
-            <p className="text-muted">{CATEGORY_NAMES[tokenOf((hover ?? value)!)?.category ?? "paint"]}{hover && hover !== value ? " · click to use" : value ? " · in use" : ""}</p>
+            <p className="truncate font-medium text-ink">{tokenLabel(shown)}</p>
+            <p className="text-muted">{CATEGORY_NAMES[tokenOf(shown)?.category ?? "paint"]}{hover && hover !== value ? " · click to preview" : value ? " · chosen" : ""}</p>
           </div>
         </div>
       )}
-      <button type="button" onClick={() => setMore((m) => !m)} className="text-2xs font-medium text-accent hover:underline">
+      <button type="button" onClick={() => setMore((m) => !m)} className="text-2xs font-medium text-accent-ink hover:underline">
         {more ? "Show the usual finishes only" : "More finishes"}
       </button>
       {categories.includes("paint") && (
         <form className="flex flex-wrap items-center gap-1.5 border-t border-line pt-2" onSubmit={(e) => { e.preventDefault(); onPick(paintToken(color, sheen)); }}>
           <span className="text-2xs font-medium text-muted">Custom paint</span>
-          <input type="color" aria-label="Custom paint colour" value={color} onChange={(e) => setColor(e.target.value)} className="h-7 w-9 cursor-pointer rounded border border-line" />
-          <select aria-label="Paint sheen" value={sheen} onChange={(e) => setSheen(e.target.value as typeof sheen)} className="rounded border border-line bg-surface px-1 py-1 text-2xs">
+          <input type="color" aria-label="Custom paint colour" value={color} onChange={(e) => setColor(e.target.value)} className="h-8 w-10 cursor-pointer rounded-md border border-line" />
+          <select aria-label="Paint sheen" value={sheen} onChange={(e) => setSheen(e.target.value as typeof sheen)} className="h-8 rounded-md border border-line bg-surface px-1.5 text-2xs">
             <option value="matte">Matte</option><option value="satin">Satin</option><option value="gloss">Gloss</option>
           </select>
-          <button type="submit" className="rounded-md border border-line px-2 py-1 text-2xs font-medium hover:bg-sunken">Use colour</button>
+          <button type="submit" className="h-8 rounded-md border border-line px-2.5 text-2xs font-medium hover:bg-sunken">Use colour</button>
         </form>
       )}
-      {value && <p className="text-2xs text-muted">Chosen: {tokenLabel(value)}</p>}
     </div>
   );
 }
