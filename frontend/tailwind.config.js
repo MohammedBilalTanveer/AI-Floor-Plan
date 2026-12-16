@@ -16,6 +16,7 @@ export default {
         warn: "rgb(var(--c-warn) / <alpha-value>)",
         bad: "rgb(var(--c-bad) / <alpha-value>)",
         unverified: "rgb(var(--c-unverified) / <alpha-value>)",
+        studio: "rgb(var(--c-studio) / <alpha-value>)",
       },
       fontFamily: {
         sans: ["Inter", "Segoe UI", "system-ui", "sans-serif"],
@@ -31,6 +32,8 @@ export default {
       boxShadow: {
         card: "0 1px 2px rgb(16 24 40 / 0.05)",
         pop: "0 8px 24px rgb(16 24 40 / 0.08), 0 1px 2px rgb(16 24 40 / 0.05)",
+        // controls floating over the 3D scene
+        float: "0 2px 8px rgb(16 24 40 / 0.12), 0 0 0 1px rgb(16 24 40 / 0.04)",
       },
       borderRadius: { xl: "0.75rem" },
       transitionTimingFunction: { DEFAULT: "cubic-bezier(0.22, 1, 0.36, 1)" },
@@ -38,10 +41,12 @@ export default {
       keyframes: {
         "slide-in-right": { from: { transform: "translateX(100%)" }, to: { transform: "translateX(0)" } },
         "fade-in": { from: { opacity: "0" }, to: { opacity: "1" } },
+        "sheet-up": { from: { transform: "translateY(24px)", opacity: "0" }, to: { transform: "translateY(0)", opacity: "1" } },
       },
       animation: {
         "slide-in-right": "slide-in-right 300ms cubic-bezier(0.22, 1, 0.36, 1)",
         "fade-in": "fade-in 180ms cubic-bezier(0.22, 1, 0.36, 1)",
+        "sheet-up": "sheet-up 220ms cubic-bezier(0.22, 1, 0.36, 1)",
       },
     },
   },

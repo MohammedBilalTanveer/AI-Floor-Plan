@@ -1,6 +1,6 @@
 import { AlertTriangle, CheckCircle2, CircleHelp, Info, Loader2, ShieldQuestion, X, XCircle } from "lucide-react";
 import {
-  createContext, forwardRef, useCallback, useContext, useEffect, useId, useRef, useState,
+  createContext, forwardRef, type KeyboardEvent as ReactKeyboardEvent, useCallback, useContext, useEffect, useId, useRef, useState,
   type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes,
 } from "react";
 import type { Severity } from "../../lib/types";
@@ -147,15 +147,33 @@ export function Toggle({ checked, onChange, label, description, id, info }: {
   );
 }
 
-export function Segmented<T extends string>({ value, options, onChange, ariaLabel, size = "md" }: {
-  value: T | null; options: { value: T; label: ReactNode }[]; onChange: (v: T) => void; ariaLabel: string; size?: "sm" | "md";
+/** One choice of several. ``name`` names an option whose label is only an icon; ``hint`` is its tooltip (title).
+ * Arrow keys move between the options, as in a radio group. */
+export function Segmented<T extends string>({ value, options, onChange, ariaLabel, size = "md", nowrap, className }: {
+  value: T | null; options: { value: T; label: ReactNode; name?: string; hint?: string; disabled?: boolean }[]; onChange: (v: T) => void;
+  ariaLabel: string; size?: "sm" | "md"; nowrap?: boolean; className?: string;
 }) {
+  const onKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    const keys = ["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp"];
+    if (!keys.includes(e.key)) return;
+    const live = options.filter((o) => !o.disabled);
+    const i = live.findIndex((o) => o.value === value);
+    const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : -1;
+    const next = live[(i + step + live.length) % live.length];
+    if (!next) return;
+    e.preventDefault();
+    onChange(next.value);
+    requestAnimationFrame(() => (e.currentTarget?.querySelector<HTMLElement>(`[data-value="${next.value}"]`))?.focus());
+  };
   return (
-    <div role="radiogroup" aria-label={ariaLabel} className="inline-flex flex-wrap rounded-lg border border-line bg-sunken p-0.5">
+    <div role="radiogroup" aria-label={ariaLabel} onKeyDown={onKey}
+      className={cx("inline-flex rounded-lg border border-line bg-sunken p-0.5", nowrap ? "flex-nowrap" : "flex-wrap", className)}>
       {options.map((o) => (
         <button key={o.value} type="button" role="radio" aria-checked={value === o.value} onClick={() => onChange(o.value)}
-          className={cx("rounded-md font-medium transition-colors", size === "sm" ? "px-2.5 py-1 text-xs" : "px-3.5 py-1.5 text-sm",
-            value === o.value ? "bg-surface text-ink shadow-sm" : "text-muted hover:text-ink")}>
+          aria-label={o.name} title={o.hint} data-value={o.value} disabled={o.disabled}
+          tabIndex={value === null ? 0 : value === o.value ? 0 : -1}
+          className={cx("hit whitespace-nowrap rounded-md font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40", size === "sm" ? "px-2.5 py-1 text-xs" : "px-3.5 py-1.5 text-sm",
+            value === o.value ? "bg-surface text-ink shadow-sm ring-1 ring-line" : "text-muted hover:text-ink")}>
           {o.label}
         </button>
       ))}

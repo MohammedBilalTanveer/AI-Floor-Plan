@@ -19,6 +19,8 @@
   --c-warn: 181 71 8;
   --c-bad: 180 35 24;
   --c-unverified: 105 65 198;
+  /* the 3D design workspace: a quiet backdrop a step darker than the page, so the white panels and the scene stand out */
+  --c-studio: 241 240 236;
   color-scheme: light;
 }
 
@@ -103,6 +105,20 @@ body {
   width: 100%;
   height: 100%;
   display: block;
+}
+
+/* touch screens: controls of the workspace get a finger-sized hit area */
+@media (pointer: coarse) {
+  .hit {
+    min-height: 40px;
+    min-width: 40px;
+  }
+}
+
+/* thin, quiet scrollbars inside the workspace panels */
+.studio-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(var(--c-line-strong)) transparent;
 }
 
 @media (prefers-reduced-motion: reduce) {
