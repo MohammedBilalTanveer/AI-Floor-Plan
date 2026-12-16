@@ -5,12 +5,13 @@ import { PerformanceMonitor, SoftShadows } from "@react-three/drei";
 import { Canvas } from "@react-three/fiber";
 import { Bloom, EffectComposer, N8AO } from "@react-three/postprocessing";
 import {
-  ArrowUpDown, Bookmark, Box as BoxIcon, Camera, ChevronsDown, ChevronsUp, Download, Eye, Footprints, LogOut, Map as MapIcon, MapPin, Maximize2, Minimize2, Moon, Palette, PersonStanding, RotateCcw, RotateCw, Scissors, Sofa, SquareDashed, Sun as SunIcon, X, ZoomIn, ZoomOut,
+  ArrowUpDown, Bookmark, Box as BoxIcon, Camera, ChevronsDown, ChevronsUp, Download, Eye, Footprints, LogOut, Map as MapIcon, MapPin, Maximize2, Minimize2, Moon, MoreHorizontal, Palette, PersonStanding, RotateCcw, RotateCw, Scissors, Sofa, SquareDashed, Sun as SunIcon, X, ZoomIn, ZoomOut,
 } from "lucide-react";
-import { Component, type ReactNode, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { Component, type ReactNode, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { NeutralToneMapping } from "three";
 import type * as THREE from "three";
 import { cx, Segmented, Select, Spinner } from "../../components/ui";
+import { IconButton, Popover, ToolButton, ToolDivider, Tooltip } from "../../components/ui/studio";
 import type { BuildingPlan, Unit } from "../../lib/types";
 import { buildModel } from "./build";
 import { clockLabel, DEFAULT_HOUR, daylight, HOURS, TIMES } from "./daylight";
@@ -61,8 +62,10 @@ export interface Live3DViewProps {
   onDeleteView?: (id: string) => void;
   /** drawn in the scene over the selected object's storey (drag handles and previews), given the model on screen */
   overlay?: (model: BuiltModel) => ReactNode;
-  /** a second toolbar row under the main one (the workspace's tools) */
-  toolbar?: ReactNode;
+  /** the workspace's own tools, in the toolbar after the view tools (``onFoot``: walking, where editing is off) */
+  tools?: (ctx: { onFoot: boolean; compact: boolean }) => ReactNode;
+  /** drawn over the canvas, bottom left (the selection chip), except while walking or making a photo */
+  canvasOverlay?: ReactNode;
 }
 
 const MODES: { value: Mode; label: string; icon: ReactNode; hint: string }[] = [
@@ -191,13 +194,20 @@ type PhotoState =
   | { phase: "snapshot"; note: string }
   | { phase: "done"; jpeg: string; note: string | null };
 
-const toolBtn = "flex items-center gap-1 rounded-md border border-line px-2 py-1 text-xs font-medium hover:bg-sunken";
+type Menu = "go" | "show" | "time" | "views" | "more";
+
+/** How much the toolbar shows: every label; icons for the view modes but the one in use, and for time and views; or
+ * the view modes in a list and the rarer tools in "More". */
+export type Density = "full" | "compact" | "narrow";
+export function densityFor(width: number): Density {
+  return width >= 1180 ? "full" : width >= 760 ? "compact" : "narrow";
+}
 
 const NO_DESIGN = emptyDesign();
 
 function Viewer({
   plan, revision, level, onLevel, selectedRoom, onSelectRoom, unit, title, selection = null, onSelect, design, onStorey, presentation,
-  views, onSaveView, onDeleteView, overlay, toolbar,
+  views, onSaveView, onDeleteView, overlay, tools, canvasOverlay,
 }: Live3DViewProps) {
   const [prefs, setPrefs] = useState<Prefs>(loadPrefs);
   const [mode, setMode] = useState<Mode>("exterior");
@@ -207,7 +217,30 @@ function Viewer({
   const [topCommands, setTopCommands] = useState<TopCommand[]>([]);
   const top = (action: TopAction) => setTopCommands((cs) => [...cs.slice(-15), { action, n: (cs[cs.length - 1]?.n ?? 0) + 1 }]);
   const [lost, setLost] = useState(false);
-  const [menu, setMenu] = useState<"go" | "show" | "time" | "views" | null>(null);
+  const [menu, setMenu] = useState<Menu | null>(null);
+  const anchors = {
+    go: useRef<HTMLButtonElement>(null), time: useRef<HTMLButtonElement>(null), show: useRef<HTMLButtonElement>(null),
+    views: useRef<HTMLButtonElement>(null), more: useRef<HTMLButtonElement>(null),
+  };
+  // how much the toolbar can show, from the viewer's own width (the panel beside it takes a share of the window)
+  const bar = useRef<HTMLDivElement>(null);
+  const [density, setDensity] = useState<Density>("full");
+  const [boxWidth, setBoxWidth] = useState(0);
+  useEffect(() => {
+    const el = box.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(([e]) => {
+      setBoxWidth(e.contentRect.width);
+      setDensity(densityFor(e.contentRect.width));
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  // whatever the width says, a row that still does not fit steps down (longer labels, an extra workspace tool)
+  useLayoutEffect(() => {
+    const el = bar.current;
+    if (el && boxWidth > 0 && el.scrollWidth > el.clientWidth + 1 && density !== "narrow") setDensity(density === "full" ? "compact" : "narrow");
+  }, [density, boxWidth]);
   const cameraApi = useRef<CameraApi | null>(null);
   const [viewName, setViewName] = useState("");
   // the side of the building framed outside (null: the usual three-quarter view from the road)
@@ -299,7 +332,7 @@ function Viewer({
     const t = LAYER_TOGGLE[layer];
     return t ? prefs.toggles[t] : true;
   };
-  const openMenu = (m: "go" | "show" | "time" | "views") => setMenu((cur) => (cur === m ? null : m));
+  const openMenu = (m: Menu) => setMenu((cur) => (cur === m ? null : m));
   useEffect(() => { onStorey?.(focusStorey); }, [focusStorey, onStorey]);
   // the Top view is of one floor, the one chosen; walking and standing in a room draw every floor
   const floorView: FloorView = floorViewFor(mode, prefs.floorView);
@@ -450,191 +483,218 @@ function Viewer({
   const minimapRoom = onFoot(mode) ? walkRoom?.id ?? null : mode === "interior" ? inside : selectedRoom;
 
   return (
-    <div ref={box} className="relative flex h-full flex-col overflow-hidden rounded-xl border border-line bg-surface">
-      {/* toolbar: what to look at · how it looks · what to take away */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-line p-2">
-        <Segmented ariaLabel="3D view" size="sm" value={mode} onChange={changeMode}
-          options={MODES.map((m) => ({ value: m.value, label: <span className="flex items-center gap-1">{m.icon}<span className="hidden md:inline">{m.label}</span></span> }))} />
-        <div className="relative">
-          <button type="button" aria-expanded={menu === "go"} onClick={() => openMenu("go")} className={toolBtn}>
-            <MapPin className="h-3.5 w-3.5" /> Go to
-          </button>
-          {menu === "go" && (
-            <div className="absolute left-0 top-full z-20 mt-1 max-h-[60vh] w-64 overflow-y-auto rounded-lg border border-line bg-surface p-2 text-xs shadow-lg"
-              role="menu" aria-label="Go to">
-              <p className="px-1.5 pb-1 pt-0.5 section-label">Outside</p>
-              {SIDES.map((s) => (
-                <button key={s} type="button" role="menuitem" onClick={() => goSide(s)}
-                  className="flex w-full items-center justify-between rounded px-1.5 py-1 text-left hover:bg-sunken">
-                  <span>{SIDE_NAMES[s]}</span>
-                  <span className="capitalize text-muted">{sideCompass(shown.plan.plot.road_side, s)}</span>
-                </button>
-              ))}
-              {!onFoot(mode) && (
-                <>
-                  <button type="button" role="menuitem" onClick={() => goSide("street")}
-                    className="flex w-full items-center justify-between rounded px-1.5 py-1 text-left hover:bg-sunken">
-                    <span>Street view</span><span className="text-muted">from across the road</span>
-                  </button>
-                  <button type="button" role="menuitem" onClick={() => goSide("above")}
-                    className="flex w-full items-center rounded px-1.5 py-1 text-left hover:bg-sunken">From above</button>
-                </>
-              )}
-              <p className="mt-1.5 border-t border-line px-1.5 pb-1 pt-2 section-label">
-                Rooms · {storeyName(focusStorey)}
-              </p>
-              {[...byUnit.entries()].map(([u, rooms]) => (
-                <div key={u || "home"}>
-                  {byUnit.size > 1 && u && <p className="px-1.5 pt-1 text-2xs text-muted">{u === "common" ? "Common areas" : u}</p>}
-                  {rooms.map((r) => (
-                    <button key={r.id} type="button" role="menuitem" onClick={() => goRoom(r)}
-                      className={cx("flex w-full items-center rounded px-1.5 py-1 text-left hover:bg-sunken", r.id === selectedRoom && "font-medium text-accent")}>
-                      {r.name}
-                    </button>
-                  ))}
-                </div>
-              ))}
-              {storeys.length > 1 && <p className="px-1.5 pt-1.5 text-2xs text-muted">Rooms on other floors: choose the floor first.</p>}
-            </div>
-          )}
-        </div>
-
-        <span className="mx-0.5 hidden h-5 w-px bg-line md:block" aria-hidden />
-        {/* on a phone, the style and the time of day are in the Show menu (the toolbar stays one or two rows) */}
-        {!design && <label className="hidden items-center gap-1 text-xs md:flex" title={PRESETS.find((x) => x.value === prefs.preset)?.hint}>
-          <Palette className="h-3.5 w-3.5 text-muted" aria-hidden />
-          <Select aria-label="Style" value={prefs.preset} onChange={(e) => setPrefs((p) => ({ ...p, preset: e.target.value as Preset }))} className="!w-auto !py-1 text-xs">
-            {PRESETS.map((x) => <option key={x.value} value={x.value}>{x.label}</option>)}
+    <div ref={box} className="relative flex h-full flex-col overflow-hidden rounded-xl border border-line bg-surface shadow-card">
+      {/* toolbar, one row: what to look at (view modes) · where and when (go to, time, show, views, the workspace's
+          tools) · what to take away (photo, GLB) and the camera's own buttons. Narrower viewers drop the labels, then
+          move the view modes into a list and the rarer tools into "More" (the row never wraps). */}
+      <div ref={bar} className="relative z-20 flex h-12 shrink-0 items-center gap-1.5 border-b border-line bg-surface px-2" role="toolbar" aria-label="3D view tools">
+        {density === "narrow" ? (
+          <Select aria-label="3D view mode" value={mode} onChange={(e) => changeMode(e.target.value as Mode)} className="!h-8 !w-[7.5rem] shrink-0 !py-0 !pl-2 !text-xs">
+            {MODES.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
           </Select>
-        </label>}
-        <div className="relative hidden md:block">
-          <button type="button" aria-expanded={menu === "time"} onClick={() => openMenu("time")} className={toolBtn} title="Time of day"
-            aria-label={`Time of day, ${clockLabel(prefs.hour)}`}>
-            {night ? <Moon className="h-3.5 w-3.5" /> : <SunIcon className="h-3.5 w-3.5" />} {clockLabel(prefs.hour)}
-          </button>
-          {menu === "time" && (
-            <div className="absolute left-0 top-full z-20 mt-1 w-72 rounded-lg border border-line bg-surface p-3 text-xs shadow-lg" role="group" aria-label="Time of day">
-              <div className="flex items-center justify-between">
-                <span className="font-medium">Time of day</span>
-                <span className="tabular-nums text-muted">{clockLabel(prefs.hour)}</span>
-              </div>
-              <input type="range" aria-label="Time of day" min={HOURS[0]} max={HOURS[1]} step={0.25} value={prefs.hour}
-                onChange={(e) => setPrefs((p) => ({ ...p, hour: Number(e.target.value) }))}
-                className="mt-2 w-full accent-accent" />
-              <div className="mt-2 flex flex-wrap gap-1">
-                {TIMES.map((t) => (
-                  <button key={t.label} type="button" onClick={() => setPrefs((p) => ({ ...p, hour: t.hour }))}
-                    className={cx("rounded border px-2 py-0.5", Math.abs(prefs.hour - t.hour) < 0.01 ? "border-accent bg-accent text-white" : "border-line hover:bg-sunken")}>
-                    {t.label}
+        ) : (
+          <Segmented ariaLabel="3D view" size="sm" nowrap value={mode} onChange={changeMode} className="shrink-0"
+            options={MODES.map((m) => ({
+              value: m.value, name: density === "full" || m.value === mode ? undefined : m.label, hint: `${m.label}: ${m.hint}`,
+              label: <span className="flex items-center gap-1">{m.icon}{(density === "full" || m.value === mode) && <span>{m.label}</span>}</span>,
+            }))} />
+        )}
+        <ToolDivider />
+        <div className="relative">
+          <ToolButton ref={anchors.go} aria-expanded={menu === "go"} aria-haspopup="menu" onClick={() => openMenu("go")} active={menu === "go"}
+            aria-label={density === "narrow" ? "Go to" : undefined} compact={density === "narrow"} icon={<MapPin className="h-3.5 w-3.5" aria-hidden />}>
+            {density !== "narrow" && "Go to"}
+          </ToolButton>
+          <Popover open={menu === "go"} onClose={() => setMenu(null)} anchor={anchors.go} label="Go to" role="menu" width="w-64">
+            <p className="px-1.5 pb-1 pt-0.5 section-label">Outside</p>
+            {SIDES.map((s) => (
+              <button key={s} type="button" role="menuitem" onClick={() => goSide(s)}
+                className="flex w-full items-center justify-between rounded-md px-1.5 py-1.5 text-left hover:bg-sunken">
+                <span>{SIDE_NAMES[s]}</span>
+                <span className="capitalize text-muted">{sideCompass(shown.plan.plot.road_side, s)}</span>
+              </button>
+            ))}
+            {!onFoot(mode) && (
+              <>
+                <button type="button" role="menuitem" onClick={() => goSide("street")}
+                  className="flex w-full items-center justify-between rounded-md px-1.5 py-1.5 text-left hover:bg-sunken">
+                  <span>Street view</span><span className="text-muted">from across the road</span>
+                </button>
+                <button type="button" role="menuitem" onClick={() => goSide("above")}
+                  className="flex w-full items-center rounded-md px-1.5 py-1.5 text-left hover:bg-sunken">From above</button>
+              </>
+            )}
+            <p className="mt-1.5 border-t border-line px-1.5 pb-1 pt-2 section-label">Rooms · {storeyName(focusStorey)}</p>
+            {[...byUnit.entries()].map(([u, rooms]) => (
+              <div key={u || "home"}>
+                {byUnit.size > 1 && u && <p className="px-1.5 pt-1 text-2xs text-muted">{u === "common" ? "Common areas" : u}</p>}
+                {rooms.map((r) => (
+                  <button key={r.id} type="button" role="menuitem" onClick={() => goRoom(r)}
+                    className={cx("flex w-full items-center rounded-md px-1.5 py-1.5 text-left hover:bg-sunken", r.id === selectedRoom && "font-medium text-accent")}>
+                    {r.name}
                   </button>
                 ))}
               </div>
-              <p className="mt-2 text-2xs leading-snug text-muted">
-                The sun moves over the plot as it really would: morning sun from the east, noon from the south, evening from
-                the west. From sunset the lamps, the cove lights and the lit windows come on.
-              </p>
+            ))}
+            {storeys.length > 1 && <p className="px-1.5 pt-1.5 text-2xs text-muted">Rooms on other floors: choose the floor first.</p>}
+          </Popover>
+        </div>
+        {!design && density === "full" && (
+          <label className="flex shrink-0 items-center gap-1 text-xs" title={PRESETS.find((x) => x.value === prefs.preset)?.hint}>
+            <Palette className="h-3.5 w-3.5 text-muted" aria-hidden />
+            <Select aria-label="Style" value={prefs.preset} onChange={(e) => setPrefs((p) => ({ ...p, preset: e.target.value as Preset }))} className="!h-8 !w-auto !py-0 text-xs">
+              {PRESETS.map((x) => <option key={x.value} value={x.value}>{x.label}</option>)}
+            </Select>
+          </label>
+        )}
+        <div className="relative">
+          <Tooltip text={`Time of day: ${clockLabel(prefs.hour)}`}>
+            <ToolButton ref={anchors.time} aria-expanded={menu === "time"} onClick={() => openMenu("time")} active={menu === "time"}
+              aria-label={`Time of day, ${clockLabel(prefs.hour)}`} compact
+              icon={night ? <Moon className="h-3.5 w-3.5" aria-hidden /> : <SunIcon className="h-3.5 w-3.5" aria-hidden />}>
+              {density === "full" && <span className="tabular-nums">{clockLabel(prefs.hour)}</span>}
+            </ToolButton>
+          </Tooltip>
+          <Popover open={menu === "time"} onClose={() => setMenu(null)} anchor={anchors.time} label="Time of day" width="w-72" className="p-3">
+            <div className="flex items-center justify-between">
+              <span className="font-medium">Time of day</span>
+              <span className="tabular-nums text-muted">{clockLabel(prefs.hour)}</span>
             </div>
-          )}
+            <input type="range" aria-label="Time of day" min={HOURS[0]} max={HOURS[1]} step={0.25} value={prefs.hour}
+              onChange={(e) => setPrefs((p) => ({ ...p, hour: Number(e.target.value) }))}
+              className="mt-2 w-full accent-accent" />
+            <div className="mt-2 flex flex-wrap gap-1">
+              {TIMES.map((t) => (
+                <button key={t.label} type="button" onClick={() => setPrefs((p) => ({ ...p, hour: t.hour }))} aria-pressed={Math.abs(prefs.hour - t.hour) < 0.01}
+                  className={cx("rounded-md border px-2 py-0.5", Math.abs(prefs.hour - t.hour) < 0.01 ? "border-accent bg-accent-soft font-medium text-accent-ink" : "border-line hover:bg-sunken")}>
+                  {t.label}
+                </button>
+              ))}
+            </div>
+            <p className="mt-2 text-2xs leading-snug text-muted">
+              The sun moves over the plot as it really would: morning sun from the east, noon from the south, evening from
+              the west. From sunset the lamps, the cove lights and the lit windows come on.
+            </p>
+          </Popover>
         </div>
         <div className="relative">
-          <button type="button" aria-expanded={menu === "show"} onClick={() => openMenu("show")} className={toolBtn}>
-            <Eye className="h-3.5 w-3.5" /> Show
-          </button>
-          {menu === "show" && (
-            <div className="absolute left-0 top-full z-20 mt-1 max-h-[65vh] w-64 overflow-y-auto rounded-lg border border-line bg-surface p-2 text-xs shadow-lg"
-              role="group" aria-label="What to show">
-              <div className="space-y-2 border-b border-line px-1.5 pb-2 md:hidden">
-                {!design && <label className="block">
-                  <span className="text-muted">Style</span>
-                  <Select aria-label="Style (menu)" value={prefs.preset} onChange={(e) => setPrefs((p) => ({ ...p, preset: e.target.value as Preset }))} className="mt-1 !py-1 text-xs">
-                    {PRESETS.map((x) => <option key={x.value} value={x.value}>{x.label}</option>)}
-                  </Select>
-                </label>}
-                <label className="block">
-                  <span className="flex justify-between text-muted"><span>Time of day</span><span className="tabular-nums">{clockLabel(prefs.hour)}</span></span>
-                  <input type="range" aria-label="Time of day (menu)" min={HOURS[0]} max={HOURS[1]} step={0.25} value={prefs.hour}
-                    onChange={(e) => setPrefs((p) => ({ ...p, hour: Number(e.target.value) }))} className="mt-1 w-full accent-accent" />
-                </label>
-                <div className="flex flex-wrap gap-1">
-                  {TIMES.map((t) => (
-                    <button key={t.label} type="button" onClick={() => setPrefs((p) => ({ ...p, hour: t.hour }))}
-                      className={cx("rounded border px-2 py-0.5", Math.abs(prefs.hour - t.hour) < 0.01 ? "border-accent bg-accent text-white" : "border-line")}>
-                      {t.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
+          <ToolButton ref={anchors.show} aria-expanded={menu === "show"} onClick={() => openMenu("show")} active={menu === "show"}
+            aria-label={density === "narrow" ? "Show" : undefined} compact={density === "narrow"} icon={<Eye className="h-3.5 w-3.5" aria-hidden />}>
+            {density !== "narrow" && "Show"}
+          </ToolButton>
+          <Popover open={menu === "show"} onClose={() => setMenu(null)} anchor={anchors.show} label="What to show" width="w-72">
+            {!design && density !== "full" && (
+              <label className="mb-1 block border-b border-line px-1.5 pb-2">
+                <span className="text-muted">Style</span>
+                <Select aria-label="Style (menu)" value={prefs.preset} onChange={(e) => setPrefs((p) => ({ ...p, preset: e.target.value as Preset }))} className="mt-1 !h-8 !py-0 text-xs">
+                  {PRESETS.map((x) => <option key={x.value} value={x.value}>{x.label}</option>)}
+                </Select>
+              </label>
+            )}
+            <p className="px-1.5 pb-1 pt-0.5 section-label">Parts of the model</p>
+            <div className="grid grid-cols-2 gap-x-1">
               {TOGGLE_LABELS.map(([k, label]) => (
-                <label key={k} className="flex items-center gap-2 rounded px-1.5 py-1 hover:bg-sunken">
+                <label key={k} className="flex items-center gap-2 rounded-md px-1.5 py-1 hover:bg-sunken">
                   <input type="checkbox" checked={prefs.toggles[k]} onChange={() => toggle(k)} className="accent-accent" /> {label}
                 </label>
               ))}
-              <label className="flex items-center gap-2 rounded px-1.5 py-1 hover:bg-sunken">
+              <label className="flex items-center gap-2 rounded-md px-1.5 py-1 hover:bg-sunken">
                 <input type="checkbox" checked={prefs.minimap} onChange={() => setPrefs((p) => ({ ...p, minimap: !p.minimap }))} className="accent-accent" /> Minimap
               </label>
-              <hr className="my-1.5 border-line" />
-              <div className="px-1.5 py-1">
-                <span className="text-muted">Quality</span>
-                <div className="mt-1">
-                  <Segmented ariaLabel="Quality" size="sm" value={prefs.quality} onChange={(v) => setPrefs((p) => ({ ...p, quality: v }))} options={QUALITIES} />
-                </div>
-                <p className="mt-1 text-2xs leading-snug text-muted">
-                  {presentation === "realistic" ? "Realistic presentation is on: it always uses the High settings." : "Low suits phones; High sharpens shadows and edges on a fast computer."}
-                </p>
+            </div>
+            <hr className="my-1.5 border-line" />
+            <div className="px-1.5 py-1">
+              <span className="section-label">Rendering quality</span>
+              <div className="mt-1">
+                <Segmented ariaLabel="Quality" size="sm" value={prefs.quality} onChange={(v) => setPrefs((p) => ({ ...p, quality: v }))} options={QUALITIES} />
               </div>
+              <p className="mt-1 text-2xs leading-snug text-muted">
+                {presentation === "realistic" ? "Realistic presentation is on: it always uses the High settings." : "Performance only: Low suits phones; High sharpens shadows and edges on a fast computer."}
+              </p>
+            </div>
+          </Popover>
+        </div>
+        {onSaveView && (
+          <div className="relative">
+            <Tooltip text="Saved camera views">
+              <ToolButton ref={anchors.views} aria-expanded={menu === "views"} onClick={() => openMenu("views")} active={menu === "views"}
+                aria-label={density !== "full" ? `Views${views?.length ? ` (${views.length})` : ""}` : undefined} compact={density !== "full"}
+                icon={<Bookmark className="h-3.5 w-3.5" aria-hidden />}>
+                {density === "full" ? `Views${views?.length ? ` (${views.length})` : ""}` : views?.length ? <span className="tabular-nums">{views.length}</span> : null}
+              </ToolButton>
+            </Tooltip>
+            <Popover open={menu === "views"} onClose={() => setMenu(null)} anchor={anchors.views} label="Saved views" width="w-64">
+              {views?.length ? views.map((v) => (
+                <div key={v.id} className="flex items-center gap-1 rounded-md hover:bg-sunken">
+                  <button type="button" onClick={() => openView(v)} className="min-w-0 flex-1 truncate px-1.5 py-1.5 text-left">
+                    {v.name} <span className="text-muted">· {storeyName(v.storey)}</span>
+                  </button>
+                  <button type="button" aria-label={`Delete the view ${v.name}`} onClick={() => onDeleteView?.(v.id)} className="rounded p-1 text-muted hover:text-bad">
+                    <X className="h-3 w-3" />
+                  </button>
+                </div>
+              )) : <p className="px-1.5 py-1 text-muted">No saved views yet. Frame the building as you like it, then save the view.</p>}
+              <form className="mt-1.5 flex gap-1 border-t border-line pt-2" onSubmit={(e) => { e.preventDefault(); saveView(); }}>
+                <input aria-label="Name of the view" value={viewName} onChange={(e) => setViewName(e.target.value)} maxLength={60}
+                  placeholder={`View ${(views?.length ?? 0) + 1}`} className="h-8 min-w-0 flex-1 rounded-lg border border-line bg-surface px-2" />
+                <button type="submit" disabled={(views?.length ?? 0) >= 30 || onFoot(mode)}
+                  title={onFoot(mode) ? "Leave the walkthrough to save a view" : undefined}
+                  className="h-8 rounded-lg bg-accent px-2.5 font-medium text-white disabled:opacity-50">Save view</button>
+              </form>
+            </Popover>
+          </div>
+        )}
+        {tools?.({ onFoot: onFoot(mode), compact: density !== "full" })}
+
+        <div className="ml-auto flex shrink-0 items-center gap-1.5">
+          <Tooltip text="Render a near-photo still of this view (path traced: light bounces round the rooms)" align="end">
+            <ToolButton primary onClick={takePhoto} disabled={busy || lost} compact={density === "narrow"} aria-label={density === "narrow" ? "Photo" : undefined}
+              icon={<Camera className="h-3.5 w-3.5" aria-hidden />}>
+              {density !== "narrow" && "Photo"}
+            </ToolButton>
+          </Tooltip>
+          {density !== "narrow" ? (
+            <>
+              <Tooltip text="Download the 3D model (GLB) of what is shown" align="end">
+                <ToolButton onClick={download} disabled={exporting} icon={exporting ? <Spinner className="h-3.5 w-3.5" /> : <Download className="h-3.5 w-3.5" aria-hidden />}>
+                  GLB
+                </ToolButton>
+              </Tooltip>
+              <ToolDivider className="mx-0.5" />
+              <IconButton label="Reset camera" tip="Reset the camera to the view's starting point" onClick={() => setResetKey((k) => k + 1)}
+                icon={<RotateCcw className="h-3.5 w-3.5" />} tipAlign="end" />
+              <IconButton label={full ? "Leave full screen" : "Full screen"} onClick={toggleFull} pressed={full}
+                icon={full ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />} tipAlign="end" />
+            </>
+          ) : (
+            <div className="relative">
+              <IconButton ref={anchors.more} label="More tools" aria-expanded={menu === "more"} aria-haspopup="menu" onClick={() => openMenu("more")}
+                icon={<MoreHorizontal className="h-4 w-4" />} tipAlign="end" />
+              <Popover open={menu === "more"} onClose={() => setMenu(null)} anchor={anchors.more} label="More tools" role="menu" align="end" width="w-56">
+                <button type="button" role="menuitem" onClick={() => { setMenu(null); void download(); }} disabled={exporting}
+                  className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left hover:bg-sunken disabled:opacity-50">
+                  {exporting ? <Spinner className="h-3.5 w-3.5" /> : <Download className="h-3.5 w-3.5" aria-hidden />} Download GLB
+                </button>
+                <button type="button" role="menuitem" onClick={() => { setMenu(null); setResetKey((k) => k + 1); }}
+                  className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left hover:bg-sunken"><RotateCcw className="h-3.5 w-3.5" aria-hidden /> Reset camera</button>
+                <button type="button" role="menuitem" onClick={() => { setMenu(null); toggleFull(); }}
+                  className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left hover:bg-sunken">
+                  {full ? <Minimize2 className="h-3.5 w-3.5" aria-hidden /> : <Maximize2 className="h-3.5 w-3.5" aria-hidden />} {full ? "Leave full screen" : "Full screen"}
+                </button>
+              </Popover>
             </div>
           )}
         </div>
-
-        {onSaveView && (
-          <div className="relative">
-            <button type="button" aria-expanded={menu === "views"} onClick={() => openMenu("views")} className={toolBtn}>
-              <Bookmark className="h-3.5 w-3.5" /> Views{views?.length ? ` (${views.length})` : ""}
-            </button>
-            {menu === "views" && (
-              <div className="absolute left-0 top-full z-20 mt-1 w-64 rounded-lg border border-line bg-surface p-2 text-xs shadow-lg" role="group" aria-label="Saved views">
-                {views?.length ? views.map((v) => (
-                  <div key={v.id} className="flex items-center gap-1 rounded hover:bg-sunken">
-                    <button type="button" onClick={() => openView(v)} className="min-w-0 flex-1 truncate px-1.5 py-1 text-left">
-                      {v.name} <span className="text-muted">· {storeyName(v.storey)}</span>
-                    </button>
-                    <button type="button" aria-label={`Delete the view ${v.name}`} onClick={() => onDeleteView?.(v.id)} className="rounded p-1 text-muted hover:text-bad">
-                      <X className="h-3 w-3" />
-                    </button>
-                  </div>
-                )) : <p className="px-1.5 py-1 text-muted">No saved views yet. Frame the building as you like it, then save the view.</p>}
-                <form className="mt-1.5 flex gap-1 border-t border-line pt-2" onSubmit={(e) => { e.preventDefault(); saveView(); }}>
-                  <input aria-label="Name of the view" value={viewName} onChange={(e) => setViewName(e.target.value)} maxLength={60}
-                    placeholder={`View ${(views?.length ?? 0) + 1}`} className="min-w-0 flex-1 rounded border border-line bg-surface px-1.5 py-1" />
-                  <button type="submit" disabled={(views?.length ?? 0) >= 30 || onFoot(mode)} className="rounded-md bg-accent px-2 py-1 font-medium text-white disabled:opacity-50">Save view</button>
-                </form>
-              </div>
-            )}
-          </div>
-        )}
-
-        <div className="ml-auto flex items-center gap-1">
-          <button type="button" onClick={takePhoto} disabled={busy || lost}
-            title="Render a near-photo still of this view (path traced: light bounces round the rooms)"
-            className="flex items-center gap-1 rounded-md bg-accent px-2.5 py-1 text-xs font-medium text-white shadow-sm hover:bg-accent/90 disabled:opacity-50">
-            <Camera className="h-3.5 w-3.5" /> Photo
-          </button>
-          <button type="button" onClick={toggleFull} aria-label={full ? "Leave full screen" : "Full screen"} title={full ? "Leave full screen" : "Full screen"}
-            className="rounded-md border border-line p-1.5 hover:bg-sunken">
-            {full ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
-          </button>
-          <button type="button" onClick={() => setResetKey((k) => k + 1)} aria-label="Reset camera" title="Reset camera"
-            className="rounded-md border border-line p-1.5 hover:bg-sunken"><RotateCcw className="h-3.5 w-3.5" /></button>
-          <button type="button" onClick={download} disabled={exporting} title="Download the 3D model (GLB) of what is shown" className={cx(toolBtn, "disabled:opacity-50")}>
-            {exporting ? <Spinner className="h-3.5 w-3.5" /> : <Download className="h-3.5 w-3.5" />} GLB
-          </button>
-        </div>
       </div>
-
-      {toolbar}
+      {exportError && (
+        <div role="alert" className="flex items-center justify-between gap-2 border-b border-bad/30 bg-bad/5 px-3 py-1.5 text-xs text-bad">
+          <span>The GLB export failed: {exportError}. Try again, or switch some parts off in Show to make the model smaller.</span>
+          <button type="button" onClick={() => setExportError(null)} aria-label="Dismiss the export error" className="rounded p-0.5 hover:bg-bad/10"><X className="h-3.5 w-3.5" /></button>
+        </div>
+      )}
 
       {/* canvas */}
-      <div className="relative min-h-0 flex-1 touch-none" onPointerDown={() => { if (menu) setMenu(null); }}>
+      <div className="relative min-h-0 flex-1 touch-none">
         {lost ? (
           <Notice title="The 3D view lost its graphics context">
             The browser reset the graphics card connection (often after sleep or with many tabs open).
@@ -709,7 +769,7 @@ function Viewer({
         {mode === "top" && !lost && !busy && (
           <>
             {storeys.length > 1 && (
-              <div role="radiogroup" aria-label="Floor seen from above" className="absolute left-3 top-3 flex flex-col gap-1 rounded-lg border border-line bg-surface/95 p-1 text-xs shadow">
+              <div role="radiogroup" aria-label="Floor seen from above" className="absolute left-3 top-3 flex flex-col gap-1 rounded-lg border border-line bg-surface/95 p-1 text-xs shadow-float">
                 {[...storeys].reverse().map((s) => (
                   <button key={s.storey} type="button" role="radio" aria-checked={s.storey === focusStorey} onClick={() => setStorey(s.storey)}
                     className={cx("rounded-md px-2.5 py-1 text-left font-medium", s.storey === focusStorey ? "bg-accent text-white" : "hover:bg-sunken")}>
@@ -718,7 +778,7 @@ function Viewer({
                 ))}
               </div>
             )}
-            <div role="group" aria-label="Top view camera" className="absolute right-3 top-3 flex flex-col gap-1 rounded-lg border border-line bg-surface/95 p-1 shadow">
+            <div role="group" aria-label="Top view camera" className="absolute right-3 top-3 flex flex-col gap-1 rounded-lg border border-line bg-surface/95 p-1 shadow-float">
               <button type="button" onClick={() => top("zoom-in")} aria-label="Zoom in" title="Zoom in (or scroll where you want to look)" className="rounded-md p-1.5 hover:bg-sunken"><ZoomIn className="h-4 w-4" /></button>
               <button type="button" onClick={() => top("zoom-out")} aria-label="Zoom out" title="Zoom out" className="rounded-md p-1.5 hover:bg-sunken"><ZoomOut className="h-4 w-4" /></button>
               <span className="mx-1 border-t border-line" aria-hidden />
@@ -823,6 +883,17 @@ function Viewer({
           </>
         )}
 
+        {/* the workspace's chip for the selected object (what is selected, move it, open its details) */}
+        {canvasOverlay && !onFoot(mode) && !lost && !busy && (
+          <div className="absolute bottom-3 left-3 z-10 max-w-[calc(100%-1.5rem)]">{canvasOverlay}</div>
+        )}
+        {/* a new plan version is being built: the last one stays on screen meanwhile */}
+        {updating && !lost && (
+          <div role="status" className="pointer-events-none absolute left-1/2 top-3 z-10 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-surface/95 px-3 py-1 text-xs font-medium shadow-float">
+            <Spinner className="h-3.5 w-3.5" /> Updating the 3D model to version {revision}…
+          </div>
+        )}
+
         {/* a photo in the making: the view is held still until it is done */}
         {busy && (
           <div className="absolute inset-0 z-10 flex items-end justify-center bg-transparent p-4" role="status" aria-live="polite">
@@ -880,20 +951,19 @@ function Viewer({
           disabledHint={mode === "top" ? "The Top view shows one floor at a time: choose it here or on the view" : undefined} />
       )}
 
-      {/* status */}
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-line px-3 py-1.5 text-2xs text-muted">
-        <span className="flex items-center gap-1.5">
-          <span className={cx("h-1.5 w-1.5 rounded-full", updating ? "bg-warn" : "bg-accent")} />
+      {/* status: which version the 3D shows and whether it matches the plan; how to move in this view */}
+      <div className="flex items-center gap-3 whitespace-nowrap border-t border-line bg-surface px-3 py-1 text-2xs text-muted">
+        <span className="flex shrink-0 items-center gap-1.5">
+          <span className={cx("h-1.5 w-1.5 rounded-full", updating ? "bg-warn" : "bg-ok")} aria-hidden />
           3D · version {shown.revision} · {updating ? "updating…" : "matches the plan"}
-          {exportError && <span className="text-bad">· export failed: {exportError}</span>}
           {realistic && (
             <span title="Real-time rendering with polished materials, full-resolution shading and bloom. For a path-traced still, use Photo.">
               · Realistic{reduced ? " (reduced for this device)" : ""}
             </span>
           )}
         </span>
-        <span className="hidden sm:inline">{hint}</span>
-        <span>Concept visualisation, not a construction model</span>
+        <span className="hidden min-w-0 flex-1 truncate text-center lg:inline" title={hint}>{hint}</span>
+        <span className="ml-auto hidden shrink-0 sm:inline">Concept visualisation, not a construction model</span>
       </div>
     </div>
   );

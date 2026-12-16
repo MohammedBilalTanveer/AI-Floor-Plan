@@ -9,10 +9,11 @@
 // saved as its own versions and never touching the geometry; what the plan *is* (walls, doors, rooms) changes only
 // by typed edits the server validates, each a new plan version. Undo / redo walks both in the order they were made.
 
-import { ArrowLeft, Box as BoxIcon, Map as MapIcon, PanelRight, Redo2, Undo2 } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
-import { Badge, buttonCls, cx, EmptyState, Segmented, Skeleton, Spinner, useToast } from "../../components/ui";
+import { Move } from "lucide-react";
+import { buttonCls, cx, EmptyState, Skeleton, useToast } from "../../components/ui";
+import { ToolButton, Tooltip } from "../../components/ui/studio";
 import { api, ApiError } from "../../lib/api";
 import { formatArea, formatLength } from "../../lib/format";
 import { HOUSE_TYPES } from "../../lib/houseTypes";
@@ -20,12 +21,14 @@ import type { EditCommand, HouseType, PlanResponse } from "../../lib/types";
 import { buildModel } from "../viewer3d/build";
 import { type AddedFurniture, type DesignDocument, editFurniture, type FurnitureEdit, type SavedView } from "../viewer3d/design/document";
 import { applyFurniture, checkPlacement, pieceParts } from "../viewer3d/design/furnishing";
-import { type SaveState, useDesign } from "../viewer3d/design/useDesign";
+import { useDesign } from "../viewer3d/design/useDesign";
 import type { SceneSelection } from "../viewer3d/identity";
 import type { BuiltModel } from "../viewer3d/model";
 import { DesignPanel, type PanelTab } from "../viewer3d/workspace/DesignPanel";
 import { DragOverlay, type DropResult } from "../viewer3d/workspace/DragOverlay";
 import { moveWallCommand } from "../viewer3d/workspace/GeometryTools";
+import { PlanContextBar, useOnline } from "../viewer3d/workspace/PlanContextBar";
+import { SelectionChip } from "../viewer3d/workspace/SelectionChip";
 import type { Workspace } from "../viewer3d/workspace/types";
 import { demoPlanResponse, placeFrom, plan2dHref } from "./planLinks";
 
@@ -34,10 +37,19 @@ const Live3DView = lazy(() => import("../viewer3d/Live3DView"));
 
 type Step = { kind: "design"; label: string } | { kind: "plan"; label: string; from: number; to: number };
 
-const SAVE_WORDS: Record<SaveState, string> = {
-  loading: "Loading the design…", saved: "All changes saved", saving: "Saving…", unsaved: "Saving soon…",
-  failed: "Not saved", conflict: "Changed elsewhere", local: "Demo: changes stay in this tab",
-};
+/** The workspace's own layout preferences (this browser only): the panel's tab and whether it is folded away. */
+const UI_PREFS = "planwright.workspace.v1";
+interface UiPrefs { tab: PanelTab; collapsed: boolean }
+const TABS_OK: PanelTab[] = ["themes", "interior", "exterior", "selected"];
+function loadUi(): UiPrefs {
+  try {
+    const p = JSON.parse(localStorage.getItem(UI_PREFS) ?? "{}") as Partial<UiPrefs>;
+    return { tab: TABS_OK.includes(p.tab as PanelTab) ? p.tab! : "themes", collapsed: p.collapsed === true };
+  } catch {
+    return { tab: "themes", collapsed: false };
+  }
+}
+
 
 export function Plan3DPage({ demoMode = false }: { demoMode?: boolean }) {
   const { planId: routeId } = useParams();
@@ -50,7 +62,13 @@ export function Plan3DPage({ demoMode = false }: { demoMode?: boolean }) {
   const [storey, setStorey] = useState(start.level ?? 0);
   const [selected, setSelected] = useState<string | null>(start.room);
   const [selection, setSelection] = useState<SceneSelection | null>(null);
-  const [tab, setTab] = useState<PanelTab>("themes");
+  const [ui, setUi] = useState<UiPrefs>(loadUi);
+  const tab = ui.tab;
+  const setTab = useCallback((t: PanelTab) => setUi((u) => ({ ...u, tab: t })), []);
+  useEffect(() => {
+    try { localStorage.setItem(UI_PREFS, JSON.stringify(ui)); } catch { /* a convenience only */ }
+  }, [ui]);
+  const online = useOnline();
   const [panelOpen, setPanelOpen] = useState(false);
   const [planBusy, setPlanBusy] = useState(false);
   const [moveTool, setMoveTool] = useState(true);
@@ -67,6 +85,11 @@ export function Plan3DPage({ demoMode = false }: { demoMode?: boolean }) {
 
   const plan = resp?.candidate.plan ?? null;
   const design = useDesign(planId, resp?.version ?? 1, plan, demoMode);
+  // back online: what could not be saved is saved now
+  const { saveState, saveNow } = design;
+  useEffect(() => {
+    if (online && (saveState === "failed" || saveState === "unsaved")) saveNow();
+  }, [online]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ------------------------------------------------------------ one history for design and plan changes
   const past = useRef<Step[]>([]);
@@ -267,56 +290,21 @@ export function Plan3DPage({ demoMode = false }: { demoMode?: boolean }) {
   const views = design.shown.views;
   const setViews = (v: SavedView[], label: string) => designChange((d) => ({ ...d, views: v }), label);
 
+  const last = (xs: Step[]) => (xs.length ? xs[xs.length - 1].label : null);
+  const houseType = plan.house_type && plan.house_type !== "independent" ? HOUSE_TYPES[plan.house_type as HouseType]?.label ?? plan.house_type : null;
+  const meta = `${resp.candidate.label} · version ${resp.version}${room ? ` · ${room.name}, ${formatLength(room.clear.w, unit)} × ${formatLength(room.clear.h, unit)}, ${formatArea(room.clear_area_m2, unit)}` : ""}`;
+
   return (
-    <div className="flex h-[calc(100vh-4rem)] min-h-[560px] flex-col">
-      <div className="border-b border-line bg-surface">
-        <div className="mx-auto flex max-w-[1800px] flex-wrap items-center justify-between gap-3 px-4 py-2.5">
-          <div className="flex min-w-0 items-center gap-3">
-            <Link to={back} className="rounded-md p-1.5 text-muted hover:bg-sunken hover:text-ink" aria-label="Back to the 2D plan">
-              <ArrowLeft className="h-4 w-4" />
-            </Link>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <h1 className="truncate font-display text-lg">{plan.title}</h1>
-                <Badge tone="accent"><span className="flex items-center gap-1"><BoxIcon className="h-3 w-3" /> 3D view</span></Badge>
-                {plan.house_type && plan.house_type !== "independent" && (
-                  <Badge tone="neutral">{HOUSE_TYPES[plan.house_type as HouseType]?.label ?? plan.house_type}</Badge>
-                )}
-                {demoMode && <Badge tone="warn">Demo fixture</Badge>}
-              </div>
-              <p className="text-xs text-muted">
-                {resp.candidate.label} · version {resp.version}
-                {room ? ` · ${room.name}, ${formatLength(room.clear.w, unit)} × ${formatLength(room.clear.h, unit)}, ${formatArea(room.clear_area_m2, unit)}` : ""}
-              </p>
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <span className={cx("flex items-center gap-1 text-2xs", design.saveState === "failed" || design.saveState === "conflict" ? "text-bad" : "text-muted")}
-              role="status" aria-live="polite" title={design.saveError ?? undefined}>
-              {(design.saveState === "saving" || planBusy) && <Spinner className="h-3 w-3" />}
-              {planBusy ? "Checking the change…" : SAVE_WORDS[design.saveState]}
-              {design.saveState === "failed" && <button type="button" onClick={design.saveNow} className="underline">Retry</button>}
-              {design.saveState === "conflict" && <button type="button" onClick={design.reload} className="underline">Reload</button>}
-            </span>
-            <div className="flex">
-              <button type="button" onClick={() => void undo()} disabled={!past.current.length || planBusy} aria-label="Undo"
-                title={past.current.length ? `Undo: ${past.current[past.current.length - 1].label} (Ctrl+Z)` : "Nothing to undo"}
-                className="rounded-l-md border border-line p-1.5 hover:bg-sunken disabled:opacity-40"><Undo2 className="h-4 w-4" /></button>
-              <button type="button" onClick={() => void redo()} disabled={!future.current.length || planBusy} aria-label="Redo"
-                title={future.current.length ? `Redo: ${future.current[future.current.length - 1].label} (Ctrl+Shift+Z)` : "Nothing to redo"}
-                className="-ml-px rounded-r-md border border-line p-1.5 hover:bg-sunken disabled:opacity-40"><Redo2 className="h-4 w-4" /></button>
-            </div>
-            <Segmented ariaLabel="Presentation" size="sm" value={presentation}
-              onChange={(v) => designChange((d) => ({ ...d, environment: { ...d.environment, presentation: v } }), v === "realistic" ? "Realistic presentation" : "Standard presentation")}
-              options={[{ value: "standard", label: "Standard" }, { value: "realistic", label: "Realistic" }]} />
-            <button type="button" onClick={() => setPanelOpen((v) => !v)} aria-expanded={panelOpen} className={cx(buttonCls("secondary", "sm"), "xl:hidden")}>
-              <PanelRight className="h-4 w-4" /> Customise
-            </button>
-            <Link to={back} className={buttonCls("secondary", "sm")}><MapIcon className="h-4 w-4" /> 2D plan</Link>
-          </div>
-        </div>
-      </div>
-      <div className="relative mx-auto flex min-h-0 w-full max-w-[1800px] flex-1 gap-3 p-3">
+    <div className="flex h-[calc(100vh-4rem)] min-h-[560px] flex-col bg-studio">
+      <PlanContextBar title={plan.title} meta={meta} houseType={houseType} demo={demoMode} backHref={back}
+        save={{ state: design.saveState, error: design.saveError, checking: planBusy, online, onRetry: design.saveNow, onReload: design.reload }}
+        undo={{ can: past.current.length > 0, label: last(past.current), run: () => void undo() }}
+        redo={{ can: future.current.length > 0, label: last(future.current), run: () => void redo() }}
+        busy={planBusy} presentation={presentation}
+        onPresentation={(v) => designChange((d) => ({ ...d, environment: { ...d.environment, presentation: v } }), v === "realistic" ? "Realistic presentation" : "Standard presentation")}
+        panelOpen={panelOpen} onTogglePanel={() => setPanelOpen((v) => !v)}
+        panelCollapsed={ui.collapsed} onToggleCollapsed={() => setUi((u) => ({ ...u, collapsed: !u.collapsed }))} />
+      <div className="relative mx-auto flex min-h-0 w-full max-w-[1920px] flex-1 gap-3 p-2 sm:p-3">
         <div className="min-h-0 min-w-0 flex-1">
           <Suspense fallback={<div className="flex h-full items-center justify-center rounded-xl border border-line text-sm text-muted">Loading the 3D viewer…</div>}>
             <Live3DView plan={plan} revision={resp.version} level={level} unit={unit} title={plan.title}
@@ -329,21 +317,30 @@ export function Plan3DPage({ demoMode = false }: { demoMode?: boolean }) {
               overlay={moveTool && selection ? (m) => (
                 <DragOverlay model={m} plan={plan} selection={selection} onDrop={onDrop} unitLabel={(mm) => formatLength(mm, unit)} />
               ) : undefined}
-              toolbar={(
-                <div className="flex flex-wrap items-center gap-2 border-b border-line bg-sunken/40 px-2 py-1 text-2xs">
-                  <label className="flex items-center gap-1.5">
-                    <input type="checkbox" checked={moveTool} onChange={(e) => setMoveTool(e.target.checked)} className="accent-accent" />
-                    Drag to move the selected object
-                  </label>
-                  <span className="truncate text-muted">
-                    {selection ? `Selected: ${selection.label}` : "Click a wall, floor, door, window or piece of furniture to customise it"}
-                  </span>
-                  {design.previewing && <Badge tone="warn">Preview</Badge>}
-                </div>
+              tools={({ onFoot, compact }) => (
+                <Tooltip text={onFoot ? "Leave the walkthrough to move things" : moveTool ? "Move is on: drag the selected object's handles in the view" : "Move is off: dragging only turns the camera"}>
+                  <ToolButton active={moveTool && !onFoot} aria-pressed={moveTool && !onFoot} disabled={onFoot} onClick={() => setMoveTool((v) => !v)}
+                    aria-label={compact ? "Move tool" : undefined} compact={compact} icon={<Move className="h-3.5 w-3.5" aria-hidden />}>
+                    {!compact && "Move"}
+                  </ToolButton>
+                </Tooltip>
+              )}
+              canvasOverlay={(
+                <SelectionChip selection={selection} moveOn={moveTool} previewing={design.previewing}
+                  canMove={!!selection && (selection.kind === "opening" || selection.kind === "wall" || selection.kind === "floor" || (selection.kind === "furniture" && selection.movable !== false))}
+                  onDetails={() => { setTab("selected"); setPanelOpen(true); setUi((u) => ({ ...u, tab: "selected", collapsed: false })); }}
+                  onClear={() => setSelection(null)} />
               )} />
           </Suspense>
         </div>
-        <div className={cx("min-h-0 w-[360px] max-w-[calc(100%-1.5rem)] shrink-0", panelOpen ? "absolute inset-y-3 right-3 z-30 block shadow-pop xl:static xl:shadow-none" : "hidden xl:block")}>
+        {/* the panel: a column beside the view on a wide screen (it can be folded away), a drawer over the view's right
+            side on a tablet or laptop, a sheet from the bottom on a phone (the top of the view stays visible) */}
+        <div className={cx("min-h-0 w-[min(400px,26vw)] min-w-[340px] shrink-0",
+          panelOpen
+            ? cx("absolute inset-y-2 right-2 z-30 block w-[380px] min-w-0 max-w-[calc(100%-1rem)] animate-fade-in shadow-pop sm:inset-y-3 sm:right-3 xl:static xl:w-[min(400px,26vw)] xl:min-w-[340px] xl:animate-none xl:shadow-none",
+              "max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:right-0 max-md:top-auto max-md:z-40 max-md:h-[min(68vh,640px)] max-md:w-full max-md:max-w-none max-md:animate-sheet-up",
+              ui.collapsed && "xl:hidden")
+            : ui.collapsed ? "hidden" : "hidden xl:block")}>
           <DesignPanel ws={ws} tab={tab} onTab={setTab} onClose={() => setPanelOpen(false)} />
         </div>
       </div>
