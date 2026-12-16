@@ -1,21 +1,34 @@
 import {
-  ArrowRight, Building2, FileDown, Footprints, Layers, ListChecks, Ruler, ShieldCheck, Sofa, TriangleAlert,
+  ArrowRight, Building2, Check, Compass, FileDown, Footprints, History, Layers, ListChecks, Lock, Ruler, ShieldCheck,
+  Smartphone, Sofa, TriangleAlert,
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
-import demo from "../../fixtures/demo.json";
-import { PlanThumb } from "../../components/floor-plan/PlanViewer";
 import { Footer } from "../../components/layout/AppShell";
 import { Badge, buttonCls } from "../../components/ui";
 
 /** Screenshots and the tour video, captured from the running app (public/showcase). */
 const SHOT = (name: string) => `/showcase/${name}.webp`;
 
+/** The hero's plan: one of the app's own SVG exports (30 × 40 ft, road to the north), turned so the road is on the
+ *  right and the sheet's margins trimmed; north still points to the road on its compass. */
+const HERO_PLAN = "/showcase/hero-plan.svg";
+
+const HIGHLIGHTS = ["Every floor dimensioned and checked", "Vastu graded room by room", "Walk through and furnish it in 3D"];
+
+const NUMBERS = [
+  { value: "G+5", label: "houses, and apartment buildings up to G+39" },
+  { value: "6", label: "ways to see it in 3D, from a top view to a walking character" },
+  { value: "13", label: "design themes and 106 finishes for walls, floors and more" },
+  { value: "6", label: "export formats: PDF, SVG, DXF, JSON, GLB and a photo" },
+];
+
 const STEPS = [
   { n: "01", title: "Describe", text: "Type your brief in plain words, or fill a one-page form: plot, facing, floors, rooms, parking, basement and Vastu." },
   { n: "02", title: "Compare", text: "Get several valid layouts, each checked for sizes, doors, stairs and reachability, with a score you can read." },
-  { n: "03", title: "Explore in 3D", text: "Orbit the house, cut it open floor by floor, or walk through it room by room and up the stairs." },
-  { n: "04", title: "Export", text: "Download the exact version on screen: a scaled PDF sheet with its report, SVG, layered DXF for CAD, or a 3D model." },
+  { n: "03", title: "Refine", text: "Rename or swap rooms and move a wall; every edit is checked again and saved as a new version you can go back to." },
+  { n: "04", title: "Design in 3D", text: "Walk through the house, then choose a theme, change any finish and move the furniture, room by room." },
+  { n: "05", title: "Export", text: "Download the exact version on screen: a scaled PDF sheet with its report, SVG, layered DXF for CAD, or a 3D model." },
 ];
 
 const SHOWCASE: { eyebrow: string; title: string; text: string; points: string[]; img: string; alt: string; video?: string }[] = [
@@ -55,17 +68,42 @@ const SHOWCASE: { eyebrow: string; title: string; text: string; points: string[]
     img: "08-3d-exterior-full", alt: "3D tour of a generated house: around the outside, cut open floor by floor, and inside its rooms",
     video: "tour3d",
   },
+  {
+    eyebrow: "3D design workspace",
+    title: "Give the house a look, then make it yours",
+    text: "Pick one of 13 coordinated themes for the whole house, then change any finish: paint, tiles, marble, granite, wood, stone, metal, glass or fabric. Apply it to the building, one floor, one room or a single object.",
+    points: ["Preview a theme or finish before you apply it; nothing changes until you do", "Interior: walls, floors, ceilings, kitchen, bathrooms, pooja room and stairs", "Exterior: facade, roof, site, doors and windows"],
+    img: "09-3d-themes", alt: "The 3D workspace with the Themes tab open beside the house seen from outside",
+  },
+  {
+    eyebrow: "Click anything to change it",
+    title: "Select a wall, a door or a sofa and edit it in place",
+    text: "Cut the house open and click any wall, floor, door, window, stair or piece of furniture, or find it in the room list. Its finishes, size and position are right there.",
+    points: ["Move, turn, swap, remove or add furniture, checked against the room", "Drag a room, an inside wall, a door or a window; the change is re-checked before it is kept", "Undo and redo, and your design saves itself beside the plan"],
+    img: "10-3d-edit", alt: "The house cut open with the living-room sofa selected and its fabric choices in the side panel",
+  },
+  {
+    eyebrow: "Realistic, inside and out",
+    title: "See the rooms as they could look",
+    text: "Switch to the Realistic presentation for polished floors, soft shadows and each room's own light, step inside any room, or take a path-traced photo of the view you like.",
+    points: ["Interior, cutaway, top view, street view and a walkthrough at eye level", "Character mode: a person walks the house, its stairs and its lift", "Day light by the hour, with the lights coming on in the evening"],
+    img: "11-3d-interior", alt: "Inside the living room in the Realistic presentation, with the Interior finishes panel open",
+  },
 ];
 
 const FEATURES = [
-  { Icon: Building2, title: "Many kinds of homes", text: "Independent houses up to G+5, duplex and triplex, stilt houses, twin homes, a flat on each floor, and apartment concepts." },
-  { Icon: Layers, title: "Real plots", text: "Setbacks, corner plots with two roads, L-shaped and trapezoid plots, and a lift or a basement where you want one." },
+  { Icon: Building2, title: "Many kinds of homes", text: "Independent houses up to G+5, duplex and triplex, stilt houses, twin homes (alike or each with its own rooms), a flat on each floor, and apartment buildings up to G+39." },
+  { Icon: Layers, title: "Real plots", text: "Setbacks, corner plots with two roads, L-shaped and trapezoid plots, narrow plots, and a lift or a basement for storage or parking." },
   { Icon: Footprints, title: "Stairs that work", text: "Riser and tread checked, the same stair position on every floor, and every doorway opening onto the landing at the stair's foot." },
   { Icon: Sofa, title: "Furniture that fits", text: "Bed, sofa, dining table, kitchen counter, desk and bathroom fixtures are fitted clear of door swings before a plan is shown." },
   { Icon: ShieldCheck, title: "Hard checks first", text: "Sizes, overlaps, doors, windows, reachability and stair alignment are verified independently of the solver." },
   { Icon: Ruler, title: "Real dimensions", text: "A millimetre model sized by a constraint solver; every label and dimension line is computed from the geometry." },
+  { Icon: Compass, title: "AI-guided Vastu placement", text: "Ask for a Vastu zone strategy, review it, and compare the plan it gives with normal generation, credited only when it is really better." },
   { Icon: ListChecks, title: "When it cannot fit", text: "No plan is forced: you get the reason in plain words and tested one-click changes that do work." },
-  { Icon: FileDown, title: "One model, every format", text: "Viewer, 3D, SVG, PDF and DXF all come from the same plan version, so exports match what you reviewed." },
+  { Icon: History, title: "Edits you can undo", text: "Rename or swap rooms and move a shared wall in 3-inch steps; each edit is validated and kept as a version." },
+  { Icon: FileDown, title: "One model, every format", text: "Viewer, 3D, SVG, PDF (A4 to A2, to scale) and layered DXF all come from the same plan version, so exports match what you reviewed." },
+  { Icon: Lock, title: "Saved to your account", text: "Projects, plan versions and 3D designs stay private to you; pick up where you left off on any device." },
+  { Icon: Smartphone, title: "Works on a phone", text: "The plan, the 3D view and the design panel fit a phone screen, with a touch joystick for the walkthrough." },
 ];
 
 function Shot({ name, alt }: { name: string; alt: string }) {
@@ -102,36 +140,63 @@ export function LandingPage() {
             </h1>
             <p className="mt-5 max-w-xl text-lead text-muted">
               Planwright turns your plot and room list into dimensioned floor plans for every floor, checks them, explains
-              them, shows Vastu openly and builds them in 3D, ready to discuss with your architect.
+              them, shows Vastu openly and builds them in 3D for you to walk through and furnish, ready to discuss with
+              your architect.
             </p>
+            <ul className="mt-6 flex flex-wrap gap-x-5 gap-y-2 text-sm text-ink">
+              {HIGHLIGHTS.map((t) => (
+                <li key={t} className="flex items-center gap-2">
+                  <Check className="h-4 w-4 shrink-0 text-accent" aria-hidden />{t}
+                </li>
+              ))}
+            </ul>
             <div className="mt-8 flex flex-wrap gap-3">
               <Link to="/new" className={buttonCls("primary", "lg")}>Create a plan <ArrowRight className="h-4 w-4" /></Link>
-              <a href="#how" className={buttonCls("secondary", "lg")}>See how it works</a>
+              <Link to="/demo" className={buttonCls("secondary", "lg")}>Open the demo plan</Link>
             </div>
-
+            <a href="#how" className="mt-4 inline-block text-sm text-muted underline-offset-4 hover:text-ink hover:underline">
+              See how it works
+            </a>
           </div>
           <figure className="card relative overflow-hidden p-3 sm:p-4">
-            <div className="flex items-center justify-between px-1 pb-2">
-              <div>
-                <p className="text-label font-medium text-ink">Ground floor · 30 × 40 ft · east-facing</p>
-                <p className="text-xs text-muted">Generated by the deterministic engine</p>
+            <div className="flex items-center justify-between gap-3 px-1 pb-2">
+              <div className="min-w-0">
+                <p className="text-label font-medium text-ink">Ground floor · 30 × 40 ft · north-facing 2BHK</p>
+                <p className="text-xs text-muted">A plan exported from Planwright, road on the right</p>
               </div>
-              <Badge>Demo plan</Badge>
+              <Badge>Generated plan</Badge>
             </div>
-            <div className="mx-auto aspect-[1.18] max-h-[58svh] max-w-full rounded-lg border border-line bg-paper p-2">
-              <PlanThumb svg={demo.hero_svg} className="h-full w-full" />
+            <div className="mx-auto aspect-[1.376] max-h-[58svh] max-w-full overflow-hidden rounded-lg border border-line bg-white">
+              <img src={HERO_PLAN} width={1376} height={1000} decoding="async" fetchPriority="high"
+                alt="Ground-floor plan of a 30 by 40 ft north-facing house: living room, kitchen, master bedroom with bath, second bedroom, common bath, staircase, stair lobby and passage, with every dimension marked"
+                className="h-full w-full object-contain" />
             </div>
-            <figcaption className="px-1 pt-3 text-2xs text-muted">{demo.note}</figcaption>
+            <figcaption className="px-1 pt-3 text-2xs text-muted">
+              Concept plan from the planning engine: dimensions, doors, windows, stairs and furniture all drawn from one
+              model. Not a validated design for any real site.
+            </figcaption>
           </figure>
         </div>
+      </section>
+
+      {/* at a glance */}
+      <section aria-label="Planwright at a glance" className="border-t border-line">
+        <dl className="mx-auto grid max-w-7xl grid-cols-2 gap-x-6 gap-y-6 px-4 py-8 sm:px-6 lg:grid-cols-4">
+          {NUMBERS.map(({ value, label }) => (
+            <div key={label} className="flex flex-col-reverse justify-end gap-1">
+              <dt className="text-sm leading-snug text-muted">{label}</dt>
+              <dd className="font-display text-3xl tracking-tight text-ink">{value}</dd>
+            </div>
+          ))}
+        </dl>
       </section>
 
       {/* how it works */}
       <section id="how" className="border-y border-line bg-surface">
         <div className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:py-20">
           <p className="eyebrow">How it works</p>
-          <h2 className="mt-3 max-w-2xl font-display text-3xl tracking-tight">Describe → Compare → Explore in 3D → Export</h2>
-          <ol className="mt-10 grid gap-8 sm:grid-cols-2 lg:grid-cols-4">
+          <h2 className="mt-3 max-w-3xl font-display text-3xl tracking-tight">Describe → Compare → Refine → Design in 3D → Export</h2>
+          <ol className="mt-10 grid gap-8 sm:grid-cols-2 lg:grid-cols-5">
             {STEPS.map(({ n, title, text }) => (
               <li key={n} className="border-t border-line pt-5">
                 <span className="text-xs tabular-nums text-muted">{n}</span>
