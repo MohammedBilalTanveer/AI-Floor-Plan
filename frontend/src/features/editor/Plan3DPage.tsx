@@ -9,7 +9,7 @@
 // saved as its own versions and never touching the geometry; what the plan *is* (walls, doors, rooms) changes only
 // by typed edits the server validates, each a new plan version. Undo / redo walks both in the order they were made.
 
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { Move } from "lucide-react";
 import { buttonCls, cx, Dialog, EmptyState, Skeleton, useToast } from "../../components/ui";
@@ -29,6 +29,7 @@ import { DragOverlay, type DropResult } from "../viewer3d/workspace/DragOverlay"
 import { moveWallCommand } from "../viewer3d/workspace/GeometryTools";
 import { PlanContextBar, useOnline } from "../viewer3d/workspace/PlanContextBar";
 import { SelectionChip } from "../viewer3d/workspace/SelectionChip";
+import { SHEET_SHARE, SHEET_TABS_PX, type SheetSize } from "../viewer3d/workspace/SheetGrip";
 import type { HeldPreview, Workspace } from "../viewer3d/workspace/types";
 import { demoPlanResponse, placeFrom, plan2dHref } from "./planLinks";
 
@@ -70,6 +71,9 @@ export function Plan3DPage({ demoMode = false }: { demoMode?: boolean }) {
   }, [ui]);
   const online = useOnline();
   const [panelOpen, setPanelOpen] = useState(false);
+  // on a phone the panel is a sheet under the view: its size, and the height it is being dragged to
+  const [sheet, setSheet] = useState<SheetSize>("half");
+  const [sheetDrag, setSheetDrag] = useState<number | null>(null);
   const [planBusy, setPlanBusy] = useState(false);
   const [moveTool, setMoveTool] = useState(true);
   const toast = useToast();
@@ -306,7 +310,8 @@ export function Plan3DPage({ demoMode = false }: { demoMode?: boolean }) {
   const select = (s: SceneSelection | null) => {
     const go = () => {
       setSelection(s);
-      if (s) { setTab("selected"); setPanelOpen(true); }
+      // its options need room: a sheet folded down to its tabs opens to half
+      if (s) { setTab("selected"); setPanelOpen(true); setSheet((v) => (v === "tabs" ? "half" : v)); }
     };
     // picking the same thing again loses nothing
     if (JSON.stringify(s) === JSON.stringify(selection)) go();
@@ -334,7 +339,7 @@ export function Plan3DPage({ demoMode = false }: { demoMode?: boolean }) {
         onPresentation={(v) => designChange((d) => ({ ...d, environment: { ...d.environment, presentation: v } }), v === "realistic" ? "Realistic presentation" : "Standard presentation")}
         panelOpen={panelOpen} onTogglePanel={() => setPanelOpen((v) => !v)}
         panelCollapsed={ui.collapsed} onToggleCollapsed={() => setUi((u) => ({ ...u, collapsed: !u.collapsed }))} />
-      <div className="relative mx-auto flex min-h-0 w-full max-w-[1920px] flex-1 gap-3 p-2 sm:p-3">
+      <div className="relative mx-auto flex min-h-0 w-full max-w-[1920px] flex-1 gap-3 p-2 max-md:flex-col max-md:gap-2 sm:p-3">
         <div className="min-h-0 min-w-0 flex-1">
           <Suspense fallback={<div className="flex h-full items-center justify-center rounded-xl border border-line text-sm text-muted">Loading the 3D viewer…</div>}>
             <Live3DView plan={plan} revision={resp.version} level={level} unit={unit} title={plan.title}
@@ -364,14 +369,19 @@ export function Plan3DPage({ demoMode = false }: { demoMode?: boolean }) {
           </Suspense>
         </div>
         {/* the panel: a column beside the view on a wide screen (it can be folded away), a drawer over the view's right
-            side on a tablet or laptop, a sheet from the bottom on a phone (the top of the view stays visible) */}
-        <div className={cx("min-h-0 w-[min(400px,26vw)] min-w-[340px] shrink-0",
+            side on a tablet or laptop, a sheet under the view on a phone (the view, its floor bar and the selection
+            stay in sight above it; the sheet is folded to its tabs, half or nearly all the height, see SheetGrip) */}
+        <div data-sheet
+          style={{ "--sheet-h": sheetDrag !== null ? `${sheetDrag}px` : SHEET_SHARE[sheet] === null ? `${SHEET_TABS_PX}px` : `${SHEET_SHARE[sheet]! * 100}%` } as CSSProperties}
+          className={cx("min-h-0 w-[min(400px,26vw)] min-w-[340px] shrink-0",
           panelOpen
             ? cx("absolute inset-y-2 right-2 z-30 block w-[380px] min-w-0 max-w-[calc(100%-1rem)] animate-fade-in shadow-pop sm:inset-y-3 sm:right-3 xl:static xl:w-[min(400px,26vw)] xl:min-w-[340px] xl:animate-none xl:shadow-none",
-              "max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:right-0 max-md:top-auto max-md:z-40 max-md:h-[min(68vh,640px)] max-md:w-full max-md:max-w-none max-md:animate-sheet-up",
+              "max-md:static max-md:inset-auto max-md:z-auto max-md:h-[var(--sheet-h)] max-md:w-full max-md:max-w-none max-md:shadow-none max-md:animate-sheet-up",
+              sheetDrag === null && "max-md:transition-[height] max-md:duration-200",
               ui.collapsed && "xl:hidden")
             : ui.collapsed ? "hidden" : "hidden xl:block")}>
-          <DesignPanel ws={ws} tab={tab} onTab={setTab} onClose={() => setPanelOpen(false)} />
+          <DesignPanel ws={ws} tab={tab} onTab={setTab} onClose={() => setPanelOpen(false)}
+            sheet={{ size: sheet, onSize: setSheet, onDrag: setSheetDrag }} />
         </div>
       </div>
       <Dialog open={!!asking} onClose={() => setAsking(null)} title="Apply this change?" width="max-w-md"

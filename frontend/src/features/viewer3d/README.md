@@ -94,8 +94,10 @@ a select above six, the linked typical-floor badge, *All floors / Up to selected
 the right the **Customise** panel (`DesignPanel`): four tabs (*Themes*, *Interior*, *Exterior*, *Selected*) with
 arrow, Home and End keys, the scroll kept per tab, and a sticky *Apply to* bar (whole building / floor / room) on
 the first three. The panel is a column from 1280 px (it can be folded away, remembered in
-`planwright.workspace.v1`), a drawer over the view's right side below that, and a sheet from the bottom on a
-phone. Escape closes the top-most thing: an open menu or dialog, then the drawer or sheet, then the selection.
+`planwright.workspace.v1`), a drawer over the view's right side below that, and on a phone a sheet *under* the
+view (the view, its floor bar and the selection stay in sight): its grip folds it to its tabs, half the height
+(where it opens) or nearly all of it, by dragging (to the nearest size; below the tabs it closes), tapping or the
+arrow keys (`workspace/SheetGrip.tsx`). On a phone the plan bar is two rows, its save state an icon. Escape closes the top-most thing: an open menu or dialog, then the drawer or sheet, then the selection.
 
 Shared parts (`components/ui/studio.tsx`): `IconButton` (always named, with a tooltip), `Disclosure`,
 `SearchInput`, `FilterChip`, `Popover`, `ConfirmDialog`, `PanelEmpty`, `Kbd` and `arrowFocus`; tokens in
@@ -324,6 +326,9 @@ and the sky procedurally, so the view never waits on a download.
 
 ## Changelog
 
+* **Phone layout:** the Customise sheet sits under the 3D view instead of over it, in three sizes (tabs only, half,
+  nearly full) set by dragging or tapping its grip, and closes when dragged down; tabs are one line; the plan bar is
+  two rows; the viewer's status line shows only while the 3D is updating. Test: `workspace-shell`.
 * **Top and Character views:** the Top view is no longer washed out (the haze started below its camera); drag
   turns and tilts it, right-drag or Shift+drag pans it along the floor and over the plot, the tilt stops at 65°, the
   neighbours' houses are left out, and a button on it shows or hides the room labels. Character mode is a

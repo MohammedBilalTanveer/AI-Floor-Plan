@@ -959,7 +959,8 @@ function Viewer({
       )}
 
       {/* status: which version the 3D shows and whether it matches the plan; how to move in this view */}
-      <div className="flex items-center gap-3 whitespace-nowrap border-t border-line bg-surface px-3 py-1 text-2xs text-muted">
+      {/* on a phone the line shows only while the 3D catches up with the plan: the height goes to the view */}
+      <div className={cx("flex items-center gap-3 whitespace-nowrap border-t border-line bg-surface px-3 py-1 text-2xs text-muted", !updating && "max-md:hidden")}>
         <span className="flex shrink-0 items-center gap-1.5">
           <span className={cx("h-1.5 w-1.5 rounded-full", updating ? "bg-warn" : "bg-ok")} aria-hidden />
           3D · version {shown.revision} · {updating ? "updating…" : "matches the plan"}

@@ -12,6 +12,7 @@ import { densityFor } from "../features/viewer3d/Live3DView";
 import type { Storey } from "../features/viewer3d/model";
 import { FloorBar, storeyChip } from "../features/viewer3d/workspace/FloorBar";
 import { SaveStatus } from "../features/viewer3d/workspace/PlanContextBar";
+import { nearestSheetSize, nextSheetSize, SHEET_SHARE, SHEET_TABS_PX } from "../features/viewer3d/workspace/SheetGrip";
 
 const open = () => render(
   <ToastProvider>
@@ -79,6 +80,25 @@ describe("the customise panel", () => {
     expect(screen.getByRole("tab", { name: "Exterior" })).toHaveAttribute("aria-selected", "true");
     fireEvent.click(screen.getByRole("button", { name: "Show the customise panel" }));
     expect(wrap().className).toContain("xl:block");
+  });
+});
+
+describe("the panel as a phone's sheet", () => {
+  it("settles a drag at the nearest size, closes when dragged below its tabs, and steps up on a tap", () => {
+    const total = 500;
+    expect(SHEET_SHARE.half! * total).toBeLessThan(total / 2 + 1); // never more than half the screen to start with
+    expect(nearestSheetSize(SHEET_TABS_PX + 10, total)).toBe("tabs");
+    expect(nearestSheetSize(240, total)).toBe("half");
+    expect(nearestSheetSize(420, total)).toBe("full");
+    expect(nearestSheetSize(20, total)).toBeNull();
+    expect([nextSheetSize("tabs"), nextSheetSize("half"), nextSheetSize("full")]).toEqual(["half", "full", "half"]);
+  });
+
+  it("keeps the save state as a named icon in the phone's bar", () => {
+    render(<SaveStatus state="saved" online onRetry={() => undefined} onReload={() => undefined} compact />);
+    const s = screen.getByRole("status");
+    expect(s).toHaveTextContent("All changes saved");
+    expect(s).toHaveAttribute("title", "All changes saved");
   });
 });
 

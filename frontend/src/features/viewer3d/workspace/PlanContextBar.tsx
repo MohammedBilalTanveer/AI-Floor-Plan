@@ -1,6 +1,6 @@
 // The plan header of the 3D workspace: which plan, option and version is open (and the selected room), whether the
 // design is saved, undo / redo, Standard / Realistic presentation, the customise panel and the way back to the 2D plan.
-// One compact row on a laptop; on a phone the title and the actions share two short rows.
+// One compact row on a laptop; on a phone two short rows: the title, then the actions with the save state as an icon.
 
 import { AlertTriangle, ArrowLeft, Check, CloudOff, Info, Map as MapIcon, PanelRight, PanelRightClose, PanelRightOpen, Redo2, Undo2 } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -33,11 +33,13 @@ export interface SaveStatusProps {
   online: boolean;
   onRetry: () => void;
   onReload: () => void;
+  /** an icon alone (the words are its name and tooltip), for a phone's narrow bar; a Retry or Reload stays */
+  compact?: boolean;
 }
 
 /** What the save queue is doing, in a few words and an icon (never only a colour). It follows the real state of the
  * design's save (useDesign), not a timer. */
-export function SaveStatus({ state, error, checking, online, onRetry, onReload }: SaveStatusProps) {
+export function SaveStatus({ state, error, checking, online, onRetry, onReload, compact }: SaveStatusProps) {
   let icon = <Check className="h-3.5 w-3.5 text-ok" aria-hidden />;
   let words = "All changes saved";
   let tone = "text-muted";
@@ -60,9 +62,9 @@ export function SaveStatus({ state, error, checking, online, onRetry, onReload }
     icon = <Info className="h-3.5 w-3.5 text-muted" aria-hidden />; words = "Demo · changes stay in this tab";
   }
   return (
-    <span role="status" aria-live="polite" title={error ?? undefined}
-      className={cx("inline-flex min-w-0 items-center gap-1.5 whitespace-nowrap text-xs", tone)}>
-      {icon}<span className="truncate">{words}</span>
+    <span role="status" aria-live="polite" title={error ?? (compact ? words : undefined)}
+      className={cx("inline-flex min-w-0 items-center gap-1.5 whitespace-nowrap text-xs", tone, compact && "h-8 justify-center px-1")}>
+      {icon}<span className={compact ? "sr-only" : "truncate"}>{words}</span>
       {action && (
         <button type="button" onClick={action.run} className="rounded-md px-1.5 py-0.5 font-medium text-accent-ink underline-offset-2 hover:bg-accent-soft hover:underline">
           {action.label}
@@ -96,7 +98,7 @@ export interface PlanContextBarProps {
 export function PlanContextBar(p: PlanContextBarProps) {
   return (
     <header aria-label="Plan" className="border-b border-line bg-surface">
-      <div className="mx-auto flex max-w-[1920px] flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2 sm:px-4">
+      <div className="mx-auto flex max-w-[1920px] flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5 sm:px-4 md:py-2">
         <div className="flex min-w-0 flex-1 basis-[280px] items-center gap-2">
           <Tooltip text="Back to the 2D plan" align="start">
             <Link to={p.backHref} aria-label="Back to the 2D plan"
@@ -114,8 +116,9 @@ export function PlanContextBar(p: PlanContextBarProps) {
           </div>
         </div>
 
-        <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+        <div className="flex min-w-0 items-center gap-1.5 max-md:w-full max-md:justify-end sm:gap-3">
           <span className="hidden min-w-0 md:inline-flex"><SaveStatus {...p.save} /></span>
+          <span className="inline-flex min-w-0 md:hidden max-md:mr-auto"><SaveStatus {...p.save} compact /></span>
           <div className="flex items-center" role="group" aria-label="History">
             <IconButton label="Undo" disabled={!p.undo.can || p.busy} onClick={p.undo.run}
               tip={p.undo.can ? <>Undo: {p.undo.label} <span className="opacity-70">(Ctrl+Z)</span></> : "Nothing to undo"}
@@ -140,7 +143,6 @@ export function PlanContextBar(p: PlanContextBarProps) {
             <MapIcon className="h-4 w-4" aria-hidden /> <span className="sr-only sm:not-sr-only">2D plan</span>
           </Link>
         </div>
-        <div className="flex w-full md:hidden"><SaveStatus {...p.save} /></div>
       </div>
     </header>
   );
