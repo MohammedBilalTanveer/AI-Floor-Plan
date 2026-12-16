@@ -227,6 +227,19 @@ Earlier Playwright attempts, recorded honestly:
   minutes per size; that size then passed alone (`final-playwright-1920.txt`), and the whole suite passed in the run
   above.
 
+**GitHub CI after the push (`eace207`).** The E2E workflow (two workers, one retry) passed 8 of 9 tests. `workspace-ui`
+at 1920 failed twice on the same check: the first theme picture had not finished loading within that check's own
+20 s limit, which had been left below the spec's 45 s. That size ran first, beside the plan-generation spec, when the
+CPU-drawn 3D view starves the page most.
+
+The fix:
+- the test now waits for the server to deliver a theme picture, and fails with its address if it is not served;
+- then it confirms the card shows it, within the spec's longer wait;
+- the per-size limit is 8 minutes, because 1920 took 4.9 of 5 minutes when run as CI runs it.
+
+Run locally as CI runs it (`CI=true npx playwright test --workers=2`, retries on): **9 passed, no retries** (17.5 min),
+before the limit was raised (`ci-fix-playwright.txt`).
+
 ## 11. Visual regression screenshots captured
 
 Taken in Playwright Chromium on the GPU against the dev server (port 5174) with the backend running, on the demo

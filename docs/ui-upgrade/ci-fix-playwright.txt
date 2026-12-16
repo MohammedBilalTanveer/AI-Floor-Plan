@@ -1,0 +1,22 @@
+[2m[WebServer] [22mINFO:     Started server process [19604]
+[2m[WebServer] [22mINFO:     Waiting for application startup.
+[2m[WebServer] [22mINFO:     Application startup complete.
+[2m[WebServer] [22mINFO:     Uvicorn running on http://127.0.0.1:8001 (Press CTRL+C to quit)
+
+Running 9 tests using 2 workers
+
+  ok 1 [chromium] › ai-vastu-guided.spec.ts:5:1 › generate → anchors on the options → recommend → accept → compare (27.4s)
+  ok 2 [chromium] › create-generate-export.spec.ts:3:1 › sign up → create → generate → inspect → export (4.0m)
+  ok 4 [chromium] › create-generate-export.spec.ts:57:1 › the five-step form is still available as Advanced, with the same draft (15.9s)
+  ok 3 [chromium] › workspace-ui.spec.ts:28:5 › desktop 1920 › the workspace fits, and the customise panel's tabs work (4.9m)
+  ok 5 [chromium] › workspace-ui.spec.ts:28:5 › desktop 1440 › the workspace fits, and the customise panel's tabs work (2.7m)
+  ok 6 [chromium] › workspace-ui.spec.ts:28:5 › laptop 1280 › the workspace fits, and the customise panel's tabs work (2.2m)
+  ok 7 [chromium] › workspace-ui.spec.ts:28:5 › tablet landscape 1024 › the workspace fits, and the customise panel's tabs work (2.5m)
+  ok 8 [chromium] › workspace-ui.spec.ts:28:5 › tablet portrait 768 › the workspace fits, and the customise panel's tabs work (2.9m)
+  ok 9 [chromium] › workspace-ui.spec.ts:28:5 › phone 390 › the workspace fits, and the customise panel's tabs work (1.6m)
+
+  Slow test file: [chromium] › workspace-ui.spec.ts (16.8m)
+  Slow test file: [chromium] › create-generate-export.spec.ts (4.3m)
+  Slow test file: [chromium] › ai-vastu-guided.spec.ts (27.4s)
+  Consider splitting slow test files to speed up parallel execution
+  9 passed (17.5m)

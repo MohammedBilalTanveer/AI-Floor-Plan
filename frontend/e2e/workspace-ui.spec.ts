@@ -26,7 +26,11 @@ for (const size of SIZES) {
     test.use({ viewport: { width: size.width, height: size.height }, hasTouch: !!size.touch, isMobile: size.width < 500 });
 
     test("the workspace fits, and the customise panel's tabs work", async ({ page }) => {
-      test.setTimeout(300_000); // the first visit compiles the 3D chunk; the view renders on the CPU
+      // the first visit compiles the 3D chunk and the view renders on the CPU; run as CI runs it (two workers, beside the
+      // plan-generation spec) the 1920 size took 4.9 of 5 minutes, so it gets 8 (the CI job allows 30 in all)
+      test.setTimeout(480_000);
+      // the first theme picture the page asks for (the Themes tab is open by default, so it loads with the panel)
+      const servedPicture = page.waitForResponse((r) => /\/3d\/themes\/[\w-]+-(room|front)\.webp$/.test(new URL(r.url()).pathname), { timeout: 180_000 });
       await page.goto("/demo/3d?version=1");
       await slow(page.getByRole("heading", { level: 1 })).toBeVisible({ timeout: 60_000 });
       await noSidewaysSpill(page);
@@ -49,7 +53,12 @@ for (const size of SIZES) {
       await tabs.getByRole("tab", { name: /Themes/ }).click();
       const picture = panel.getByRole("listitem").first().locator("img").first();
       await slow(picture).toBeVisible();
-      await slow.poll(() => picture.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0), { timeout: 20_000 }).toBe(true);
+      // the server sends the rendered picture (a missing file fails here, with its address)...
+      const served = await servedPicture;
+      expect([200, 304], `${served.url()} was not served`).toContain(served.status());
+      // ...and the card shows it. Each check needs the page's main thread, which the CPU-drawn 3D view can starve
+      // for long stretches on a busy CI machine (beside the plan-generation spec), so this waits as long as the rest.
+      await slow.poll(() => picture.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0), { intervals: [1_000, 2_000, 5_000] }).toBe(true);
 
       // Interior and Exterior: groups of real finishes
       await tabs.getByRole("tab", { name: /Interior/ }).click();
