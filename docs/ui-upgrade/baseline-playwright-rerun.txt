@@ -1,0 +1,47 @@
+[2m[WebServer] [22mINFO:     Started server process [21912]
+[2m[WebServer] [22mINFO:     Waiting for application startup.
+[2m[WebServer] [22mINFO:     Application startup complete.
+[2m[WebServer] [22mINFO:     Uvicorn running on http://127.0.0.1:8001 (Press CTRL+C to quit)
+
+Running 1 test using 1 worker
+
+  x  1 [chromium] › create-generate-export.spec.ts:3:1 › sign up → create → generate → inspect → export (5.9m)
+
+
+  1) [chromium] › create-generate-export.spec.ts:3:1 › sign up → create → generate → inspect → export 
+
+    [31mTest timeout of 300000ms exceeded.[39m
+
+    Error: locator.click: Test timeout of 300000ms exceeded.
+    Call log:
+    [2m  - waiting for getByRole('menuitem', { name: /^Back/ })[22m
+    [2m    - locator resolved to <button type="button" role="menuitem" class="flex w-full items-center justify-between rounded px-1.5 py-1 text-left hover:bg-sunken">…</button>[22m
+    [2m  - attempting click action[22m
+    [2m    - waiting for element to be visible, enabled and stable[22m
+    [2m    - element is visible, enabled and stable[22m
+    [2m    - scrolling into view if needed[22m
+    [2m  - element was detached from the DOM, retrying[22m
+
+
+      40 |   await page.getByRole("radiogroup", { name: "3D view" }).getByRole("radio", { name: /Top/ }).click();
+      41 |   await page.getByRole("button", { name: "Go to" }).click();
+    > 42 |   await page.getByRole("menuitem", { name: /^Back/ }).click();
+         |                                                       ^
+      43 |   await expect(page.getByRole("radiogroup", { name: "3D view" }).getByRole("radio", { name: /Exterior/ })).toHaveAttribute("aria-checked", "true");
+      44 |   const glb = page.waitForEvent("download");
+      45 |   await page.getByRole("button", { name: "GLB" }).click();
+        at C:\Users\moham\OneDrive\Desktop\freelancing\ai-floor-plan-generator\frontend\e2e\create-generate-export.spec.ts:42:55
+
+    attachment #1: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results\create-generate-export-sig-f74c2-generate-→-inspect-→-export-chromium\trace.zip
+    Usage:
+
+        npx playwright show-trace test-results\create-generate-export-sig-f74c2-generate-→-inspect-→-export-chromium\trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  Slow test file: [chromium] › create-generate-export.spec.ts (5.9m)
+  Consider splitting slow test files to speed up parallel execution
+  1 failed
+    [chromium] › create-generate-export.spec.ts:3:1 › sign up → create → generate → inspect → export 
+exit 1
