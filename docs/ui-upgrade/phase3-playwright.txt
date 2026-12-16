@@ -1,0 +1,47 @@
+[2m[WebServer] [22mINFO:     Started server process [3036]
+[2m[WebServer] [22mINFO:     Waiting for application startup.
+[2m[WebServer] [22mINFO:     Application startup complete.
+[2m[WebServer] [22mINFO:     Uvicorn running on http://127.0.0.1:8001 (Press CTRL+C to quit)
+
+Running 3 tests using 2 workers
+
+  ok 1 [chromium] › ai-vastu-guided.spec.ts:5:1 › generate → anchors on the options → recommend → accept → compare (58.8s)
+  x  2 [chromium] › create-generate-export.spec.ts:3:1 › sign up → create → generate → inspect → export (1.1m)
+  ok 3 [chromium] › create-generate-export.spec.ts:57:1 › the five-step form is still available as Advanced, with the same draft (2.7s)
+
+
+  1) [chromium] › create-generate-export.spec.ts:3:1 › sign up → create → generate → inspect → export 
+
+    Error: [31mTimed out 30000ms waiting for [39m[2mexpect([22m[31mlocator[39m[2m).[22mtoBeVisible[2m()[22m
+
+    Locator: locator('canvas')
+    Expected: visible
+    Received: <element(s) not found>
+    Call log:
+    [2m  - expect.toBeVisible with timeout 30000ms[22m
+    [2m  - waiting for locator('canvas')[22m
+
+
+      36 |   await page.getByRole("link", { name: /View in 3D/ }).click();
+      37 |   await expect(page).toHaveURL(/\/plans\/[^/]+\/3d\?version=1/);
+    > 38 |   await expect(page.locator("canvas")).toBeVisible({ timeout: 30_000 });
+         |                                        ^
+      39 |   await expect(page.getByText(/3D · version 1 · matches the plan/)).toBeVisible();
+      40 |   await page.getByRole("radiogroup", { name: "3D view" }).getByRole("radio", { name: /Top/ }).click();
+      41 |   await page.getByRole("button", { name: "Go to" }).click();
+        at C:\Users\moham\OneDrive\Desktop\freelancing\ai-floor-plan-generator\frontend\e2e\create-generate-export.spec.ts:38:40
+
+    attachment #1: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results\create-generate-export-sig-f74c2-generate-→-inspect-→-export-chromium\trace.zip
+    Usage:
+
+        npx playwright show-trace test-results\create-generate-export-sig-f74c2-generate-→-inspect-→-export-chromium\trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  Slow test file: [chromium] › ai-vastu-guided.spec.ts (58.8s)
+  Consider splitting slow test files to speed up parallel execution
+  1 failed
+    [chromium] › create-generate-export.spec.ts:3:1 › sign up → create → generate → inspect → export 
+  2 passed (1.7m)
+exit 1

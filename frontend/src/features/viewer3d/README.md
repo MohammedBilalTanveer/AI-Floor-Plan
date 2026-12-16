@@ -84,16 +84,42 @@ The 3D page edits two things, kept apart:
 The camera, walkthrough and selection are view state only (saved views are kept in the design). The 2D sheets,
 PDF, SVG, DXF and JSON read the plan only, so no finish ever reaches them.
 
-**Layout.** The viewport with its toolbar (views, Go to, time of day, Show, saved Views, Photo, fullscreen, GLB),
-a floor bar under it (floor in focus; *All floors*, *Up to selected*, *Current only*, *Explode*), and the
-**Customise** panel on the right with four tabs: *Themes*, *Interior*, *Exterior* and *Selected*. The header has
-the save state, Undo / Redo (Ctrl+Z, Ctrl+Y / Ctrl+Shift+Z), the Standard / Realistic switch and the 2D plan link.
+**Layout** (`workspace/`). A plan bar (`PlanContextBar`: the plan's name, option and version, the save state
+with retry and offline notice, Undo / Redo with Ctrl+Z and Ctrl+Y / Ctrl+Shift+Z, the Standard / Realistic
+switch, the panel toggle and the 2D plan link, which keeps the floor and room). Under it the viewport, the
+dominant area, with its toolbar in three groups (camera modes; Go to, time of day, Show, Views and Move; Photo,
+fullscreen and GLB) that steps down from labelled to icon-only as space runs out (`densityFor` and an overflow
+check), a selection chip over the canvas, and the floor navigator under it (`FloorBar`: a radio group of floors,
+a select above six, the linked typical-floor badge, *All floors / Up to selected / Current only / Explode*). On
+the right the **Customise** panel (`DesignPanel`): four tabs (*Themes*, *Interior*, *Exterior*, *Selected*) with
+arrow, Home and End keys, the scroll kept per tab, and a sticky *Apply to* bar (whole building / floor / room) on
+the first three. The panel is a column from 1280 px (it can be folded away, remembered in
+`planwright.workspace.v1`), a drawer over the view's right side below that, and a sheet from the bottom on a
+phone. Escape closes the top-most thing: an open menu or dialog, then the drawer or sheet, then the selection.
+
+Shared parts (`components/ui/studio.tsx`): `IconButton` (always named, with a tooltip), `Disclosure`,
+`SearchInput`, `FilterChip`, `Popover`, `ConfirmDialog`, `PanelEmpty`, `Kbd` and `arrowFocus`; tokens in
+`tailwind.config.js` (the `studio` canvas colour, `2xs` and `label` sizes, `shadow-float`, `animate-sheet-up`) and
+`.hit` in `styles/index.css` (40 px targets on touch screens).
 
 **Selection.** Clicking picks the exact object even though the scene draws merged meshes: every merged triangle
 range maps back to its part (`identity.ts`), so a click names the wall, the door leaf or frame, the window glass,
 a room's floor or ceiling, or a piece of furniture, and on a repeated floor the storey it was on. The selection
-is drawn as an overlay and never changes a material. With nothing selected, the *Selected* tab lists every room
-and its objects.
+is drawn as an overlay and never changes a material.
+
+**The Selected tab** (`workspace/SelectedTab.tsx`, `buildTree` in `workspace/objectTree.tsx`) shows the building
+as a tree: *Building › floor in focus*, each room with its area, and inside it *Walls and surfaces* (floor,
+ceiling, skirting, wall tiles, each wall named by what it faces: "North outside wall", "Wall to Kitchen"),
+*Doors and windows*, *Furniture*, *Fixtures*, *Lighting* and *Decor* (three or more of one kind gather under one
+row, repeats are numbered), then *Outside and structure*. A group shows only when the plan has something in it.
+The tree is searchable (matches keep their room and group), moves with the arrow keys (Right / Left open and
+close), and follows the view: a click in 3D opens the row's room and group and marks it (`aria-current`, bold and
+tinted), and a row selects the same object a click would. Above it: with nothing selected a hint; with a room,
+its size and area, *Finishes for this room* (the Interior tab scoped to it), its floor and *Add furniture*; with
+an object, its name, floor and room, its finish (this object, all like it in the room, the floor or the
+building), texture scale and turn, furniture placement (each change says inline whether it was made) and the
+server-validated geometry tools where the plan can be edited. An object a plan edit removed is dropped from the
+selection with a message instead of silently.
 
 **Finishes.** `design/catalog.json` holds 106 finishes (paints, tiles, marble and granite, woods, stone, metal,
 glass, fabric, concrete, brick, terracotta), about 30 *slots* (outside walls, accent, trim, plinth, roof, each
@@ -111,12 +137,40 @@ object on this storey > object on the floor > room on this storey > room on the 
 finish changed, and `design/library.ts` makes each finish's material once. Themes preview before they are
 applied; *Reset* clears a scope, an object or the whole design.
 
-**Pictures in the panel.** Each theme card shows the theme on a living-room corner (floor, walls, feature wall,
-ceiling, door, window, sofa, rug, cabinet) with the house front (walls, bands, cladding, plinth, main door,
-window, compound wall, paving) inset in its corner (`workspace/themePictures.ts`). They are drawn with the same
-finishes and textures as the 3D view, by one small offscreen renderer, one at a time when the card first scrolls
-into view, kept for the visit, and the renderer is released when the queue is empty; without WebGL the card keeps
-its swatch strip. Every finish swatch is a square of the material's own photo (the scan as it is, or tinted by
+**Themes, Interior, Exterior.** The Themes tab says what is on the chosen scope now (and how many places inside
+it are customised), filters the 13 themes by search and style tag, and shows them as cards (picture, swatch
+strip, name, description, tags, *Applied*). Choosing one previews it on the model and opens its details (a large
+room or front picture, its finishes inside and outside, *Also replace finishes set on floors and rooms*) with
+one sticky *Apply* / *Cancel*; *Reset everything* asks first. Interior and Exterior group the catalogue's slots
+(`INTERIOR_GROUPS`, `EXTERIOR_GROUPS` in `FinishesTab.tsx`: walls, ceilings, floors, kitchen, bathrooms, pooja
+room, stairs, doors and hardware, furniture and fabrics; facade, plinth and steps, roof and terrace, parking and
+compound, doors and windows, railings) as collapsible, searchable sections; a room scope shows only that room's
+slots. Each row shows the current finish and where it comes from (*Set here*, *This floor*, *Building theme*,
+*Original look*...); choosing a finish previews it, *Apply* keeps it. Lighting and decor have no finish slots in
+the catalogue, so no group is shown for them.
+
+**Theme pictures.** Each card shows a picture of the theme on a living room and on a house front
+(`public/3d/themes/{theme}-{room|front}.webp`, 960 × 600). They are path-traced once, offline, from the same
+finishes, textures and furniture models as the 3D view: `workspace/themeScene.ts` builds the two small scenes
+(a living corner with a window, feature wall, sofa, armchair, table, plant, pendant, curtains and rug; a
+two-storey front with plinth, steps, cladding bay, main door, windows with sunshades, parapet and compound wall),
+`workspace/themePictureStudio.ts` path-traces them with three-gpu-pathtracer (AgX tone mapping, each sample drawn
+in small tiles), and `scripts/render_theme_pictures.mjs` drives it in Chromium on the GPU through its own Vite
+server (`tools/theme-pictures.html`) and writes the WebP files. Each picture is made by a process of its own: on an
+integrated GPU a long run in one process kept losing the WebGL context (blank pictures) after the first one or
+two, while a fresh process made every picture at the first try. A blank or failed picture is retried after a rest.
+Expect about two minutes of shader compiling per picture, then two to four minutes for a room and half a minute
+for a front:
+
+```
+cd frontend && node scripts/render_theme_pictures.mjs            # all themes, skips the ones already rendered
+node scripts/render_theme_pictures.mjs --only=modern --fresh      # one theme again (--fresh clears the staging folder)
+```
+
+Re-run it after changing a theme's finishes, a finish's look or the picture scenes. In the panel a picture loads
+lazily and fades in; if its file is missing, the same scene is drawn live with the raster renderer
+(`livePicture`, one small offscreen renderer released when idle), and without WebGL the card shows the theme's
+swatches. Every finish swatch is a square of the material's own photo (the scan as it is, or tinted by
 the finish's colour for tiles and paints), about 60 cm of material across, so tiles show their joints and wood
 its grain; pointing at one shows it larger with its name. A surface with no finish chosen shows its original
 material (`originalFinishes` in `design/resolve.ts`). Finishes keyed to a wall or opening carry a
@@ -266,6 +320,13 @@ and the sky procedurally, so the view never waits on a download.
   from one point, and the floor mirror covers the floor of the room you are in, one room at a time.
 
 ## Changelog
+
+* **Workspace redesign:** plan bar with save state; grouped viewport toolbar that compacts on narrow screens;
+  floor navigator; the Customise panel as a column, drawer or bottom sheet with keyboard tabs and a sticky scope
+  bar; Themes with search, style filters, details and path-traced pictures; Interior and Exterior in searchable
+  groups of finish cards with their source; the Selected tab as a searchable tree in step with the view, a room
+  card and inline placement feedback; Escape to close and deselect. Tests: `workspace-shell`, `selected-tree`,
+  `viewer3d-pictures` and the `workspace-ui` Playwright spec at six sizes.
 
 * **Outside, textures and pictures:** a Street view in Go to (the house from across the road at eye height);
   2k texture sets with occlusion maps in Realistic; outdoor ambient occlusion and bloom tuned so the facade reads;

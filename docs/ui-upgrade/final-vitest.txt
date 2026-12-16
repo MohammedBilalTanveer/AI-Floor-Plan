@@ -1,0 +1,182 @@
+
+[1m[7m[36m RUN [39m[27m[22m [36mv2.1.5 [39m[90mC:/Users/moham/OneDrive/Desktop/freelancing/ai-floor-plan-generator/frontend[39m
+
+ [32m✓[39m src/tests/viewer3d-realism.test.ts [2m([22m[2m13 tests[22m[2m)[22m[33m 614[2mms[22m[39m
+   [33m[2m✓[22m[39m shapes and materials[2m > [22mdraws rounded boxes, cylinders and blobs inside their boxes, and still picks the part that was hit [33m359[2mms[22m[39m
+ [32m✓[39m src/tests/viewer3d-navigation.test.ts [2m([22m[2m18 tests[22m[2m)[22m[33m 732[2mms[22m[39m
+   [33m[2m✓[22m[39m the stairs and the lift connect the floors[2m > [22mlets a person walk a proper stair (a floor landing at its foot) from each floor's stair lobby up to the next one and back down [33m305[2mms[22m[39m
+ [32m✓[39m src/tests/design-document.test.ts [2m([22m[2m16 tests[22m[2m)[22m[33m 943[2mms[22m[39m
+   [33m[2m✓[22m[39m repeated floors: linked by default, one storey on its own when asked[2m > [22mrepeated storeys with the same finishes share merged geometry; a storey of its own gets its own [33m609[2mms[22m[39m
+[90mstderr[2m | src/tests/quickplan.test.tsx[2m > [22m[2mQuick plan[2m > [22m[2mgenerates from six answers, using the whole plot when setbacks are unknown
+[22m[39m⚠️ React Router Future Flag Warning: React Router will begin wrapping state updates in `React.startTransition` in v7. You can use the `v7_startTransition` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_starttransition.
+⚠️ React Router Future Flag Warning: Relative route resolution within Splat routes is changing in v7. You can use the `v7_relativeSplatPath` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_relativesplatpath.
+
+ [32m✓[39m src/tests/viewer3d.test.ts [2m([22m[2m17 tests[22m[2m)[22m[33m 1607[2mms[22m[39m
+   [33m[2m✓[22m[39m walls and openings[2m > [22mnever doubles a wall where two walls meet (no flickering faces) [33m385[2mms[22m[39m
+   [33m[2m✓[22m[39m GLB export[2m > [22mwrites a binary glTF that loads back with the parts' names, one group per storey [33m952[2mms[22m[39m
+[90mstderr[2m | src/tests/design-workspace.test.tsx
+[22m[39mWARNING: Multiple instances of Three.js being imported.
+
+[90mstderr[2m | src/tests/workspace-shell.test.tsx
+[22m[39mWARNING: Multiple instances of Three.js being imported.
+
+ [32m✓[39m src/tests/quickplan.test.tsx [2m([22m[2m8 tests[22m[2m)[22m[33m 4562[2mms[22m[39m
+   [33m[2m✓[22m[39m Quick plan[2m > [22mgenerates from six answers, using the whole plot when setbacks are unknown [33m1394[2mms[22m[39m
+   [33m[2m✓[22m[39m Quick plan[2m > [22mshows the server's questions in plain words [33m448[2mms[22m[39m
+   [33m[2m✓[22m[39m Extract requirements[2m > [22mfills the form straight away and lets you keep a value you typed [33m536[2mms[22m[39m
+   [33m[2m✓[22m[39m requirement helpers[2m > [22mlets a twin house's two homes have different rooms, sent as two programs [33m504[2mms[22m[39m
+   [33m[2m✓[22m[39m requirement helpers[2m > [22msends no separate homes when both are the same, or the house is not a twin [33m522[2mms[22m[39m
+   [33m[2m✓[22m[39m requirement helpers[2m > [22mgives each separate flat its own card, copies the flat below only when asked, and keeps floors you take away [33m921[2mms[22m[39m
+[90mstderr[2m | src/tests/design-workspace.test.tsx[2m > [22m[2mthe workspace page[2m > [22m[2mhas the Themes, Interior, Exterior and Selected panels, and a theme previews before it is applied
+[22m[39m⚠️ React Router Future Flag Warning: React Router will begin wrapping state updates in `React.startTransition` in v7. You can use the `v7_startTransition` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_starttransition.
+⚠️ React Router Future Flag Warning: Relative route resolution within Splat routes is changing in v7. You can use the `v7_relativeSplatPath` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_relativesplatpath.
+
+[90mstderr[2m | src/tests/workspace-shell.test.tsx[2m > [22m[2mthe plan header[2m > [22m[2mnames the plan, its option and version, and says the demo's changes stay in the tab
+[22m[39m⚠️ React Router Future Flag Warning: React Router will begin wrapping state updates in `React.startTransition` in v7. You can use the `v7_startTransition` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_starttransition.
+⚠️ React Router Future Flag Warning: Relative route resolution within Splat routes is changing in v7. You can use the `v7_relativeSplatPath` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_relativesplatpath.
+
+[90mstderr[2m | src/tests/auth.test.tsx[2m > [22m[2mauth flow[2m > [22m[2mredirects anonymous users from protected pages to sign-in
+[22m[39m⚠️ React Router Future Flag Warning: React Router will begin wrapping state updates in `React.startTransition` in v7. You can use the `v7_startTransition` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_starttransition.
+⚠️ React Router Future Flag Warning: Relative route resolution within Splat routes is changing in v7. You can use the `v7_relativeSplatPath` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_relativesplatpath.
+
+[90mstderr[2m | src/tests/aiVastuGuided.test.tsx[2m > [22m[2mAI-guided Vastu placement[2m > [22m[2mrecommends, shows review cards and conflicts, and starts a guided job only on accept
+[22m[39m⚠️ React Router Future Flag Warning: React Router will begin wrapping state updates in `React.startTransition` in v7. You can use the `v7_startTransition` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_starttransition.
+⚠️ React Router Future Flag Warning: Relative route resolution within Splat routes is changing in v7. You can use the `v7_relativeSplatPath` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_relativesplatpath.
+
+ [32m✓[39m src/tests/viewer3d-pictures.test.tsx [2m([22m[2m11 tests[22m[2m)[22m[33m 465[2mms[22m[39m
+ [32m✓[39m src/tests/aiVastuGuided.test.tsx [2m([22m[2m6 tests[22m[2m)[22m[33m 731[2mms[22m[39m
+   [33m[2m✓[22m[39m AI-guided Vastu placement[2m > [22mrecommends, shows review cards and conflicts, and starts a guided job only on accept [33m434[2mms[22m[39m
+ [32m✓[39m src/tests/workspace-shell.test.tsx [2m([22m[2m10 tests[22m[2m)[22m[33m 4170[2mms[22m[39m
+   [33m[2m✓[22m[39m the plan header[2m > [22mnames the plan, its option and version, and says the demo's changes stay in the tab [33m828[2mms[22m[39m
+   [33m[2m✓[22m[39m the customise panel[2m > [22mfolds away on a wide screen and comes back, remembering that and its tab [33m1005[2mms[22m[39m
+   [33m[2m✓[22m[39m the panel tabs and the shared scope[2m > [22mmoves between tabs with the arrow keys, and keeps one Apply to scope for Themes, Interior and Exterior [33m747[2mms[22m[39m
+   [33m[2m✓[22m[39m the Interior and Exterior groups[2m > [22mpreviews a finish from a group, and keeps it on Apply [33m1200[2mms[22m[39m
+ [32m✓[39m src/tests/design-workspace.test.tsx [2m([22m[2m28 tests[22m[2m)[22m[33m 5965[2mms[22m[39m
+   [33m[2m✓[22m[39m the workspace page[2m > [22mhas the Themes, Interior, Exterior and Selected panels, and a theme previews before it is applied [33m3471[2mms[22m[39m
+   [33m[2m✓[22m[39m the workspace page[2m > [22mswitches between Standard and Realistic, as a change that can be undone [33m312[2mms[22m[39m
+   [33m[2m✓[22m[39m the workspace page[2m > [22mlists rooms and their objects on the Selected panel when nothing is selected [33m420[2mms[22m[39m
+   [33m[2m✓[22m[39m the workspace page[2m > [22mselecting an object opens its options, on the Selected tab, even where the panel is folded away [33m1629[2mms[22m[39m
+ [32m✓[39m src/tests/auth.test.tsx [2m([22m[2m7 tests[22m[2m)[22m[33m 3515[2mms[22m[39m
+   [33m[2m✓[22m[39m auth flow[2m > [22mredirects anonymous users from protected pages to sign-in [33m873[2mms[22m[39m
+   [33m[2m✓[22m[39m auth flow[2m > [22mvalidates the form, shows server errors and signs in [33m839[2mms[22m[39m
+   [33m[2m✓[22m[39m session restore[2m > [22mnever signs you out when the page-load check answers after you signed in [33m1331[2mms[22m[39m
+[90mstderr[2m | src/tests/selected-tree.test.tsx
+[22m[39mWARNING: Multiple instances of Three.js being imported.
+
+[90mstderr[2m | src/tests/selected-tree.test.tsx[2m > [22m[2mthe Selected tab[2m > [22m[2mselects a room from its row, shows its size and offers its finishes; a piece of furniture selects and marks its row
+[22m[39m⚠️ React Router Future Flag Warning: React Router will begin wrapping state updates in `React.startTransition` in v7. You can use the `v7_startTransition` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_starttransition.
+⚠️ React Router Future Flag Warning: Relative route resolution within Splat routes is changing in v7. You can use the `v7_relativeSplatPath` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_relativesplatpath.
+
+[90mstderr[2m | src/tests/character-walk.test.tsx
+[22m[39mWARNING: Multiple instances of Three.js being imported.
+
+[90mstderr[2m | src/tests/freePlacement.test.tsx[2m > [22m[2mthe free-placement button[2m > [22m[2mis offered under the options of an ordinary generation and starts a follow-up job
+[22m[39m⚠️ React Router Future Flag Warning: React Router will begin wrapping state updates in `React.startTransition` in v7. You can use the `v7_startTransition` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_starttransition.
+⚠️ React Router Future Flag Warning: Relative route resolution within Splat routes is changing in v7. You can use the `v7_relativeSplatPath` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_relativesplatpath.
+
+ [32m✓[39m src/tests/freePlacement.test.tsx [2m([22m[2m7 tests[22m[2m)[22m[33m 758[2mms[22m[39m
+   [33m[2m✓[22m[39m the free-placement button[2m > [22mis offered under the options of an ordinary generation and starts a follow-up job [33m468[2mms[22m[39m
+ [32m✓[39m src/tests/viewer3d-identity.test.ts [2m([22m[2m9 tests[22m[2m)[22m[33m 525[2mms[22m[39m
+   [33m[2m✓[22m[39m a click on a merged mesh resolves to the object, not just the room[2m > [22mmaps a triangle of the merged walls back to its wall [33m424[2mms[22m[39m
+ [32m✓[39m src/tests/character-walk.test.tsx [2m([22m[2m12 tests[22m[2m)[22m[33m 303[2mms[22m[39m
+ [32m✓[39m src/tests/references.test.tsx [2m([22m[2m4 tests[22m[2m | [22m[33m1 skipped[39m[2m)[22m[90m 264[2mms[22m[39m
+[90mstderr[2m | src/tests/wave3.test.tsx[2m > [22m[2mtaller houses on the Quick plan[2m > [22m[2moffers G+5, a lift from G+2, and 'same as the floor below'
+[22m[39m⚠️ React Router Future Flag Warning: React Router will begin wrapping state updates in `React.startTransition` in v7. You can use the `v7_startTransition` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_starttransition.
+⚠️ React Router Future Flag Warning: Relative route resolution within Splat routes is changing in v7. You can use the `v7_relativeSplatPath` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_relativesplatpath.
+
+ [32m✓[39m src/tests/wave3.test.tsx [2m([22m[2m5 tests[22m[2m)[22m[33m 1278[2mms[22m[39m
+   [33m[2m✓[22m[39m taller houses on the Quick plan[2m > [22moffers G+5, a lift from G+2, and 'same as the floor below' [33m835[2mms[22m[39m
+ [32m✓[39m src/tests/selected-tree.test.tsx [2m([22m[2m6 tests[22m[2m)[22m[33m 7532[2mms[22m[39m
+   [33m[2m✓[22m[39m the Selected tab[2m > [22mselects a room from its row, shows its size and offers its finishes; a piece of furniture selects and marks its row [33m4283[2mms[22m[39m
+   [33m[2m✓[22m[39m the Selected tab[2m > [22msearches the tree, and moves through its rows with the arrow keys [33m668[2mms[22m[39m
+   [33m[2m✓[22m[39m the Selected tab[2m > [22msays inline what happened to a furniture move, and Escape clears the selection [33m2523[2mms[22m[39m
+ [32m✓[39m src/tests/design-persistence.test.ts [2m([22m[2m5 tests[22m[2m)[22m[33m 6178[2mms[22m[39m
+   [33m[2m✓[22m[39m saving the design[2m > [22mloads, saves a change against the version it was made on, and reloads what was saved [33m950[2mms[22m[39m
+   [33m[2m✓[22m[39m saving the design[2m > [22msaves undo and redo too [33m2391[2mms[22m[39m
+   [33m[2m✓[22m[39m saving the design[2m > [22mpreviews without saving, and saves only what is applied [33m996[2mms[22m[39m
+   [33m[2m✓[22m[39m saving the design[2m > [22mreports a newer save made elsewhere instead of overwriting it [33m928[2mms[22m[39m
+   [33m[2m✓[22m[39m saving the design[2m > [22mkeeps the demo's design in the browser only, and says so [33m908[2mms[22m[39m
+[90mstderr[2m | src/tests/wave4.test.tsx[2m > [22m[2mstilt, twin and basement on the Quick plan[2m > [22m[2ma stilt house has a parking ground floor with nothing to choose, and can be generated
+[22m[39m⚠️ React Router Future Flag Warning: React Router will begin wrapping state updates in `React.startTransition` in v7. You can use the `v7_startTransition` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_starttransition.
+⚠️ React Router Future Flag Warning: Relative route resolution within Splat routes is changing in v7. You can use the `v7_relativeSplatPath` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_relativesplatpath.
+
+ [32m✓[39m src/tests/wave4.test.tsx [2m([22m[2m7 tests[22m[2m)[22m[33m 1624[2mms[22m[39m
+   [33m[2m✓[22m[39m stilt, twin and basement on the Quick plan[2m > [22ma stilt house has a parking ground floor with nothing to choose, and can be generated [33m809[2mms[22m[39m
+[90mstderr[2m | src/tests/wave6.test.tsx[2m > [22m[2mapartment buildings on the Quick plan[2m > [22m[2masks for floors, flats per floor and one flat's rooms, and sends the stilt floor and that flat
+[22m[39m⚠️ React Router Future Flag Warning: React Router will begin wrapping state updates in `React.startTransition` in v7. You can use the `v7_startTransition` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_starttransition.
+⚠️ React Router Future Flag Warning: Relative route resolution within Splat routes is changing in v7. You can use the `v7_relativeSplatPath` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_relativesplatpath.
+
+ [32m✓[39m src/tests/wave6.test.tsx [2m([22m[2m4 tests[22m[2m)[22m[33m 946[2mms[22m[39m
+   [33m[2m✓[22m[39m apartment buildings on the Quick plan[2m > [22masks for floors, flats per floor and one flat's rooms, and sends the stilt floor and that flat [33m940[2mms[22m[39m
+[90mstderr[2m | src/tests/houseTypes.test.tsx[2m > [22m[2mQuick plan with a feature that is not built yet[2m > [22m[2msays so and plans without it in one click
+[22m[39m⚠️ React Router Future Flag Warning: React Router will begin wrapping state updates in `React.startTransition` in v7. You can use the `v7_startTransition` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_starttransition.
+⚠️ React Router Future Flag Warning: Relative route resolution within Splat routes is changing in v7. You can use the `v7_relativeSplatPath` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_relativesplatpath.
+
+ [32m✓[39m src/tests/houseTypes.test.tsx [2m([22m[2m6 tests[22m[2m)[22m[33m 677[2mms[22m[39m
+   [33m[2m✓[22m[39m Quick plan with a feature that is not built yet[2m > [22msays so and plans without it in one click [33m661[2mms[22m[39m
+ [32m✓[39m src/tests/server.test.tsx [2m([22m[2m8 tests[22m[2m)[22m[33m 2980[2mms[22m[39m
+   [33m[2m✓[22m[39m wakeServer[2m > [22mgives up after the time limit [33m409[2mms[22m[39m
+   [33m[2m✓[22m[39m ServerWakeGate[2m > [22mshows the waking screen, then continues to the page by itself [33m1795[2mms[22m[39m
+   [33m[2m✓[22m[39m ServerWakeGate[2m > [22moffers a retry when the server does not wake up [33m537[2mms[22m[39m
+[90mstderr[2m | src/tests/design-export.test.ts
+[22m[39mWARNING: Multiple instances of Three.js being imported.
+
+ [32m✓[39m src/tests/layoutPanel.test.tsx [2m([22m[2m2 tests[22m[2m)[22m[90m 280[2mms[22m[39m
+ [32m✓[39m src/tests/design-export.test.ts [2m([22m[2m3 tests[22m[2m)[22m[33m 2043[2mms[22m[39m
+   [33m[2m✓[22m[39m the GLB export follows the design[2m > [22muses the chosen outside paint, and drops a removed piece of furniture [33m2026[2mms[22m[39m
+[90mstderr[2m | src/tests/viewer3d-ui.test.tsx
+[22m[39mWARNING: Multiple instances of Three.js being imported.
+
+[90mstderr[2m | src/tests/failedJobFixes.test.tsx[2m > [22m[2ma failed generation[2m > [22m[2moffers the tested changes that work, and one click generates with the change
+[22m[39m⚠️ React Router Future Flag Warning: React Router will begin wrapping state updates in `React.startTransition` in v7. You can use the `v7_startTransition` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_starttransition.
+⚠️ React Router Future Flag Warning: Relative route resolution within Splat routes is changing in v7. You can use the `v7_relativeSplatPath` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_relativesplatpath.
+
+ [32m✓[39m src/tests/failedJobFixes.test.tsx [2m([22m[2m1 test[22m[2m)[22m[33m 419[2mms[22m[39m
+   [33m[2m✓[22m[39m a failed generation[2m > [22moffers the tested changes that work, and one click generates with the change [33m415[2mms[22m[39m
+[90mstderr[2m | src/tests/viewer.test.tsx[2m > [22m[2mPlanViewer[2m > [22m[2mexplains every symbol in a legend and names rooms on hover
+[22m[39mWarning: `NaN` is an invalid value for the `left` css style property.
+    at div
+    at div
+    at PlanViewer (C:\Users\moham\OneDrive\Desktop\freelancing\ai-floor-plan-generator\frontend\src\components\floor-plan\PlanViewer.tsx:12:3)
+
+[90mstderr[2m | src/tests/viewer.test.tsx[2m > [22m[2mWorkspace demo mode[2m > [22m[2mworks from the local fixture without the backend
+[22m[39m⚠️ React Router Future Flag Warning: React Router will begin wrapping state updates in `React.startTransition` in v7. You can use the `v7_startTransition` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_starttransition.
+⚠️ React Router Future Flag Warning: Relative route resolution within Splat routes is changing in v7. You can use the `v7_relativeSplatPath` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_relativesplatpath.
+
+ [32m✓[39m src/tests/viewer.test.tsx [2m([22m[2m5 tests[22m[2m)[22m[33m 1330[2mms[22m[39m
+   [33m[2m✓[22m[39m PlanViewer[2m > [22mexplains every symbol in a legend and names rooms on hover [33m384[2mms[22m[39m
+   [33m[2m✓[22m[39m Workspace demo mode[2m > [22mworks from the local fixture without the backend [33m541[2mms[22m[39m
+[90mstderr[2m | src/tests/viewer3d-ui.test.tsx[2m > [22m[2m3D live view[2m > [22m[2mlives on a page of its own, reached from the 2D page with the same version, floor and room
+[22m[39m⚠️ React Router Future Flag Warning: React Router will begin wrapping state updates in `React.startTransition` in v7. You can use the `v7_startTransition` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_starttransition.
+⚠️ React Router Future Flag Warning: Relative route resolution within Splat routes is changing in v7. You can use the `v7_relativeSplatPath` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_relativesplatpath.
+
+ [32m✓[39m src/tests/viewer3d-ui.test.tsx [2m([22m[2m4 tests[22m[2m)[22m[33m 1480[2mms[22m[39m
+   [33m[2m✓[22m[39m 3D live view[2m > [22mlives on a page of its own, reached from the 2D page with the same version, floor and room [33m1397[2mms[22m[39m
+ [32m✓[39m src/tests/help.test.tsx [2m([22m[2m5 tests[22m[2m)[22m[33m 841[2mms[22m[39m
+   [33m[2m✓[22m[39m help panel[2m > [22mopens from the i button with the explanation, and closes with Escape [33m341[2mms[22m[39m
+   [33m[2m✓[22m[39m help panel[2m > [22mfollows related topics, goes back, and lists all topics [33m463[2mms[22m[39m
+[90mstderr[2m | src/tests/geometry-edit-page.test.tsx
+[22m[39mWARNING: Multiple instances of Three.js being imported.
+
+[90mstderr[2m | src/tests/geometry-edit-page.test.tsx[2m > [22m[2mmoving a room from the 3D workspace[2m > [22m[2mexplains a refusal, makes a new version when allowed, and undoes it by restoring the version before
+[22m[39m⚠️ React Router Future Flag Warning: React Router will begin wrapping state updates in `React.startTransition` in v7. You can use the `v7_startTransition` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_starttransition.
+⚠️ React Router Future Flag Warning: Relative route resolution within Splat routes is changing in v7. You can use the `v7_relativeSplatPath` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_relativesplatpath.
+
+ [32m✓[39m src/tests/basementOptions.test.tsx [2m([22m[2m5 tests[22m[2m)[22m[33m 366[2mms[22m[39m
+ [32m✓[39m src/tests/stageRows.test.ts [2m([22m[2m4 tests[22m[2m)[22m[90m 10[2mms[22m[39m
+ [32m✓[39m src/tests/stiltGround.test.ts [2m([22m[2m5 tests[22m[2m)[22m[90m 12[2mms[22m[39m
+ [32m✓[39m src/tests/lib.test.ts [2m([22m[2m6 tests[22m[2m)[22m[90m 52[2mms[22m[39m
+ [32m✓[39m src/tests/geometry-edit-page.test.tsx [2m([22m[2m1 test[22m[2m)[22m[33m 5562[2mms[22m[39m
+   [33m[2m✓[22m[39m moving a room from the 3D workspace[2m > [22mexplains a refusal, makes a new version when allowed, and undoes it by restoring the version before [33m5559[2mms[22m[39m
+ [32m✓[39m src/tests/vastuPanel.test.tsx [2m([22m[2m2 tests[22m[2m)[22m[90m 91[2mms[22m[39m
+[90mstderr[2m | src/tests/viewer3d-highlight.test.ts
+[22m[39mWARNING: Multiple instances of Three.js being imported.
+
+ [32m✓[39m src/tests/viewer3d-highlight.test.ts [2m([22m[2m4 tests[22m[2m)[22m[90m 8[2mms[22m[39m
+ [32m✓[39m src/tests/vastuGaps.test.tsx [2m([22m[2m3 tests[22m[2m)[22m[90m 47[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m35 passed[39m[22m[90m (35)[39m
+[2m      Tests [22m [1m[32m256 passed[39m[22m[2m | [22m[33m1 skipped[39m[90m (257)[39m
+[2m   Start at [22m 22:13:39
+[2m   Duration [22m 47.73s[2m (transform 5.04s, setup 48.62s, collect 46.59s, tests 58.91s, environment 137.39s, prepare 10.00s)[22m
+
