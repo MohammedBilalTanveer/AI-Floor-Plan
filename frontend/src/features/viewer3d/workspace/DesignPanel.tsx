@@ -81,7 +81,7 @@ export function DesignPanel({ ws, tab, onTab, onClose }: { ws: Workspace; tab: P
           {tab === "themes" && <ThemesTab ws={ws} scopeKey={scopeKey} />}
           {tab === "interior" && <FinishesTab key="interior" ws={ws} area="interior" scopeKey={scopeKey} />}
           {tab === "exterior" && <FinishesTab key="exterior" ws={ws} area="exterior" scopeKey={scopeKey} />}
-          {tab === "selected" && <SelectedTab ws={ws} />}
+          {tab === "selected" && <SelectedTab ws={ws} onRoomFinishes={() => { setScopeKey("r"); go("interior"); }} />}
         </div>
         {ws.design.stale.length > 0 && (
           <p className="mx-3 mb-3 flex gap-2 rounded-lg border border-warn/30 bg-warn/10 p-2 text-2xs text-ink" role="note">

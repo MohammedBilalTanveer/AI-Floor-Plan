@@ -105,7 +105,7 @@ export function Popover({ open, onClose, anchor, children, label, role = "group"
   useDismiss(ref, open, onClose, anchor);
   if (!open) return null;
   return (
-    <div ref={ref} role={role} aria-label={label}
+    <div ref={ref} role={role} aria-label={label} data-popover
       className={cx("absolute top-full z-30 mt-1.5 max-h-[min(70vh,520px)] overflow-y-auto rounded-xl border border-line bg-surface p-2 text-xs shadow-pop animate-fade-in",
         align === "end" ? "right-0" : "left-0", width, className)}>
       {children}
@@ -164,7 +164,7 @@ export function SearchInput({ value, onChange, placeholder, label, className }: 
 export function FilterChip({ active, onClick, children, count }: { active: boolean; onClick: () => void; children: ReactNode; count?: number }) {
   return (
     <button type="button" aria-pressed={active} onClick={onClick}
-      className={cx("hit inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-full border px-2.5 text-2xs font-medium transition-colors",
+      className={cx("hit inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2.5 text-2xs font-medium transition-colors",
         active ? "border-accent bg-accent-soft text-accent-ink" : "border-line bg-surface text-muted hover:border-line-strong hover:text-ink")}>
       {children}{count !== undefined && <span className="tabular-nums opacity-70">{count}</span>}
     </button>

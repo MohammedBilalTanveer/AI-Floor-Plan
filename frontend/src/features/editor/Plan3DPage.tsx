@@ -174,20 +174,37 @@ export function Plan3DPage({ demoMode = false }: { demoMode?: boolean }) {
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, [undo, redo]);
+  // Escape closes the top-most thing: an open menu, popover or dialog (they handle it), then the panel where it lies
+  // over the view (a drawer on a tablet, a sheet on a phone), then the selection
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName) || t.isContentEditable)) return;
+      if (document.querySelector("[role=dialog],[role=menu],[data-popover]")) return;
+      if (panelOpen && !window.matchMedia?.("(min-width: 1280px)").matches) { setPanelOpen(false); return; }
+      setSelection((s) => (s ? null : s));
+    };
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [panelOpen]);
 
   // ------------------------------------------------------------ the model the panels check against
   const base = useMemo<BuiltModel | null>(() => (plan ? buildModel(plan) : null), [plan]);
   const furnished = useMemo(() => (base && plan ? applyFurniture(base, plan, design.shown) : null), [base, plan, design.shown]);
 
-  // a selection of something that is gone after a plan edit is dropped
+  // a selection of something that is gone after a plan edit is dropped, and the user is told
   useEffect(() => {
     if (!selection || !plan) return;
     const fl = plan.floors.find((f) => f.level === selection.level);
     const gone = selection.kind === "wall" ? !fl?.walls.some((w) => w.id === selection.id)
       : selection.kind === "opening" ? !fl?.openings.some((o) => o.id === selection.id)
         : selection.roomId ? !fl?.rooms.some((r) => r.id === selection.roomId) : false;
-    if (gone) setSelection(null);
-  }, [plan, selection]);
+    if (gone) {
+      notify(`${selection.label} is not in this version of the plan any more, so it is no longer selected.`);
+      setSelection(null);
+    }
+  }, [plan, selection, notify]);
 
   if (error) {
     return (
@@ -326,7 +343,7 @@ export function Plan3DPage({ demoMode = false }: { demoMode?: boolean }) {
                 </Tooltip>
               )}
               canvasOverlay={(
-                <SelectionChip selection={selection} moveOn={moveTool} previewing={design.previewing}
+                <SelectionChip selection={selection} moveOn={moveTool} previewing={design.previewing} onToggleMove={() => setMoveTool((v) => !v)}
                   canMove={!!selection && (selection.kind === "opening" || selection.kind === "wall" || selection.kind === "floor" || (selection.kind === "furniture" && selection.movable !== false))}
                   onDetails={() => { setTab("selected"); setPanelOpen(true); setUi((u) => ({ ...u, tab: "selected", collapsed: false })); }}
                   onClear={() => setSelection(null)} />
