@@ -150,3 +150,33 @@ describe("the viewport toolbar", () => {
     expect(screen.queryByRole("group", { name: "What to show" })).not.toBeInTheDocument();
   });
 });
+
+describe("the panel tabs and the shared scope", () => {
+  it("moves between tabs with the arrow keys, and keeps one Apply to scope for Themes, Interior and Exterior", async () => {
+    open();
+    await screen.findByText("3D needs WebGL", undefined, { timeout: 15000 });
+    const tabs = screen.getByRole("tablist", { name: "Customise" });
+    const themes = within(tabs).getByRole("tab", { name: "Themes" });
+    expect(themes).toHaveAttribute("tabindex", "0");
+    expect(within(tabs).getByRole("tab", { name: "Interior" })).toHaveAttribute("tabindex", "-1");
+    themes.focus();
+    fireEvent.keyDown(tabs, { key: "ArrowRight" });
+    expect(within(tabs).getByRole("tab", { name: "Interior" })).toHaveAttribute("aria-selected", "true");
+    expect(document.activeElement).toBe(within(tabs).getByRole("tab", { name: "Interior" }));
+    // the scope chosen on Interior is the scope on Themes
+    const scope = () => screen.getByRole("radiogroup", { name: "Apply to" });
+    fireEvent.click(within(scope()).getByRole("radio", { name: /^Floor: Ground floor/ }));
+    fireEvent.keyDown(tabs, { key: "ArrowLeft" });
+    expect(within(tabs).getByRole("tab", { name: "Themes" })).toHaveAttribute("aria-selected", "true");
+    expect(within(scope()).getByRole("radio", { name: /^Floor: Ground floor/ })).toHaveAttribute("aria-checked", "true");
+    // no room is selected: the room scope says how to get one
+    expect(within(scope()).getByRole("radio", { name: /^Room/ })).toBeDisabled();
+    // Selected has no scope bar; End and Home reach the ends
+    fireEvent.keyDown(tabs, { key: "End" });
+    expect(within(tabs).getByRole("tab", { name: "Selected" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.queryByRole("radiogroup", { name: "Apply to" })).not.toBeInTheDocument();
+    fireEvent.keyDown(tabs, { key: "Home" });
+    expect(within(tabs).getByRole("tab", { name: "Themes" })).toHaveAttribute("aria-selected", "true");
+  });
+});
+

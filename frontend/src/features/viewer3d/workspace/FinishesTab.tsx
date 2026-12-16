@@ -8,7 +8,7 @@ import { cx } from "../../../components/ui";
 import { SLOT_BY_ID, SLOTS, type SlotId, tokenLabel } from "../design/catalog";
 import { setSlot } from "../design/document";
 import { originalFinishes, slotValueAt } from "../design/resolve";
-import { ScopePicker, scopeFor, scopeWords } from "./ScopePicker";
+import { scopeFor, scopeWords } from "./ScopePicker";
 import { FinishPicker, Swatch } from "./Swatches";
 import type { Workspace } from "./types";
 
@@ -22,10 +22,9 @@ const ROOM_SLOTS: Record<string, SlotId[]> = {
   staircase: ["interiorWall", "stairFinish", "railing", "ceiling"],
 };
 
-export function FinishesTab({ ws, area }: { ws: Workspace; area: "interior" | "exterior" }) {
+export function FinishesTab({ ws, area, scopeKey }: { ws: Workspace; area: "interior" | "exterior"; scopeKey: string }) {
   const ctx = { model: ws.model, storey: ws.storey, room: area === "interior" && ws.room ? { id: ws.room.id, name: ws.room.name } : null };
-  const [key, setKey] = useState("b");
-  const scope = scopeFor(ctx, key, area === "interior");
+  const scope = scopeFor(ctx, scopeKey, area === "interior");
   const [open, setOpen] = useState<SlotId | null>(null);
   const [pending, setPending] = useState<{ slot: SlotId; token: string } | null>(null);
   useEffect(() => () => ws.design.preview(null), []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -41,6 +40,9 @@ export function FinishesTab({ ws, area }: { ws: Workspace; area: "interior" | "e
     ws.design.preview(setSlot(ws.design.doc, scope, slot, token));
   };
   const cancel = () => { setPending(null); ws.design.preview(null); };
+  // a preview was for the scope it was made on
+  const scopeId = JSON.stringify(scope);
+  useEffect(() => { if (pending) cancel(); setOpen(null); }, [scopeId]); // eslint-disable-line react-hooks/exhaustive-deps
   const apply = () => {
     if (!pending) return;
     const label = `${SLOT_BY_ID.get(pending.slot)!.label}: ${tokenLabel(pending.token)} on ${scopeWords(scope, ctx)}`;
@@ -50,7 +52,6 @@ export function FinishesTab({ ws, area }: { ws: Workspace; area: "interior" | "e
 
   return (
     <div className="space-y-3">
-      <ScopePicker ctx={ctx} value={key} onChange={(k) => { cancel(); setKey(k); setOpen(null); }} rooms={area === "interior"} />
       {area === "interior" && !ws.room && <p className="text-2xs text-muted">Select a room (click its floor, or pick it in Selected) to change that room only.</p>}
       <ul className="divide-y divide-line rounded-lg border border-line" aria-label={`${area === "interior" ? "Interior" : "Exterior"} finishes`}>
         {slots.map((s) => {

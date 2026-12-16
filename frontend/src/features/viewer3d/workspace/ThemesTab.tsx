@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 import { cx } from "../../../components/ui";
 import { THEMES, THEME_BY_ID } from "../design/catalog";
 import { applyTheme, customisedWithin, type DesignScope, resetAll, resetScope } from "../design/document";
-import { ScopePicker, scopeFor, scopeWords } from "./ScopePicker";
+import { scopeFor, scopeWords } from "./ScopePicker";
 import { Swatch } from "./Swatches";
 import { ThemePicture } from "./ThemePicture";
 import type { Workspace } from "./types";
@@ -19,10 +19,9 @@ function themeAt(ws: Workspace, scope: DesignScope): string | null {
   return (scope.kind === "floor" ? d.floors[key] : d.rooms[`${key}:${scope.roomId}`])?.theme ?? null;
 }
 
-export function ThemesTab({ ws }: { ws: Workspace }) {
+export function ThemesTab({ ws, scopeKey }: { ws: Workspace; scopeKey: string }) {
   const ctx = { model: ws.model, storey: ws.storey, room: ws.room ? { id: ws.room.id, name: ws.room.name } : null };
-  const [key, setKey] = useState("b");
-  const scope = scopeFor(ctx, key);
+  const scope = scopeFor(ctx, scopeKey);
   const [replace, setReplace] = useState(false);
   const [previewing, setPreviewing] = useState<string | null>(null);
   const current = themeAt(ws, scope);
@@ -36,6 +35,9 @@ export function ThemesTab({ ws }: { ws: Workspace }) {
     ws.design.preview(applyTheme(ws.design.doc, id, scope, replace));
   };
   const cancel = () => { setPreviewing(null); ws.design.preview(null); };
+  // a preview was for the scope it was made on
+  const scopeId = JSON.stringify(scope);
+  useEffect(() => { if (previewing) cancel(); }, [scopeId]); // eslint-disable-line react-hooks/exhaustive-deps
   const apply = () => {
     if (!previewing) return;
     ws.design.change((d) => applyTheme(d, previewing, scope, replace), `${THEME_BY_ID.get(previewing)?.name} theme on ${scopeWords(scope, ctx)}`);
@@ -45,7 +47,6 @@ export function ThemesTab({ ws }: { ws: Workspace }) {
 
   return (
     <div className="space-y-3">
-      <ScopePicker ctx={ctx} value={key} onChange={(k) => { cancel(); setKey(k); }} />
       <p className="text-2xs text-muted">
         Now: <span className="font-medium text-ink">{current ? THEME_BY_ID.get(current)?.name : scope.kind === "building" ? "Original look" : "Same as the scope above"}</span>
         {innerCount > 0 && <> · {innerCount} narrower choice{innerCount > 1 ? "s" : ""} inside keep{innerCount > 1 ? "" : "s"} {innerCount > 1 ? "their" : "its"} own finish</>}

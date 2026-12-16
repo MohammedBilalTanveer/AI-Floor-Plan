@@ -1,10 +1,11 @@
 // Where a change applies: the whole building, the floor in focus (with its repeats, or that one storey only), or the
 // selected room. Narrower scopes win over broader ones (an object over its room over its floor over the building).
 
-import { Select } from "../../../components/ui";
+import { Building2, Grid2x2, Layers, Link2, Unlink } from "lucide-react";
+import { cx, Segmented, Select } from "../../../components/ui";
 import type { DesignScope } from "../design/document";
 import type { BuiltModel } from "../model";
-import { storeyName } from "./FloorBar";
+import { storeyChip, storeyName } from "./FloorBar";
 
 export interface ScopeContext {
   model: BuiltModel;
@@ -65,4 +66,53 @@ export function scopeWords(scope: DesignScope, ctx: ScopeContext): string {
   const fl = st ? storeyName(scope.storey ?? st.storey) : "this floor";
   if (scope.kind === "floor") return scope.storey !== undefined && scope.storey !== null ? `${fl} only` : fl;
   return `${ctx.room?.name ?? "the room"}${scope.storey !== undefined && scope.storey !== null ? `, ${fl} only` : ""}`;
+}
+
+/** The three widths a change can have, as the scope bar shows them; ``own`` keeps it to the storey in focus where the
+ * floor is a repeated typical floor. */
+export type ScopeWidth = "b" | "f" | "r";
+export const widthOf = (key: string): ScopeWidth => (key.startsWith("r") ? "r" : key === "b" ? "b" : "f");
+export const keyOf = (width: ScopeWidth, own: boolean): string => (width === "b" ? "b" : width === "f" ? (own ? "s" : "f") : own ? "rs" : "r");
+
+/** Where the Themes, Interior and Exterior changes apply, shared by the three tabs: the whole building, the floor in
+ * focus, or the selected room; on a repeated typical floor, linked to its repeats or that storey only. */
+export function ScopeBar({ ctx, value, onChange, rooms = true }: {
+  ctx: ScopeContext;
+  value: string;
+  onChange: (key: string) => void;
+  /** a room is a scope here (Interior and Themes; Exterior works on floors and the building) */
+  rooms?: boolean;
+}) {
+  const rep = isRepeated(ctx.model, ctx.storey);
+  const roomOk = rooms && !!ctx.room;
+  // a room scope with no room (or on Exterior) falls back to the floor, and says so
+  const width = widthOf(value) === "r" && !roomOk ? "f" : widthOf(value);
+  const own = value === "s" || value === "rs";
+  const scope = scopeFor(ctx, keyOf(width, own), rooms);
+  return (
+    <div className="space-y-1.5 rounded-lg border border-line bg-sunken/50 p-2" role="group" aria-label="Apply to">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-2xs font-medium uppercase tracking-wide text-muted">Apply to</span>
+        <span className="truncate text-2xs text-ink" aria-live="polite">{scopeWords(scope, ctx).replace(/^the w/, "The w")}</span>
+      </div>
+      <Segmented ariaLabel="Apply to" size="sm" value={width} onChange={(w) => onChange(keyOf(w, own))} className="w-full"
+        options={[
+          { value: "b" as const, name: "Whole building", hint: "Every floor and room, unless a narrower choice says otherwise",
+            label: <span className="flex items-center justify-center gap-1"><Building2 className="h-3.5 w-3.5" aria-hidden />Building</span> },
+          { value: "f" as const, name: `Floor: ${storeyName(ctx.storey)}`, hint: `The floor in focus (change it under the view)`,
+            label: <span className="flex items-center justify-center gap-1"><Layers className="h-3.5 w-3.5" aria-hidden />{storeyChip(ctx.storey)}</span> },
+          { value: "r" as const, name: ctx.room ? `Room: ${ctx.room.name}` : "Room", disabled: !roomOk,
+            hint: !rooms ? "Exterior finishes are set for a floor or the whole building" : ctx.room ? `Only ${ctx.room.name}` : "Select a room in the view (click its floor) or in Selected",
+            label: <span className="flex min-w-0 items-center justify-center gap-1"><Grid2x2 className="h-3.5 w-3.5 shrink-0" aria-hidden /><span className="max-w-[7rem] truncate">{ctx.room && roomOk ? ctx.room.name : "Room"}</span></span> },
+        ]} />
+      {rep && width !== "b" && (
+        <button type="button" onClick={() => onChange(keyOf(width, !own))} aria-pressed={own}
+          className={cx("flex w-full items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-2xs hover:bg-surface", own ? "text-warn" : "text-muted")}>
+          {own ? <Unlink className="h-3 w-3 shrink-0" aria-hidden /> : <Link2 className="h-3 w-3 shrink-0" aria-hidden />}
+          {own ? `${storeyName(ctx.storey)} only: its repeats keep their own finishes` : `Linked: the repeats of ${storeyName(ctx.storey)} change too`}
+          <span className="ml-auto shrink-0 font-medium text-accent-ink">{own ? "Link" : "Unlink"}</span>
+        </button>
+      )}
+    </div>
+  );
 }
