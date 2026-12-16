@@ -200,7 +200,10 @@ axis; outside walls do not drag.
 **Saving.** `useDesign` loads the design, saves it 700 ms after a change against the design version it was made
 on (a newer save elsewhere is reported as a conflict to reload, never overwritten), keeps undo and redo, and
 previews without saving. The demo keeps its design in the browser tab only. One history on the page covers
-design and plan steps.
+design and plan steps. A preview is never dropped silently: the tab showing one tells the page (`ws.holdPreview`),
+and picking another object, tab, scope or finish row goes through `ws.guard`, which asks *Keep editing*, *Discard*
+or *Apply* first; a preview lost any other way (the floor changed under it) says so in a toast. The Selected tab's
+*Apply to* bar stays at the bottom of the panel while the finishes scroll.
 
 ## Presentation: Standard and Realistic
 
@@ -321,6 +324,9 @@ and the sky procedurally, so the view never waits on a download.
 
 ## Changelog
 
+* **Unapplied previews:** the page asks before a finish or theme preview is dropped (another object, tab, scope or
+  row); the Selected tab's *Apply to* bar is pinned in view; the panel no longer scrolls sideways (an edge
+  tooltip) and the page fits under the header without a scrollbar. Test: `selected-tree`.
 * **Workspace redesign:** plan bar with save state; grouped viewport toolbar that compacts on narrow screens;
   floor navigator; the Customise panel as a column, drawer or bottom sheet with keyboard tabs and a sticky scope
   bar; Themes with search, style filters, details and path-traced pictures; Interior and Exterior in searchable

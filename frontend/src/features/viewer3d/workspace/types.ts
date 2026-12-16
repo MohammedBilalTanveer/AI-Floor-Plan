@@ -7,6 +7,14 @@ import type { AddedFurniture, FurnitureEdit } from "../design/document";
 import type { SceneSelection } from "../identity";
 import type { BuiltModel } from "../model";
 
+/** a finish or theme shown on the model but not applied yet: what it is, and how its tab applies or drops it */
+export interface HeldPreview {
+  what: string;
+  applyLabel: string;
+  apply: () => void;
+  discard: () => void;
+}
+
 export interface Workspace {
   plan: BuildingPlan;
   /** the plan version on screen */
@@ -25,6 +33,10 @@ export interface Workspace {
   select: (sel: SceneSelection | null) => void;
   selectRoom: (roomId: string | null) => void;
   notify: (message: string, tone?: "ok" | "bad") => void;
+  /** the tab showing a preview says so (null when it has none), so nothing drops it without asking */
+  holdPreview: (preview: HeldPreview | null) => void;
+  /** runs ``next`` now, or (while a preview is not applied) once the user has applied or discarded it */
+  guard: (next: () => void) => void;
   /** a furniture change, checked first (placement in the room, clear of walls, other pieces, door swings) */
   furnish: (scope: string, item: string, edit: FurnitureEdit | null, label: string) => boolean;
   /** a new piece in a room, placed at the first free spot from where it is asked for */

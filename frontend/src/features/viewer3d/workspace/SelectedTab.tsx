@@ -191,7 +191,7 @@ function ObjectTree({ ws }: { ws: Workspace }) {
           Try a room or object name, like "sofa" or "window".
         </PanelEmpty>
       ) : (
-        <div ref={box} onKeyDown={onKey} className="studio-scroll max-h-[min(60vh,560px)] overflow-y-auto overscroll-contain rounded-xl border border-line bg-surface p-1">
+        <div ref={box} onKeyDown={onKey} className="studio-scroll max-h-[min(60vh,560px)] overflow-y-auto overflow-x-hidden overscroll-contain rounded-xl border border-line bg-surface p-1">
           <ul role="tree" aria-label={`Rooms and objects, ${storeyName(ws.storey)}`}>{shown.map((n) => row(n, 0))}</ul>
         </div>
       )}
@@ -271,7 +271,13 @@ function Inspector({ ws, sel }: { ws: Workspace; sel: SceneSelection }) {
   const target = part?.ref ? targetOf(part.ref, part.material) : null;
   const own = target ? ws.design.doc.objects[objectKey(scopeKey, target)] : undefined;
   const [pending, setPending] = useState<string | null>(null);
-  useEffect(() => () => ws.design.preview(null), []); // eslint-disable-line react-hooks/exhaustive-deps
+  // leaving the object (or the tab) drops a preview that was not applied, and says so rather than losing it silently
+  const unapplied = useRef<string | null>(null);
+  unapplied.current = pending;
+  useEffect(() => () => {
+    ws.design.preview(null);
+    if (unapplied.current) ws.notify(`Not applied: ${tokenLabel(unapplied.current)} was only a preview on ${sel.label}. Pick it again and press Apply to keep it.`, "bad");
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const currentToken = resolved && (tokenOf(resolved.token) ? resolved.token : null);
   const slotDef = slot ? SLOT_BY_ID.get(slot) : null;
@@ -284,7 +290,7 @@ function Inspector({ ws, sel }: { ws: Workspace; sel: SceneSelection }) {
     const d = objectChange(t);
     if (d) ws.design.preview(d);
   };
-  const cancel = () => { setPending(null); ws.design.preview(null); };
+  const cancel = () => { unapplied.current = null; setPending(null); ws.design.preview(null); };
   const where = (what: "object" | "room" | "floor" | "building") => {
     if (!pending || !slotDef) return;
     const lvl = { level: sel.level, storey: onlyHere ? sel.storey : null };
@@ -292,8 +298,15 @@ function Inspector({ ws, sel }: { ws: Workspace; sel: SceneSelection }) {
     else if (what === "room" && roomId) ws.design.change((d) => setSlot(d, { kind: "room", ...lvl, roomId }, slotDef.id, pending), `${slotDef.label} in ${room?.name}: ${tokenLabel(pending)}`);
     else if (what === "floor") ws.design.change((d) => setSlot(d, { kind: "floor", ...lvl }, slotDef.id, pending), `${slotDef.label} on ${storeyName(sel.storey)}: ${tokenLabel(pending)}`);
     else ws.design.change((d) => setSlot(d, { kind: "building" }, slotDef.id, pending), `${slotDef.label} everywhere: ${tokenLabel(pending)}`);
+    unapplied.current = null;
     setPending(null);
   };
+  // the page asks before anything drops the preview (applying from there keeps it on this object; the room, floor
+  // and building choices are here)
+  useEffect(() => {
+    ws.holdPreview(pending ? { what: `${tokenLabel(pending)} on ${sel.label}`, applyLabel: "Apply to this object", apply: () => where("object"), discard: cancel } : null);
+  });
+  useEffect(() => () => ws.holdPreview(null), []); // eslint-disable-line react-hooks/exhaustive-deps
   const textured = currentToken && tokenOf(currentToken)?.tex && !tokenOf(currentToken)?.plain;
 
   return (
@@ -305,7 +318,7 @@ function Inspector({ ws, sel }: { ws: Workspace; sel: SceneSelection }) {
           <p className="truncate text-2xs text-muted">{storeyName(sel.storey)}{room ? ` › ${room.name}` : ""}{rep ? " · a repeated floor" : ""}</p>
           {room && <p className="truncate text-[10px] text-muted">{room.name}: {formatLength(room.clear.w, ws.unit)} × {formatLength(room.clear.h, ws.unit)}</p>}
         </div>
-        <IconButton label="Clear the selection" size="sm" icon={<X className="h-3.5 w-3.5" />} onClick={() => ws.select(null)} />
+        <IconButton label="Clear the selection" size="sm" tipAlign="end" icon={<X className="h-3.5 w-3.5" />} onClick={() => ws.select(null)} />
       </div>
       {!part && sel.kind !== "room" && (
         <p className="flex gap-2 rounded-lg border border-warn/30 bg-warn/10 p-2 text-2xs" role="note">
@@ -332,8 +345,8 @@ function Inspector({ ws, sel }: { ws: Workspace; sel: SceneSelection }) {
           </div>
           <FinishPicker categories={slotDef.categories} value={pending ?? currentToken} label={sel.label} onPick={pick} />
           {pending && (
-            <div className="space-y-1 rounded-lg border border-accent p-2" role="group" aria-label="Apply the finish">
-              <p className="text-2xs font-medium">Apply {tokenLabel(pending)} to</p>
+            <div className="sticky bottom-0 z-10 space-y-1 rounded-lg border border-accent bg-surface/95 p-2 shadow-[0_-6px_16px_-8px_rgba(0,0,0,0.25)] backdrop-blur" role="group" aria-label="Apply the finish">
+              <p className="flex items-center gap-1.5 text-2xs font-medium"><Swatch id={pending} size="sm" /> Apply {tokenLabel(pending)} to</p>
               <div className="flex flex-wrap gap-1">
                 <button type="button" onClick={() => where("object")} className="rounded-md bg-accent px-2 py-1 text-2xs font-medium text-white">This object</button>
                 {roomId && <button type="button" onClick={() => where("room")} className="rounded-md border border-line px-2 py-1 text-2xs font-medium hover:bg-sunken">All {slotDef.label.toLowerCase()} in {room?.name ?? "this room"}</button>}

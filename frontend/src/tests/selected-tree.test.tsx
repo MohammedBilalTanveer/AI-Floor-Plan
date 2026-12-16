@@ -110,4 +110,41 @@ describe("the Selected tab", () => {
     expect(screen.queryByRole("group", { name: "Selected object" })).not.toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Selected room" })).toBeInTheDocument();
   });
+
+  it("asks before anything drops a finish that is only previewed: keep editing, discard, or apply", { timeout: 30000 }, async () => {
+    open();
+    await screen.findByText("3D needs WebGL", undefined, { timeout: 15000 });
+    fireEvent.click(screen.getByRole("tab", { name: "Selected" }));
+    const tree = screen.getByRole("tree", { name: /Rooms and objects/ });
+    fireEvent.click(within(tree).getByRole("button", { name: /^Living Room, / }));
+    fireEvent.click(within(tree).getByRole("button", { name: /^Sofa · Living Room/ }));
+    const preview = () => {
+      const picker = screen.getByRole("group", { name: /^Finishes for Sofa/ });
+      fireEvent.click(within(picker).getAllByRole("button", { pressed: false })[0]);
+      expect(screen.getByRole("group", { name: "Apply the finish" })).toBeInTheDocument();
+    };
+    preview();
+    // another tab: asked first; "Keep editing" stays with the preview
+    fireEvent.click(screen.getByRole("tab", { name: "Interior" }));
+    let ask = screen.getByRole("dialog", { name: "Apply this change?" });
+    expect(ask).toHaveTextContent(/Sofa .* is only a preview/);
+    fireEvent.click(within(ask).getByRole("button", { name: "Keep editing" }));
+    expect(screen.getByRole("tab", { name: "Selected" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("group", { name: "Apply the finish" })).toBeInTheDocument();
+    // another object: "Discard" drops the preview and goes on, with nothing to undo
+    fireEvent.click(within(tree).getByRole("button", { name: /^Living Room, / }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Apply this change?" })).getByRole("button", { name: "Discard" }));
+    expect(screen.getByRole("region", { name: "Selected room" })).toBeInTheDocument();
+    expect(screen.queryByText(/Not applied/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Undo" })).toBeDisabled();
+    // "Apply" keeps it on the object, then goes on
+    fireEvent.click(within(tree).getByRole("button", { name: /^Sofa · Living Room/ }));
+    preview();
+    fireEvent.click(screen.getByRole("tab", { name: "Interior" }));
+    ask = screen.getByRole("dialog", { name: "Apply this change?" });
+    fireEvent.click(within(ask).getByRole("button", { name: "Apply to this object" }));
+    expect(screen.getByRole("tab", { name: "Interior" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Undo" })).toBeEnabled();
+  });
 });

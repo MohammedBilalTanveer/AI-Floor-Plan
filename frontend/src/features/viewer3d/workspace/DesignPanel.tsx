@@ -1,6 +1,6 @@
 // The right-hand panel of the 3D workspace: Themes, Interior, Exterior and Selected. One scope ("Apply to": the
 // building, the floor in focus, the selected room) is shared by the first three tabs; each tab keeps its scroll place
-// when another is opened and comes back. Leaving a tab ends its preview (the tab's own clean-up).
+// when another is opened and comes back. Leaving a tab, or changing the scope, while a preview is not applied asks first (``ws.guard``).
 
 import { AlertTriangle, House, Paintbrush, Palette, Pointer, X } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, useLayoutEffect, useRef, useState } from "react";
@@ -33,8 +33,11 @@ export function DesignPanel({ ws, tab, onTab, onClose }: { ws: Workspace; tab: P
     if (scroller.current) scroller.current.scrollTop = scrolls.current[tab] ?? 0;
   }, [tab]);
   const go = (t: PanelTab) => {
-    if (scroller.current) scrolls.current[tab] = scroller.current.scrollTop;
-    onTab(t);
+    if (t === tab) return;
+    ws.guard(() => {
+      if (scroller.current) scrolls.current[tab] = scroller.current.scrollTop;
+      onTab(t);
+    });
   };
   const onKey = (e: KeyboardEvent) => {
     const i = TABS.findIndex((t) => t.id === tab);
@@ -71,17 +74,17 @@ export function DesignPanel({ ws, tab, onTab, onClose }: { ws: Workspace; tab: P
         })}
       </div>
       <div ref={scroller} role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`} tabIndex={-1}
-        className="studio-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain">
+        className="studio-scroll min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain">
         {tab !== "selected" && (
           <div className="sticky top-0 z-10 border-b border-line bg-surface/95 p-3 pb-2 backdrop-blur">
-            <ScopeBar ctx={ctx} value={scopeKey} onChange={setScopeKey} rooms={tab !== "exterior"} />
+            <ScopeBar ctx={ctx} value={scopeKey} onChange={(k) => { if (k !== scopeKey) ws.guard(() => setScopeKey(k)); }} rooms={tab !== "exterior"} />
           </div>
         )}
         <div className="p-3">
           {tab === "themes" && <ThemesTab ws={ws} scopeKey={scopeKey} />}
           {tab === "interior" && <FinishesTab key="interior" ws={ws} area="interior" scopeKey={scopeKey} />}
           {tab === "exterior" && <FinishesTab key="exterior" ws={ws} area="exterior" scopeKey={scopeKey} />}
-          {tab === "selected" && <SelectedTab ws={ws} onRoomFinishes={() => { setScopeKey("r"); go("interior"); }} />}
+          {tab === "selected" && <SelectedTab ws={ws} onRoomFinishes={() => ws.guard(() => { if (scroller.current) scrolls.current[tab] = scroller.current.scrollTop; setScopeKey("r"); onTab("interior"); })} />}
         </div>
         {ws.design.stale.length > 0 && (
           <p className="mx-3 mb-3 flex gap-2 rounded-lg border border-warn/30 bg-warn/10 p-2 text-2xs text-ink" role="note">

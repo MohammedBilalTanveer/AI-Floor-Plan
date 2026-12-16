@@ -52,15 +52,23 @@ export function ThemesTab({ ws, scopeKey }: { ws: Workspace; scopeKey: string })
   const innerCount = inner.rooms.length + inner.objects.length + inner.floors.length;
 
   // leaving the tab ends a preview
-  useEffect(() => () => ws.design.preview(null), []); // eslint-disable-line react-hooks/exhaustive-deps
+  // leaving the tab drops a preview that was not applied, and says so rather than losing it silently
+  const unapplied = useRef<string | null>(null);
+  unapplied.current = previewing;
+  const dropped = (id: string) =>
+    ws.notify(`Not applied: the ${THEME_BY_ID.get(id)?.name ?? ""} theme was only a preview. Open it again and press Apply to keep it.`, "bad");
+  useEffect(() => () => {
+    ws.design.preview(null);
+    if (unapplied.current) dropped(unapplied.current);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const preview = (id: string) => {
     setPreviewing(id);
     ws.design.preview(applyTheme(ws.design.doc, id, scope, replace));
   };
-  const cancel = () => { setPreviewing(null); ws.design.preview(null); };
+  const cancel = () => { unapplied.current = null; setPreviewing(null); ws.design.preview(null); };
   // a preview was for the scope it was made on
   const scopeId = JSON.stringify(scope);
-  useEffect(() => { if (previewing) cancel(); }, [scopeId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (previewing) { dropped(previewing); cancel(); } }, [scopeId]); // eslint-disable-line react-hooks/exhaustive-deps
   // the details open where they can be seen
   // bring the details into view from their top (the picture and its Room / Front switch), just under the panel's
   // sticky "Apply to" bar. Worked out by hand: the section appears above the card just clicked, and the browser's
@@ -83,9 +91,18 @@ export function ThemesTab({ ws, scopeKey }: { ws: Workspace; scopeKey: string })
     if (!previewing) return;
     const name = THEME_BY_ID.get(previewing)?.name;
     ws.design.change((d) => applyTheme(d, previewing, scope, replace), `${name} theme on ${where}`);
+    unapplied.current = null;
     setPreviewing(null);
     ws.notify(`${name} applied to ${where}.`, "ok");
   };
+  // the page asks before anything drops the preview
+  useEffect(() => {
+    ws.holdPreview(previewing ? {
+      what: `The ${THEME_BY_ID.get(previewing)?.name ?? ""} theme on ${where}`,
+      applyLabel: "Apply theme", apply, discard: cancel,
+    } : null);
+  });
+  useEffect(() => () => ws.holdPreview(null), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();

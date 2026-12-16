@@ -7,7 +7,7 @@
 import {
   Armchair, Bath, BrickWall, Building2, CookingPot, DoorOpen, Fence, Flame, Footprints, House, LayoutGrid, PanelTop, RotateCcw, Search, Trees,
 } from "lucide-react";
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { cx } from "../../../components/ui";
 import { Disclosure, PanelEmpty, SearchInput } from "../../../components/ui/studio";
 import { SLOT_BY_ID, SLOTS, type SlotId, tokenLabel } from "../design/catalog";
@@ -69,7 +69,15 @@ export function FinishesTab({ ws, area, scopeKey }: { ws: Workspace; area: "inte
   const [query, setQuery] = useState("");
   const groupsAll = area === "interior" ? INTERIOR_GROUPS : EXTERIOR_GROUPS;
   const [open, setOpen] = useState<Set<string>>(() => new Set([groupsAll[0].id]));
-  useEffect(() => () => ws.design.preview(null), []); // eslint-disable-line react-hooks/exhaustive-deps
+  // leaving the tab drops a preview that was not applied, and says so rather than losing it silently
+  const unapplied = useRef<{ slot: SlotId; token: string } | null>(null);
+  unapplied.current = pending;
+  const dropped = (p: { slot: SlotId; token: string }) =>
+    ws.notify(`Not applied: ${tokenLabel(p.token)} for ${SLOT_BY_ID.get(p.slot)!.label.toLowerCase()} was only a preview. Pick it again and press Apply to keep it.`, "bad");
+  useEffect(() => () => {
+    ws.design.preview(null);
+    if (unapplied.current) dropped(unapplied.current);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const roomType = scope.kind === "room" ? ws.room?.type : null;
   const allowed = slotsForRoom(roomType);
@@ -81,17 +89,26 @@ export function FinishesTab({ ws, area, scopeKey }: { ws: Workspace; area: "inte
     setPending({ slot, token });
     ws.design.preview(setSlot(ws.design.doc, scope, slot, token));
   };
-  const cancel = () => { setPending(null); ws.design.preview(null); };
+  const cancel = () => { unapplied.current = null; setPending(null); ws.design.preview(null); };
   // a preview was for the scope it was made on
   const scopeId = JSON.stringify(scope);
-  useEffect(() => { if (pending) cancel(); setEditing(null); }, [scopeId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (pending) { dropped(pending); cancel(); } setEditing(null); }, [scopeId]); // eslint-disable-line react-hooks/exhaustive-deps
   const apply = () => {
     if (!pending) return;
     const label = `${SLOT_BY_ID.get(pending.slot)!.label}: ${tokenLabel(pending.token)} on ${where}`;
     ws.design.change((d) => setSlot(d, scope, pending.slot, pending.token), label);
     ws.notify(`${SLOT_BY_ID.get(pending.slot)!.label} on ${where}: ${tokenLabel(pending.token)}.`, "ok");
+    unapplied.current = null;
     setPending(null);
   };
+  // the page asks before anything drops the preview
+  useEffect(() => {
+    ws.holdPreview(pending ? {
+      what: `${tokenLabel(pending.token)} for ${SLOT_BY_ID.get(pending.slot)!.label.toLowerCase()} on ${where}`,
+      applyLabel: "Apply", apply, discard: cancel,
+    } : null);
+  });
+  useEffect(() => () => ws.holdPreview(null), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const q = query.trim().toLowerCase();
   const groups = groupsAll
@@ -153,7 +170,7 @@ export function FinishesTab({ ws, area, scopeKey }: { ws: Workspace; area: "inte
                       const edit = editing === v.id;
                       return (
                         <li key={v.id} className={cx(edit && "bg-sunken/40")}>
-                          <button type="button" onClick={() => { if (pending) cancel(); setEditing(edit ? null : v.id); }} aria-expanded={edit}
+                          <button type="button" onClick={() => ws.guard(() => setEditing(edit ? null : v.id))} aria-expanded={edit}
                             className="flex w-full items-center gap-2.5 px-2.5 py-2 text-left hover:bg-sunken/60">
                             <Swatch id={shownToken} original={originals.get(v.id)} className="!h-10 !w-10 rounded-lg shadow-inner" />
                             <span className="min-w-0 flex-1">

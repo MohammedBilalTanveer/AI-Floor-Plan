@@ -12,7 +12,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { Move } from "lucide-react";
-import { buttonCls, cx, EmptyState, Skeleton, useToast } from "../../components/ui";
+import { buttonCls, cx, Dialog, EmptyState, Skeleton, useToast } from "../../components/ui";
 import { ToolButton, Tooltip } from "../../components/ui/studio";
 import { api, ApiError } from "../../lib/api";
 import { formatArea, formatLength } from "../../lib/format";
@@ -29,7 +29,7 @@ import { DragOverlay, type DropResult } from "../viewer3d/workspace/DragOverlay"
 import { moveWallCommand } from "../viewer3d/workspace/GeometryTools";
 import { PlanContextBar, useOnline } from "../viewer3d/workspace/PlanContextBar";
 import { SelectionChip } from "../viewer3d/workspace/SelectionChip";
-import type { Workspace } from "../viewer3d/workspace/types";
+import type { HeldPreview, Workspace } from "../viewer3d/workspace/types";
 import { demoPlanResponse, placeFrom, plan2dHref } from "./planLinks";
 
 // three.js loads only on this page
@@ -73,6 +73,14 @@ export function Plan3DPage({ demoMode = false }: { demoMode?: boolean }) {
   const [planBusy, setPlanBusy] = useState(false);
   const [moveTool, setMoveTool] = useState(true);
   const toast = useToast();
+  // a preview not applied yet is never dropped silently: picking another object, tab, scope or finish asks first
+  const held = useRef<HeldPreview | null>(null);
+  const [asking, setAsking] = useState<{ held: HeldPreview; next: () => void } | null>(null);
+  const guard = useCallback((next: () => void) => {
+    const h = held.current;
+    if (h) setAsking({ held: h, next });
+    else next();
+  }, []);
 
   useEffect(() => {
     if (demoMode) return;
@@ -183,11 +191,11 @@ export function Plan3DPage({ demoMode = false }: { demoMode?: boolean }) {
       if (t && (["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName) || t.isContentEditable)) return;
       if (document.querySelector("[role=dialog],[role=menu],[data-popover]")) return;
       if (panelOpen && !window.matchMedia?.("(min-width: 1280px)").matches) { setPanelOpen(false); return; }
-      setSelection((s) => (s ? null : s));
+      if (selection) guard(() => setSelection(null));
     };
     window.addEventListener("keydown", esc);
     return () => window.removeEventListener("keydown", esc);
-  }, [panelOpen]);
+  }, [panelOpen, guard, selection]);
 
   // ------------------------------------------------------------ the model the panels check against
   const base = useMemo<BuiltModel | null>(() => (plan ? buildModel(plan) : null), [plan]);
@@ -296,13 +304,18 @@ export function Plan3DPage({ demoMode = false }: { demoMode?: boolean }) {
 
   // selecting something opens its options: the Selected tab, and the panel itself where it folds away (narrow screens)
   const select = (s: SceneSelection | null) => {
-    setSelection(s);
-    if (s) { setTab("selected"); setPanelOpen(true); }
+    const go = () => {
+      setSelection(s);
+      if (s) { setTab("selected"); setPanelOpen(true); }
+    };
+    // picking the same thing again loses nothing
+    if (JSON.stringify(s) === JSON.stringify(selection)) go();
+    else guard(go);
   };
   const ws: Workspace = {
     plan, version: resp.version, unit, base, model: furnished, design: designForPanels, storey, level: floor.level, room,
     selection, select, selectRoom: (id) => setSelected(id),
-    notify, furnish, addPiece, editPlan: demoMode ? undefined : editPlan, planBusy, readOnlyPlan: demoMode,
+    notify, holdPreview: (p) => { held.current = p; }, guard, furnish, addPiece, editPlan: demoMode ? undefined : editPlan, planBusy, readOnlyPlan: demoMode,
   };
   const views = design.shown.views;
   const setViews = (v: SavedView[], label: string) => designChange((d) => ({ ...d, views: v }), label);
@@ -312,7 +325,7 @@ export function Plan3DPage({ demoMode = false }: { demoMode?: boolean }) {
   const meta = `${resp.candidate.label} · version ${resp.version}${room ? ` · ${room.name}, ${formatLength(room.clear.w, unit)} × ${formatLength(room.clear.h, unit)}, ${formatArea(room.clear_area_m2, unit)}` : ""}`;
 
   return (
-    <div className="flex h-[calc(100vh-4rem)] min-h-[560px] flex-col bg-studio">
+    <div className="flex h-[calc(100dvh-65px)] min-h-[560px] flex-col overflow-hidden bg-studio">
       <PlanContextBar title={plan.title} meta={meta} houseType={houseType} demo={demoMode} backHref={back}
         save={{ state: design.saveState, error: design.saveError, checking: planBusy, online, onRetry: design.saveNow, onReload: design.reload }}
         undo={{ can: past.current.length > 0, label: last(past.current), run: () => void undo() }}
@@ -346,7 +359,7 @@ export function Plan3DPage({ demoMode = false }: { demoMode?: boolean }) {
                 <SelectionChip selection={selection} moveOn={moveTool} previewing={design.previewing} onToggleMove={() => setMoveTool((v) => !v)}
                   canMove={!!selection && (selection.kind === "opening" || selection.kind === "wall" || selection.kind === "floor" || (selection.kind === "furniture" && selection.movable !== false))}
                   onDetails={() => { setTab("selected"); setPanelOpen(true); setUi((u) => ({ ...u, tab: "selected", collapsed: false })); }}
-                  onClear={() => setSelection(null)} />
+                  onClear={() => guard(() => setSelection(null))} />
               )} />
           </Suspense>
         </div>
@@ -361,6 +374,22 @@ export function Plan3DPage({ demoMode = false }: { demoMode?: boolean }) {
           <DesignPanel ws={ws} tab={tab} onTab={setTab} onClose={() => setPanelOpen(false)} />
         </div>
       </div>
+      <Dialog open={!!asking} onClose={() => setAsking(null)} title="Apply this change?" width="max-w-md"
+        footer={asking && (
+          <>
+            <button type="button" onClick={() => setAsking(null)} className="h-9 rounded-lg px-3 text-sm font-medium text-muted hover:bg-sunken hover:text-ink">Keep editing</button>
+            <button type="button" onClick={() => { const a = asking; setAsking(null); a.held.discard(); a.next(); }}
+              className="h-9 rounded-lg border border-line px-3 text-sm font-medium hover:bg-sunken">Discard</button>
+            <button type="button" onClick={() => { const a = asking; setAsking(null); a.held.apply(); a.next(); }}
+              className="h-9 rounded-lg bg-accent px-3 text-sm font-semibold text-white hover:bg-accent-ink">{asking.held.applyLabel}</button>
+          </>
+        )}>
+        {asking && (
+          <p className="text-sm text-muted">
+            <b className="font-medium text-ink">{asking.held.what}</b> is only a preview so far. Apply it before you move on, or discard it.
+          </p>
+        )}
+      </Dialog>
     </div>
   );
 }
