@@ -1,10 +1,12 @@
-// Character mode: walking through the house seen from behind a person. The walking itself is the Walk mode's (the same
+// Character mode: walking through the house seen from above and behind a person. The walking itself is the Walk mode's (the same
 // steps, walls, furniture, stairs and storeys, see navigation.stepWalker); what differs is the view:
 //
 //   the character   Kenney's Mini Characters (CC0), 1.3 m tall, idle / walk / sprint clips cross-faded; a plain
 //                   figure stands in until it loads (and in tests)
-//   the camera      behind and above the character, dragged round it (drag), nearer or further (scroll); it comes
-//                   in front of a wall that would be between them, and stays under the ceiling indoors
+//   the camera      a three-quarter view from above and behind the character (QUARTER_VIEW), dragged round it
+//                   (drag), nearer or further (scroll). The floor it walks on is opened up as in the cutaway (walls
+//                   cut at 1.2 m, no ceilings, the floors above hidden: navigation.cutsOpen), so nothing stands
+//                   between the camera and the character
 //   moving          W / S away from and towards the camera, A / D sideways, ← → turn the camera, Shift runs; the
 //                   character turns to the way it walks
 //
@@ -29,7 +31,9 @@ export type Gait = "idle" | "walk" | "sprint";
 
 /** The orbit of the camera round the character. */
 export interface Follow { yaw: number; pitch: number; distance: number }
-export const FOLLOW_LIMITS = { pitch: [-0.15, 1.2] as [number, number], distance: [1.4, 7] as [number, number] };
+export const FOLLOW_LIMITS = { pitch: [0.55, 1.3] as [number, number], distance: [3.5, 16] as [number, number] };
+/** The camera to start with: about 50° above the floor, far enough back to see the room round the character. */
+export const QUARTER_VIEW: Follow = { yaw: 0, pitch: 0.88, distance: 8 };
 
 /** Where the camera wants to be for a character standing at x, feet, z: behind it along the orbit, pulled in front of
  * anything between them (``blocked`` tests a point on the floor), and under ``ceiling`` when there is one. */
@@ -76,7 +80,7 @@ export function CharacterRig({ model, focus, resetKey, walk, teleport, onRoom, o
   const obstacles = useMemo(() => obstaclesFor(model, focus), [model, focus]);
   const body = useRef<THREE.Group>(null);
   const at = useRef({ x: 0, z: 0, feet: 0, facing: 0 });
-  const follow = useRef<Follow>({ yaw: 0, pitch: 0.35, distance: 3.2 });
+  const follow = useRef<Follow>({ ...QUARTER_VIEW });
   const [gait, setGait] = useState<Gait>("idle");
   const gaitRef = useRef<Gait>("idle");
   const room = useRef<string | null>(null);
@@ -96,8 +100,8 @@ export function CharacterRig({ model, focus, resetKey, walk, teleport, onRoom, o
     const spot = t ?? startSpot(model, focus);
     placed.current = { n: t ? t.n : teleport?.n ?? null, reset: resetKey };
     at.current = { x: spot.x, z: spot.z, feet: groundAt(model, focus, spot.x, spot.z), facing: spot.yaw + Math.PI };
-    // the camera behind, looking the way the spot faces
-    follow.current = { ...follow.current, yaw: spot.yaw };
+    // the camera behind and above, looking the way the spot faces
+    follow.current = reset ? { ...QUARTER_VIEW, yaw: spot.yaw } : { ...follow.current, yaw: spot.yaw };
     if (cam) {
       cam.near = 0.05;
       cam.far = 4000;
@@ -191,9 +195,8 @@ export function CharacterRig({ model, focus, resetKey, walk, teleport, onRoom, o
       body.current.rotation.set(0, a.facing, 0);
     }
     if (cam) {
-      const st = model.storeys.find((s) => s.storey === focus);
-      const ceiling = here && st ? st.elevation + model.heights.wall : null;
-      const f = followCamera(a.x, a.feet, a.z, follow.current, (x, z) => obstacles.some((o) => x > o.x0 && x < o.x1 && z > o.z0 && z < o.z1), ceiling);
+      // the floor is opened up (walls cut low, no ceiling, nothing above), so the camera looks down from where it is
+      const f = followCamera(a.x, a.feet, a.z, follow.current, () => false, null);
       const p = new THREE.Vector3(...f.position);
       cam.position.lerp(p, Math.min(1, dt * 10));
       cam.lookAt(...f.target);

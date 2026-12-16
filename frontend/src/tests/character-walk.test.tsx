@@ -7,7 +7,7 @@ import demo from "../fixtures/demo.json";
 import liftHouse from "../fixtures/lift_house.json";
 import { buildModel } from "../features/viewer3d/build";
 import {
-  CHARACTER_HEIGHT, characterOpacity, followCamera, FOLLOW_LIMITS, moveDirection,
+  CHARACTER_HEIGHT, characterOpacity, followCamera, FOLLOW_LIMITS, moveDirection, QUARTER_VIEW,
 } from "../features/viewer3d/CharacterRig";
 import { CHARACTER_META } from "../features/viewer3d/assets";
 import Live3DView from "../features/viewer3d/Live3DView";
@@ -108,6 +108,22 @@ describe("the character's camera", () => {
     expect(c.position[2]).toBeLessThan(wallAt);
     expect(c.position[2]).toBeGreaterThan(0.3);
     expect(c.target[2]).toBeLessThan(0); // looking past the character, not into the back of its head
+  });
+
+  it("starts as a three-quarter view from above, far enough back to see the room round the character", () => {
+    const [p0, p1] = FOLLOW_LIMITS.pitch;
+    const [d0, d1] = FOLLOW_LIMITS.distance;
+    expect(QUARTER_VIEW.pitch).toBeGreaterThanOrEqual(p0);
+    expect(QUARTER_VIEW.pitch).toBeLessThanOrEqual(p1);
+    expect(QUARTER_VIEW.distance).toBeGreaterThanOrEqual(d0);
+    expect(QUARTER_VIEW.distance).toBeLessThanOrEqual(d1);
+    // never dragged down to eye level, where the opened-up floor's cut walls would show
+    expect(p0).toBeGreaterThan(0.45);
+    const c = followCamera(0, 0, 0, QUARTER_VIEW, () => false, null);
+    const rise = c.position[1] - c.target[1];
+    const back = Math.hypot(c.position[0] - c.target[0], c.position[2] - c.target[2]);
+    expect((Math.atan2(rise, back) * 180) / Math.PI).toBeGreaterThan(40);
+    expect(c.position[1]).toBeGreaterThan(5);
   });
 
   it("stays under the ceiling indoors", () => {

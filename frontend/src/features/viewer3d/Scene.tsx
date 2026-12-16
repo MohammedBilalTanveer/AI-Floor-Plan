@@ -15,9 +15,9 @@ import { boxesGeometry, type MergedMesh, mergeParts, partAt } from "./mesh";
 import type { MergedScene } from "./design/merge";
 import { partsOfSelection, type SceneSelection, selectionOf } from "./identity";
 
-import { CameraRig, type Teleport, type TopCommand, type WalkInput } from "./CameraRigs";
+import { CameraRig, type Teleport, TOP, type TopCommand, type WalkInput } from "./CameraRigs";
 import type { Daylight } from "./daylight";
-import { onFoot, sideVectors, type Mode, type View } from "./navigation";
+import { cutsOpen, onFoot, sideVectors, type Mode, type View } from "./navigation";
 import { NO_PHOTO } from "./Photo";
 import { RoomProbe } from "./RoomProbe";
 import { dressDoor } from "./doors";
@@ -63,7 +63,7 @@ export function floorViewFor(mode: Mode, chosen: FloorView): FloorView {
 
 /** Storeys drawn in a mode: everything outside; up to the floor in focus when looking into it (or as ``floorView`` asks). */
 export function visibleStoreys(model: BuiltModel, mode: Mode, focus: number, floorView: FloorView = "all"): Set<number> {
-  const cutting = mode === "cutaway" || mode === "top";
+  const cutting = cutsOpen(mode);
   if (floorView === "current") return new Set(model.storeys.filter((s) => s.storey === focus).map((s) => s.storey));
   const upto = cutting || floorView === "upto";
   return new Set(model.storeys.filter((s) => !upto || s.storey <= focus).map((s) => s.storey));
@@ -137,7 +137,7 @@ export function Scene(p: SceneProps) {
   const lift = explodeLift(model, floorView, mode);
   const top = model.storeys[model.storeys.length - 1]?.storey ?? 0;
   const sky = useSky(d.sky);
-  const cutting = mode === "cutaway" || mode === "top";
+  const cutting = cutsOpen(mode);
   const roofOn = toggles.roof && !cutting && shown.size === model.storeys.length && floorView !== "upto";
   const skyColor = d.skyColor;
   // the haze takes the sky's colour at the horizon, dimmed with the sky after sunset
@@ -178,14 +178,18 @@ export function Scene(p: SceneProps) {
   const evening = d.lamps > 0.25;
   // Realistic, indoors: the room as the light and reflections (taken again when the room's look changes)
   const [probe, setProbe] = useState<THREE.Texture | null>(null);
-  const indoors = mode === "interior" || onFoot(mode);
+  // the character is seen from above with its floor opened up: lit by the sky, like the cutaway
+  const indoors = mode === "interior" || mode === "walk";
   const probeOn = !!p.realistic && !!sky && indoors && !p.photo && floorView !== "explode";
   const probeVersion = `${versionOf(merged)}|${versionOf(materials)}|${d.lamps.toFixed(2)}|${d.sun.map((v) => v.toFixed(2)).join(",")}|${[...shown].join(",")}`;
   const skyYaw = sky ? Math.atan2(d.sun[0], d.sun[2]) - Math.atan2(sky.sun.x, sky.sun.z) : 0;
 
   return (
     <>
-      <fog attach="fog" args={[haze, size * 2.5, size * 9]} />
+      {/* the haze starts a little beyond the building, counted from where it is seen: the Top view's camera stands
+          high above the floor (orthographic, so its height changes nothing else), and the haze must start past it,
+          or the whole plan is seen through it, washed out */}
+      <fog attach="fog" args={[haze, (mode === "top" ? TOP.distance : 0) + size * 2.5, (mode === "top" ? TOP.distance : 0) + size * 9]} />
       {sky && <HazeRing color={haze} />}
       {sky && (
         <RoomProbe model={model} storey={focus} sky={sky.environment} skyRotation={skyYaw} version={probeVersion}
@@ -220,7 +224,8 @@ export function Scene(p: SceneProps) {
       <FarGround reach={3500} y={-model.heights.plinth - 0.09} footprint={model.footprint} material={materials.field} />
       {p.plan.plot.outline_mm && toggles.site && <IrregularLawn plan={p.plan} model={model} material={materials.grass} />}
 
-      {layerOn("context") && <Street model={model} materials={materials} />}
+      {/* the Top view looks down on one floor from any side: the neighbours' houses would stand over it when tilted */}
+      {layerOn("context") && <Street model={model} materials={materials} neighbours={mode !== "top"} />}
       {/* site and roof: drawn once, where they are */}
       {merged.shared.filter((m) => layerOn(m.layer)).map((m) => (
         <mesh key={m.key} geometry={m.geometry} material={materials[m.material]} castShadow receiveShadow
@@ -406,8 +411,9 @@ function StoreyModels({ parts, materials, onPick, finish }: {
 }
 
 /** The street round the plot, a neighbour at a time: a neighbouring house that stands between the camera and the
- * house (or round the camera) is hidden for that frame, so the street never blocks the view of the plan. */
-function Street({ model, materials }: { model: BuiltModel; materials: Record<string, THREE.MeshStandardMaterial> }) {
+ * house, between the camera and what it looks at nearby (the character), or round the camera is hidden for that
+ * frame, so the street never blocks the view of the plan. ``neighbours`` off: the street alone. */
+function Street({ model, materials, neighbours = true }: { model: BuiltModel; materials: Record<string, THREE.MeshStandardMaterial>; neighbours?: boolean }) {
   const groups = useMemo(() => {
     const by = new Map<string, Part[]>();
     for (const p of model.parts) {
@@ -424,18 +430,21 @@ function Street({ model, materials }: { model: BuiltModel; materials: Record<str
   }, [model]);
   useEffect(() => () => groups.forEach((g) => g.meshes.forEach((m) => m.geometry.dispose())), [groups]);
   const refs = useRef<(THREE.Group | null)[]>([]);
-  const [target, ray, hit] = useMemo(() => {
+  const [target, ray, ahead, hit] = useMemo(() => {
     const b = model.bounds;
-    return [new THREE.Vector3((b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2), new THREE.Ray(), new THREE.Vector3()];
+    return [new THREE.Vector3((b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2), new THREE.Ray(), new THREE.Ray(), new THREE.Vector3()];
   }, [model]);
   useFrame(({ camera }) => {
     const toHouse = camera.position.distanceTo(target);
     ray.set(camera.position, target.clone().sub(camera.position).normalize());
+    ahead.set(camera.position, camera.getWorldDirection(new THREE.Vector3()));
+    // what the camera looks at close by (the character, followed from a few metres back)
+    const near = Math.min(toHouse, 18);
     groups.forEach((g, i) => {
       const o = refs.current[i];
       if (!o || g.key === "street") return;
-      const blocks = g.box.containsPoint(camera.position) || (ray.intersectBox(g.box, hit) !== null && camera.position.distanceTo(hit) < toHouse);
-      o.visible = !blocks;
+      const before = (r: THREE.Ray, d: number) => r.intersectBox(g.box, hit) !== null && camera.position.distanceTo(hit) < d;
+      o.visible = neighbours && !(g.box.containsPoint(camera.position) || before(ray, toHouse) || before(ahead, near));
     });
   });
   return (

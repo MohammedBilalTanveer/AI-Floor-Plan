@@ -10,6 +10,11 @@ export type Mode = "exterior" | "top" | "interior" | "cutaway" | "walk" | "chara
 
 /** On foot through the house: first person (walk) or behind a character (character). */
 export const onFoot = (mode: Mode) => mode === "walk" || mode === "character";
+/** Views that look down into the floor in focus: its walls cut low, its ceilings and the floors above hidden. The
+ * character is seen from above at an angle, so its floor is opened up like the cutaway's. */
+export const cutsOpen = (mode: Mode) => mode === "cutaway" || mode === "top" || mode === "character";
+/** Where the walls of the floor in focus are cut in a view that opens it up. */
+export const cutHeight = (mode: Mode) => (mode === "top" ? 1.4 : 1.2);
 /** The sides of the building: the front is the road side; left and right as seen from the road. */
 export type Side = "front" | "back" | "left" | "right";
 /** "street": the house as seen from across the road, at eye height (the photograph an estate agent takes) */

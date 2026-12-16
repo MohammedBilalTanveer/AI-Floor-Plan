@@ -1,11 +1,11 @@
 // The camera for each view and how it moves:
 //   exterior, cutaway  orbit round the building (drag), zoom (scroll), pan (right-drag); a chosen side frames it
-//   top                plan of one floor, north up to start: pan (drag), zoom to the pointer (scroll), turn and tilt
-//                      (right-drag, or the on-screen buttons) to see the floor from any side
+//   top                plan of one floor, north up to start: turn and tilt (drag, or the on-screen buttons) to see the
+//                      floor from any side, pan (right-drag or Shift+drag) on the floor, zoom to the pointer (scroll)
 //   interior           stand in a room and look round in place (drag), zoom the lens (scroll)
 //   walk               look round (drag) and walk (W A S D / arrows / on-screen buttons), stopped by walls and
 //                      furniture, stepping down to the ground outside, teleported by the "Go to" menu and stairs
-//   character          the same walking, seen from behind a character (CharacterRig.tsx)
+//   character          the same walking, seen from above and behind a character (CharacterRig.tsx)
 
 import { OrbitControls, OrthographicCamera, PerspectiveCamera } from "@react-three/drei";
 import { useFrame, useThree } from "@react-three/fiber";
@@ -55,9 +55,24 @@ export type TopAction = "zoom-in" | "zoom-out" | "turn-left" | "turn-right" | "t
 export interface TopCommand { action: TopAction; n: number }
 
 /** The Top view's limits: how far in and out it zooms (times the zoom that fits the plot), how far it tilts from
- * straight down, and how far it is tilted by the Tilt button. Straight down is a hair off vertical so the plan keeps
- * the turn given to it (exactly vertical has no "which way is up"). */
-export const TOP = { minZoom: 0.5, maxZoom: 16, flat: 0.001, tilted: (55 * Math.PI) / 180, maxTilt: (80 * Math.PI) / 180, step: 1.35 } as const;
+ * straight down (never towards side-on, where the one floor shown would float with nothing round it), how far it is
+ * tilted by the Tilt button, and how far its camera stands from the floor (orthographic: the distance changes nothing
+ * on screen, but the haze is counted from it). Straight down is a hair off vertical so the plan keeps the turn given
+ * to it (exactly vertical has no "which way is up"). */
+export const TOP = {
+  minZoom: 0.5, maxZoom: 16, flat: 0.001, tilted: (55 * Math.PI) / 180, maxTilt: (65 * Math.PI) / 180, step: 1.35, distance: 60,
+} as const;
+
+/** Where the Top view may look: a point on the floor in focus (``y``), kept over the plot (``x0 z0 x1 z1``) and a
+ * margin round it, so panning never leaves the house for empty land or slides the view up or down off the floor. */
+export function clampTopTarget(target: THREE.Vector3, footprint: readonly [number, number, number, number], y: number, margin = 4): THREE.Vector3 {
+  const [x0, z0, x1, z1] = footprint;
+  return new THREE.Vector3(
+    THREE.MathUtils.clamp(target.x, x0 - margin, x1 + margin),
+    y,
+    THREE.MathUtils.clamp(target.z, z0 - margin, z1 + margin),
+  );
+}
 
 /** Where the Top camera stands for a tilt ``phi`` (from straight down) and a turn ``theta`` (0: north up), at
  * ``distance`` from ``target``. */
@@ -78,8 +93,9 @@ export function CameraRig(props: RigProps) {
 }
 
 /** One floor from above, orthographic (no perspective distortion): north up and straight down to start, as on the
- * 2D sheet; then panned (drag), zoomed to the pointer (scroll), turned and tilted (right-drag, or the buttons) to look
- * at the floor from any side. Another floor keeps the zoom, turn and tilt: the camera only moves up or down. */
+ * 2D sheet; then turned and tilted (drag, or the buttons) to look at the floor from any side, panned along the floor
+ * (right-drag, Shift+drag, two fingers) and zoomed to the pointer (scroll). Another floor keeps the zoom, turn and
+ * tilt: the camera only moves up or down. */
 function TopRig({ model, focus, resetKey, topCommands }: RigProps) {
   const [cam, setCam] = useState<THREE.OrthographicCamera | null>(null);
   const controls = useRef<OrbitImpl>(null);
@@ -93,7 +109,7 @@ function TopRig({ model, focus, resetKey, topCommands }: RigProps) {
     if (!cam) return;
     const target = new THREE.Vector3((x0 + x1) / 2, elevation, (z0 + z1) / 2);
     cam.up.set(0, 1, 0);
-    cam.position.copy(topCameraPosition(target, TOP.flat, 0, 60));
+    cam.position.copy(topCameraPosition(target, TOP.flat, 0, TOP.distance));
     cam.zoom = fit;
     cam.lookAt(target);
     cam.updateProjectionMatrix();
@@ -112,6 +128,15 @@ function TopRig({ model, focus, resetKey, topCommands }: RigProps) {
     c.update();
     framed.current = elevation;
   }, [cam, elevation]);
+  // panning stays on the floor in focus and over the plot (the camera moves with the point it looks at)
+  const keep = () => {
+    const c = controls.current;
+    if (!cam || !c) return;
+    const want = clampTopTarget(c.target, model.footprint, framed.current ?? elevation);
+    if (want.distanceToSquared(c.target) < 1e-8) return;
+    cam.position.add(want.clone().sub(c.target));
+    c.target.copy(want);
+  };
   // the zoom limits follow the window
   useEffect(() => {
     if (!controls.current) return;
@@ -152,10 +177,11 @@ function TopRig({ model, focus, resetKey, topCommands }: RigProps) {
     <>
       <OrthographicCamera ref={setCam} makeDefault near={0.1} far={500} />
       {cam && (
-        <OrbitControls ref={controls} camera={cam} makeDefault screenSpacePanning zoomToCursor zoomSpeed={2} rotateSpeed={0.7}
+        // drag turns and tilts (Shift, Ctrl or ⌘ with it pans); panning slides along the floor, not up the screen
+        <OrbitControls ref={controls} camera={cam} makeDefault screenSpacePanning={false} zoomToCursor zoomSpeed={2} rotateSpeed={0.7}
           minPolarAngle={TOP.flat} maxPolarAngle={TOP.maxTilt} minZoom={fit * TOP.minZoom} maxZoom={fit * TOP.maxZoom}
-          mouseButtons={{ LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE }}
-          touches={{ ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE }} />
+          mouseButtons={{ LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN }}
+          touches={{ ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN }} onChange={keep} />
       )}
     </>
   );

@@ -52,10 +52,10 @@ previous model stays on screen marked "updating".
 | View | What it does |
 |---|---|
 | Exterior | Orbit / pan / zoom round the whole building, framed from the road |
-| Top | One floor at a time (the floor picker on the view, or the floor bar), orthographic, walls cut at 1.4 m. Starts straight down with north up; drag to pan, scroll to zoom to the pointer (½× to 16× the fitted plan), right-drag to turn and tilt (up to 80°), or the on-screen buttons: zoom in / out, turn 90° either way, **3D** (tilt 55°) and **2D** (straight down). Another floor keeps the zoom, turn and tilt; Reset frames the plot north up again |
+| Top | One floor at a time (the floor picker on the view, or the floor bar), orthographic, walls cut at 1.4 m. Starts straight down with north up; drag to turn and tilt (up to 65°, so it stays a view from above), right-drag, Shift+drag or two fingers to pan along the floor (kept over the plot), scroll to zoom to the pointer (½× to 16× the fitted plan), or the on-screen buttons: zoom in / out, turn 90° either way, **3D** (tilt 55°), **2D** (straight down) and a tag to show or hide the room names and sizes. Only the floor in focus is drawn, without the neighbours' houses (they would stand over it when tilted); the haze is counted from the camera's 60 m height, so the plan is never washed out. Another floor keeps the zoom, turn and tilt; Reset frames the plot north up again |
 | Interior | Standing in the corner of a room with the most room round it, a wide 62° lens as interior photographs use: drag to look round *in place* (the camera never leaves the room), scroll to zoom the lens. Clicking around highlights rooms without moving you; **Go to** moves you to another room |
 | Cutaway | Floors above the focus hidden, its walls cut at 1.2 m, roof and ceilings off |
-| Character | Third person: a Kenney Mini Characters figure (CC0, 1.3 m: its cartoon proportions made it door-sized at 1.7 m; idle / walk / run clips) walks the same routes as Walk: walls, furniture, doorways, stairs, Go to, the lift and the E key. W A S D move relative to the camera, ← → turn the camera, Shift runs, drag orbits round the character, scroll zooms (1.4–7 m). The camera comes in front of walls and furniture, rises to look past the head in tight spots, stays under the ceiling and fades the character when right behind it (`CharacterRig.tsx`). Exit walkthrough leaves it |
+| Character | Third person: a Kenney Mini Characters figure (CC0, 1.3 m: its cartoon proportions made it door-sized at 1.7 m; idle / walk / run clips) walks the same routes as Walk: walls, furniture, doorways, stairs, Go to, the lift and the E key. W A S D move relative to the camera, ← → turn the camera, Shift runs. Seen from above at an angle (a three-quarter view, about 50° down from 8 m back): the floor it walks on is opened up as in the cutaway (walls cut at 1.2 m, no ceilings, the floors above hidden, `navigation.cutsOpen`), and a neighbour's house between the camera and the character is hidden. Drag orbits round the character (32°–75° down), scroll zooms (3.5–16 m) (`CharacterRig.tsx`). Exit walkthrough leaves it |
 | Walk | First person: drag to look round (no mouse capture), W A S D / arrows to walk, Q E or ← → to turn, Shift faster, on-screen arrows for touch. Walls, furniture, cars, trunks and the compound wall stop you; doorways let you through. You start just inside the front door; outside, the eye steps down to the garden. On the stairs an **Up / Down** button takes you to the next floor's stair landing; the room you are in is shown top left |
 
 **Go to** (any view): the front (road side), back, left or right of the building with its compass direction, the
@@ -324,6 +324,10 @@ and the sky procedurally, so the view never waits on a download.
 
 ## Changelog
 
+* **Top and Character views:** the Top view is no longer washed out (the haze started below its camera); drag
+  turns and tilts it, right-drag or Shift+drag pans it along the floor and over the plot, the tilt stops at 65°, the
+  neighbours' houses are left out, and a button on it shows or hides the room labels. Character mode is a
+  three-quarter view from above on its floor opened up like the cutaway. Tests: `viewer3d-ui`, `character-walk`.
 * **Unapplied previews:** the page asks before a finish or theme preview is dropped (another object, tab, scope or
   row); the Selected tab's *Apply to* bar is pinned in view; the panel no longer scrolls sideways (an edge
   tooltip) and the page fits under the header without a scrollbar. Test: `selected-tree`.

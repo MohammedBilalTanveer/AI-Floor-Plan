@@ -53,6 +53,28 @@ describe("view modes", () => {
     expect([...visibleStoreys(model, "top", 1)]).toEqual([0, 1]);
   });
 
+  it("opens up the character's floor (seen from above at an angle) as the cutaway does, and the Top view's", async () => {
+    const { cutsOpen, cutHeight } = await import("../features/viewer3d/navigation");
+    expect((["exterior", "top", "interior", "cutaway", "walk", "character"] as const).filter(cutsOpen)).toEqual(["top", "cutaway", "character"]);
+    // the walker sees from eye level: nothing above is taken away
+    expect([...visibleStoreys(model, "walk", 0)]).toEqual([0, 1]);
+    expect([...visibleStoreys(model, "character", 0)]).toEqual([0]);
+    expect(cutHeight("character")).toBeLessThan(1.5);
+  });
+
+  it("keeps the Top view on the floor in focus and over the plot when panned", async () => {
+    const THREE = await import("three");
+    const { clampTopTarget, TOP } = await import("../features/viewer3d/CameraRigs");
+    const fp = [0, 0, 10, 12] as const;
+    const far = clampTopTarget(new THREE.Vector3(80, 9, -50), fp, 3.2);
+    expect([far.x, far.y, far.z]).toEqual([14, 3.2, -4]);
+    const inside = clampTopTarget(new THREE.Vector3(5, 0, 6), fp, 3.2);
+    expect([inside.x, inside.y, inside.z]).toEqual([5, 3.2, 6]);
+    // tilted, it still looks down on the floor: never round towards side-on
+    expect(TOP.maxTilt).toBeLessThanOrEqual((70 * Math.PI) / 180);
+    expect(TOP.tilted).toBeLessThanOrEqual(TOP.maxTilt);
+  });
+
   it("frames the building from the road, and a room from inside it", () => {
     const outside = framing(model, plan, "exterior", 0, null);
     expect(outside.position.x).toBeGreaterThan(outside.target.x); // the demo's road is to the east (+X)

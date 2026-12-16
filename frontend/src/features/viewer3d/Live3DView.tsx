@@ -5,7 +5,7 @@ import { PerformanceMonitor, SoftShadows } from "@react-three/drei";
 import { Canvas } from "@react-three/fiber";
 import { Bloom, EffectComposer, N8AO } from "@react-three/postprocessing";
 import {
-  ArrowUpDown, Bookmark, Box as BoxIcon, Camera, ChevronsDown, ChevronsUp, Download, Eye, Footprints, LogOut, Map as MapIcon, MapPin, Maximize2, Minimize2, Moon, MoreHorizontal, Palette, PersonStanding, RotateCcw, RotateCw, Scissors, Sofa, SquareDashed, Sun as SunIcon, X, ZoomIn, ZoomOut,
+  ArrowUpDown, Bookmark, Box as BoxIcon, Camera, ChevronsDown, ChevronsUp, Download, Eye, Footprints, LogOut, Map as MapIcon, MapPin, Maximize2, Minimize2, Moon, MoreHorizontal, Palette, PersonStanding, RotateCcw, RotateCw, Scissors, Sofa, SquareDashed, Sun as SunIcon, Tag, X, ZoomIn, ZoomOut,
 } from "lucide-react";
 import { Component, type ReactNode, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { NeutralToneMapping } from "three";
@@ -26,7 +26,7 @@ import { makeResolver } from "./design/resolve";
 import type { SceneSelection } from "./identity";
 import { Minimap } from "./Minimap";
 import type { BuiltModel, Layer, RoomInfo } from "./model";
-import { liftArrival, liftLanding, onFoot, outsideSpot, roomSpot, sideCompass, type Side, type Spot, stairArrival, type View } from "./navigation";
+import { cutHeight, cutsOpen, liftArrival, liftLanding, onFoot, outsideSpot, roomSpot, sideCompass, type Side, type Spot, stairArrival, type View } from "./navigation";
 import { type PhotoProgress, PhotoRenderer, SnapshotNow } from "./Photo";
 import { applyRealism, weakDevice } from "./realism";
 import { withDoorModels } from "./doors";
@@ -70,11 +70,11 @@ export interface Live3DViewProps {
 
 const MODES: { value: Mode; label: string; icon: ReactNode; hint: string }[] = [
   { value: "exterior", label: "Exterior", icon: <BoxIcon className="h-3.5 w-3.5" />, hint: "Drag to orbit · right-drag to pan · scroll to zoom · Go to: any side" },
-  { value: "top", label: "Top", icon: <SquareDashed className="h-3.5 w-3.5" />, hint: "One floor from above · drag to pan · scroll to zoom where you point · right-drag (or the buttons) to turn and tilt" },
+  { value: "top", label: "Top", icon: <SquareDashed className="h-3.5 w-3.5" />, hint: "One floor from above · drag to turn and tilt · right-drag or Shift+drag to pan · scroll to zoom where you point" },
   { value: "interior", label: "Interior", icon: <Sofa className="h-3.5 w-3.5" />, hint: "Standing in a room · drag to look around · scroll to zoom · Go to: another room" },
   { value: "cutaway", label: "Cutaway", icon: <Scissors className="h-3.5 w-3.5" />, hint: "Floors above hidden, walls cut at 1.2 m · drag to orbit" },
   { value: "walk", label: "Walk", icon: <Footprints className="h-3.5 w-3.5" />, hint: "Drag to look around · W A S D or the joystick to walk · ← → to turn · E for the lift or stairs · Shift to run" },
-  { value: "character", label: "Character", icon: <PersonStanding className="h-3.5 w-3.5" />, hint: "Walk a character through the house · W A S D to walk · drag to turn the camera round it · scroll to zoom · Shift to run" },
+  { value: "character", label: "Character", icon: <PersonStanding className="h-3.5 w-3.5" />, hint: "Walk a character through the house, seen from above at an angle · W A S D to walk · drag to turn the camera round it · scroll to zoom · Shift to run" },
 ];
 
 const SIDES: Side[] = ["front", "back", "left", "right"];
@@ -281,9 +281,9 @@ function Viewer({
   // the model follows the plan revision; while a new one builds, the old one stays on screen
   const shown = useDeferredValue({ plan, revision });
   const updating = shown.revision !== revision || shown.plan !== plan;
-  const cutting = mode === "cutaway" || mode === "top";
+  const cutting = cutsOpen(mode);
   const model = useMemo(
-    () => buildModel(shown.plan, { cut: cutting ? { storey: focus, height: mode === "top" ? 1.4 : 1.2 } : null }),
+    () => buildModel(shown.plan, { cut: cutting ? { storey: focus, height: cutHeight(mode) } : null }),
     [shown.plan, cutting, focus, mode],
   );
   // the look: the design's theme style (else the style chosen here), its finishes resolved per part and storey;
@@ -782,11 +782,18 @@ function Viewer({
               <button type="button" onClick={() => top("zoom-in")} aria-label="Zoom in" title="Zoom in (or scroll where you want to look)" className="rounded-md p-1.5 hover:bg-sunken"><ZoomIn className="h-4 w-4" /></button>
               <button type="button" onClick={() => top("zoom-out")} aria-label="Zoom out" title="Zoom out" className="rounded-md p-1.5 hover:bg-sunken"><ZoomOut className="h-4 w-4" /></button>
               <span className="mx-1 border-t border-line" aria-hidden />
-              <button type="button" onClick={() => top("turn-left")} aria-label="Turn left 90°" title="Turn the plan 90° (or right-drag)" className="rounded-md p-1.5 hover:bg-sunken"><RotateCcw className="h-4 w-4" /></button>
+              <button type="button" onClick={() => top("turn-left")} aria-label="Turn left 90°" title="Turn the plan 90° (or drag sideways)" className="rounded-md p-1.5 hover:bg-sunken"><RotateCcw className="h-4 w-4" /></button>
               <button type="button" onClick={() => top("turn-right")} aria-label="Turn right 90°" title="Turn the plan 90° the other way" className="rounded-md p-1.5 hover:bg-sunken"><RotateCw className="h-4 w-4" /></button>
               <span className="mx-1 border-t border-line" aria-hidden />
-              <button type="button" onClick={() => top("tilt")} aria-label="Tilt to see in 3D" title="Tilt: see the floor's walls and furniture in 3D (or right-drag up and down)" className="rounded-md px-1.5 py-1 text-2xs font-semibold hover:bg-sunken">3D</button>
+              <button type="button" onClick={() => top("tilt")} aria-label="Tilt to see in 3D" title="Tilt: see the floor's walls and furniture in 3D (or drag up and down)" className="rounded-md px-1.5 py-1 text-2xs font-semibold hover:bg-sunken">3D</button>
               <button type="button" onClick={() => top("flat")} aria-label="Look straight down" title="Straight down, like the 2D plan" className="rounded-md px-1.5 py-1 text-2xs font-semibold hover:bg-sunken">2D</button>
+              <span className="mx-1 border-t border-line" aria-hidden />
+              <button type="button" onClick={() => toggle("labels")} aria-pressed={prefs.toggles.labels}
+                aria-label={prefs.toggles.labels ? "Hide room names and sizes" : "Show room names and sizes"}
+                title={prefs.toggles.labels ? "Hide the room names and sizes (also under Show)" : "Show the room names and sizes"}
+                className={cx("rounded-md p-1.5", prefs.toggles.labels ? "bg-accent-soft text-accent-ink hover:bg-accent-soft/80" : "text-muted hover:bg-sunken")}>
+                <Tag className="h-4 w-4" />
+              </button>
             </div>
           </>
         )}
