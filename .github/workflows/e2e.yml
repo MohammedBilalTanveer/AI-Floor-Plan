@@ -22,7 +22,10 @@ jobs:
     timeout-minutes: 30
     services:
       mongo:
-        image: mongo:7
+        # Docker's official mongo:7 (the same image digest), pulled from the AWS public mirror of Docker's official
+        # images: anonymous Docker Hub pulls from the runner can be refused ("authentication required"), which fails
+        # the job before any test runs
+        image: public.ecr.aws/docker/library/mongo:7
         ports: ["27017:27017"]
         options: >-
           --health-cmd "mongosh --quiet --eval 'db.runCommand({ ping: 1 })'"
