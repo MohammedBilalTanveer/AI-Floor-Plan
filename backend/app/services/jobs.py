@@ -43,6 +43,16 @@ def _past(settings: Settings) -> bool:
     """The job's time limit has passed (``Settings.job_deadline_at``)."""
     return bool(settings.job_deadline_at) and time.monotonic() > settings.job_deadline_at  # type: ignore[operator]
 
+
+def stats_summary(stats: dict) -> dict:
+    """The search counts for the job's log line. Every house type's statistics are not shaped alike (twin homes with
+    different programs keep theirs under "twin"), and a log line must never fail a job whose plans are already saved."""
+    floors = stats.get("floors")
+    if isinstance(floors, dict):
+        return {k: (v.get("valid_floor_layouts") if isinstance(v, dict) else v) for k, v in floors.items()}
+    return {k: v for k, v in stats.items() if k in ("twin", "apartment")}
+
+
 class JobManager:
     """Runs generation jobs on a bounded pool. Admission is limited three ways so the server degrades gracefully
     instead of exhausting its memory: at most ``max_concurrent_jobs`` run at once, at most ``max_queued_jobs`` wait
@@ -415,8 +425,7 @@ class JobManager:
                         "best_score": best.score.total, "candidates": len(outcome.candidates), "last_job_id": job_id})
                 except Exception:  # noqa: BLE001 - the job is complete and its plans are saved; the summary is a nicety
                     log.warning("job %s: project summary update failed: %s", job_id, traceback.format_exc())
-            log.info("job %s completed: %d candidates, stats=%s", job_id, len(summaries),
-                     {k: v_["valid_floor_layouts"] for k, v_ in outcome.stats["floors"].items()})
+            log.info("job %s completed: %d candidates, stats=%s", job_id, len(summaries), stats_summary(outcome.stats))
             # (last: the project and the job are final by now)
             if self.s.ceiling_check and best_v.enabled and best_v.violations:
                 self._ceiling_note(job_id, norm, outcome.candidates[0], stages, cancel)

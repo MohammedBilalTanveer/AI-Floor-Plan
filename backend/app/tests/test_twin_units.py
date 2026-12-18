@@ -177,3 +177,15 @@ def test_an_edit_never_moves_the_other_home(planned):
     with pytest.raises(AppError) as e:
         apply_edit(c, MoveWall(type="move_wall", level=0, room_id=party.rooms[0], side=side, delta_mm=300))
     assert e.value.code.value == "EDIT_REJECTED"
+
+
+def test_a_twin_of_different_homes_completes_as_a_job():
+    """Full-coverage campaign F-001: twin homes with different programs keep their statistics under "twin" (no
+    "floors"), and the job's completed-log line read stats["floors"]: the plans were saved, then the job was marked
+    failed with INTERNAL_ERROR. The log line now reads every shape."""
+    from app.services.jobs import stats_summary
+
+    assert stats_summary({"twin": {"programs": "different", "configs": [], "valid": 3}}) == {
+        "twin": {"programs": "different", "configs": [], "valid": 3}}
+    assert stats_summary({"floors": {0: {"valid_floor_layouts": 7}}}) == {0: 7}
+    assert stats_summary({}) == {}

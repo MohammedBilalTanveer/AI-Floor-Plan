@@ -20,6 +20,9 @@ async function noSidewaysSpill(page: Page) {
 // Playwright's Chromium draws the 3D view on the CPU (SwiftShader): at 1920 x 1080 a frame can keep the page busy for
 // seconds, so a tab switch may take longer than the usual 15 s to show. The checks wait longer here instead.
 const slow = expect.configure({ timeout: 45_000 });
+// The theme picture's decode check runs on the page's main thread, which the CPU-drawn 1920 view starved for well over
+// 45 s on CI while the plan-generation spec ran beside it (it passes in seconds alone): it gets the test's own margin.
+const slowest = expect.configure({ timeout: 180_000 });
 
 for (const size of SIZES) {
   test.describe(size.name, () => {
@@ -58,7 +61,7 @@ for (const size of SIZES) {
       expect([200, 304], `${served.url()} was not served`).toContain(served.status());
       // ...and the card shows it. Each check needs the page's main thread, which the CPU-drawn 3D view can starve
       // for long stretches on a busy CI machine (beside the plan-generation spec), so this waits as long as the rest.
-      await slow.poll(() => picture.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0), { intervals: [1_000, 2_000, 5_000] }).toBe(true);
+      await slowest.poll(() => picture.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0), { intervals: [1_000, 2_000, 5_000] }).toBe(true);
 
       // Interior and Exterior: groups of real finishes
       await tabs.getByRole("tab", { name: /Interior/ }).click();
