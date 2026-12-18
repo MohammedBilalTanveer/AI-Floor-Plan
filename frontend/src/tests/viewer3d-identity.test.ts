@@ -71,10 +71,12 @@ describe("a click on a merged mesh resolves to the object, not just the room", (
       expect(part).toBe(walls.parts[k]);
       const sel = selectionOf(model, plan, part, 0);
       expect(sel.level).toBe(0);
-      // the columns and beams under the first floor where the parking is open share the outside walls' paint (and mesh)
-      if (part.id.startsWith("s0:col:") || part.id.startsWith("s0:beam:")) {
-        const col = part.id.startsWith("s0:col:");
-        expect(sel).toMatchObject({ kind: "facade", id: col ? "columns" : "beams", label: col ? "Columns" : "Beams" });
+      // the columns, beams and infill walls round the parking under the first floor share the outside walls' paint
+      // (and mesh)
+      const kind = (["col", "beam", "infill"] as const).find((k) => part.id.startsWith(`s0:${k}:`));
+      if (kind) {
+        const expected = { col: ["columns", "Columns"], beam: ["beams", "Beams"], infill: ["parkingWalls", "Parking walls"] }[kind];
+        expect(sel).toMatchObject({ kind: "facade", id: expected[0], label: expected[1] });
         structure += 1;
         continue;
       }

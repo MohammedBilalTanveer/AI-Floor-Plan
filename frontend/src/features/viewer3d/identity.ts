@@ -108,6 +108,8 @@ export function attachRefs(parts: Part[], plan: BuildingPlan) {
     else if (key === "slab") ref = { kind: "slab", id: "slab" };
     else if (key === "clad" || key === "fin") ref = { kind: "facade", id: key === "clad" ? "cladding" : "fins", component: key };
     else if (key === "col" || key === "beam") ref = { kind: "facade", id: key === "col" ? "columns" : "beams", component: key };
+    else if (key === "infill") ref = { kind: "facade", id: "parkingWalls", component: key };
+    else if (key === "pgate") ref = { kind: "facade", id: "parkingGate", component: rest[2] };
     else if (key === "carlift" || key === "lift") ref = { kind: "lift", id: key === "lift" ? rest[1] : "carlift", roomId: key === "lift" ? rest[1] : undefined };
     else if (key === "car") ref = { kind: "vehicle", id: `car${rest[2] ?? 0}@${rest[1]}`, roomId: rest[1] };
     else if (key === "furn") {
@@ -158,6 +160,9 @@ const KIND_WORDS: Record<string, string> = {
   site: "Site", slab: "Floor slab", plinth: "Plinth", lift: "Lift", vehicle: "Car", context: "Street", room: "Room",
 };
 
+/** The frame and enclosure of a parking under a floor (structure.ts). */
+const STRUCTURE_WORDS: Record<string, string> = { columns: "Columns", beams: "Beams", parkingWalls: "Parking walls", parkingGate: "Parking gate" };
+
 /** The selection a clicked part stands for, seen on ``storey``. */
 export function selectionOf(model: BuiltModel, plan: BuildingPlan, part: Part, storey: number): SceneSelection {
   const ref = part.ref ?? { kind: "facade" as TargetKind, id: part.id };
@@ -184,8 +189,8 @@ export function selectionOf(model: BuiltModel, plan: BuildingPlan, part: Part, s
     label = `${ITEM_WORDS[kind] ?? kind} · ${room(ref.roomId)?.name ?? ""}`.replace(/ · $/, "");
   } else if (ref.kind === "stair") {
     label = `Staircase · ${ref.component === "railing" ? "railing" : "steps"}`;
-  } else if (ref.kind === "facade" && (ref.id === "columns" || ref.id === "beams")) {
-    label = ref.id === "columns" ? "Columns" : "Beams";
+  } else if (ref.kind === "facade" && ref.id in STRUCTURE_WORDS) {
+    label = STRUCTURE_WORDS[ref.id];
   }
   return {
     kind: ref.kind, id: ref.id, component: ref.component, storey, level, roomId: ref.roomId ?? part.roomId, partId: part.id,

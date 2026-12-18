@@ -333,6 +333,11 @@ and the sky procedurally, so the view never waits on a download.
   and never in a parked car's lane, with a beam under the slab between them; walls carry it where they stand. Before,
   the floors above a stilt stood on the stair core alone and looked afloat. They take the outside walls' finish, are
   listed as Columns / Beams, stop a walker and are cut in a cutaway (`structure.ts`). Test: `stilt-structure`.
+* **A stilt parking closed in, with a gate:** a ground-floor parking under a floor is walled in on its outer sides
+  away from the road (infill walls between the columns, up to the beam, the outside walls' finish, "Parking walls").
+  Its road front keeps clear of columns, with a deeper beam over the opening and a two-leaf steel gate 2.1 m high
+  across it ("Parking gate"); where a front setback has a compound wall with its own gate, the parking's front stays
+  open behind it. 3D only: the 2D plan still shows the parking open. Test: `stilt-structure`.
 
 * **Phone layout:** the Customise sheet sits under the 3D view instead of over it, in three sizes (tabs only, half,
   nearly full) set by dragging or tapping its grip, and closes when dragged down; tabs are one line; the plan bar is

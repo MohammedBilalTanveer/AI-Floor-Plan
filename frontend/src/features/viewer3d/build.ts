@@ -13,7 +13,7 @@ import {
 } from "./model";
 import { edgeStrips, freeSpans, fromRect, intersect, type R, subtract } from "./rects";
 import { stairGuard, stairHole, stairParts, stairWalk } from "./stairs";
-import { BEAM_DEPTH, openFrame } from "./structure";
+import { BEAM_DEPTH, DEEP_BEAM, openFrame } from "./structure";
 
 export interface BuildOptions {
   /** cutaway: this storey's walls stop ``height`` metres above its floor (the viewer hides what is above) */
@@ -94,6 +94,10 @@ export function buildModel(plan: BuildingPlan, opts: BuildOptions = {}): BuiltMo
   };
 
   const cutTopOf = (storey: number) => (cut && cut.storey === storey ? storey * H.storey + cut.height : Infinity);
+  // the site draws a compound wall with gates on the road side where the setback leaves room for one (siteParts)
+  const plotR: R = { x0: 0, y0: 0, x1: plan.plot.width_x_mm, y1: plan.plot.depth_y_mm };
+  const frontSetback = { south: fp.y0 - plotR.y0, north: plotR.y1 - fp.y1, west: fp.x0 - plotR.x0, east: plotR.x1 - fp.x1 }[plan.plot.road_side] ?? 0;
+  const compoundFront = !plan.plot.outline_mm && frontSetback >= 600;
 
   for (const storey of sources) {
     const fl = floorAt(floors, storey)!;
@@ -220,7 +224,8 @@ export function buildModel(plan: BuildingPlan, opts: BuildOptions = {}): BuiltMo
     // ---------------------------------------------------------------- columns and beams under a slab over open space
     // (a stilt floor's parking: without them the floors above stand on the stair core alone and look afloat)
     const soffit = (storey + 1) * H.storey - H.slab;
-    const frame = openFrame(fl, storey, fp, subtract(fp, above), plan.plot.road_side);
+    // a stilt parking's front gets its own gate unless a compound wall with a gate already stands in front of it
+    const frame = openFrame(fl, storey, fp, subtract(fp, above), plan.plot.road_side, { gate: !compoundFront });
     frame.columns.forEach((c, i) => add({
       id: `s${storey}:col:${i}`, name: `${word}_Column_${i + 1}`, layer: "ext_wall", material: "plaster_exterior", storey, solid: true,
       box: rectBox(f, toRect(c), base, Math.min(soffit, cutTop)),
@@ -231,6 +236,18 @@ export function buildModel(plan: BuildingPlan, opts: BuildOptions = {}): BuiltMo
         box: rectBox(f, toRect(b), soffit - BEAM_DEPTH, soffit),
       }));
     }
+    if (soffit - DEEP_BEAM < cutTop) {
+      frame.deepBeams.forEach((b, i) => add({
+        id: `s${storey}:beam:front${i}`, name: `${word}_FrontBeam_${i + 1}`, layer: "ext_wall", material: "plaster_exterior", storey,
+        box: rectBox(f, toRect(b), soffit - DEEP_BEAM, soffit),
+      }));
+    }
+    // the parking's back and sides, closed in between the columns up to the beam
+    frame.infill.forEach((w, i) => add({
+      id: `s${storey}:infill:${i}`, name: `${word}_ParkingWall_${i + 1}`, layer: "ext_wall", material: "plaster_exterior", storey,
+      solid: true, box: rectBox(f, toRect(w), base, Math.min(soffit - BEAM_DEPTH, cutTop)),
+    }));
+    frame.gates.forEach((g, gi) => parkingGate(add, f, g.r, g.along, base, storey, word, gi, cutTop));
 
     // ---------------------------------------------------------------- stairs, terraces, furniture
     for (const st of [fl.stair, ...(fl.extra_stairs ?? [])]) {
@@ -656,6 +673,40 @@ function wallFaces(room: RoomGeometry, fl: FloorPlan, t: number): R[] {
     }
   }
   return out;
+}
+
+const GATE_HEIGHT = 2.1;
+
+/** A large steel gate of two leaves across a stilt parking's road front: a frame of rails and stiles filled with
+ * upright bars, standing in the middle of ``strip`` (between the front columns) from ``base``, cut at ``cutTop``. */
+function parkingGate(add: (p: Part) => void, f: Frame, strip: R, along: "x" | "y", base: number, storey: number, word: string,
+  gi: number, cutTop = Infinity) {
+  const [a0, a1] = along === "x" ? [strip.x0, strip.x1] : [strip.y0, strip.y1];
+  const mid = along === "x" ? (strip.y0 + strip.y1) / 2 : (strip.x0 + strip.x1) / 2;
+  const top = base + GATE_HEIGHT;
+  const piece = (s0: number, s1: number, depth: number): R => (along === "x"
+    ? { x0: s0, x1: s1, y0: mid - depth / 2, y1: mid + depth / 2 } : { x0: mid - depth / 2, x1: mid + depth / 2, y0: s0, y1: s1 });
+  const part = (label: string, r: R, y0: number, y1: number) => {
+    const hi = Math.min(y1, cutTop);
+    if (hi - y0 < 0.01) return;
+    add({ id: `s${storey}:pgate:${gi}:${label}`, name: `${word}_ParkingGate_${gi + 1}_${label}`, layer: "ext_wall", material: "aluminium_dark",
+      storey, box: rectBox(f, toRect(r), y0, hi) });
+  };
+  // rails along the whole opening, low, middle and top
+  part("RailLow", piece(a0, a1, 50), base + 0.08, base + 0.16);
+  part("RailMid", piece(a0, a1, 50), base + 1.0, base + 1.06);
+  part("RailTop", piece(a0, a1, 50), top - 0.08, top);
+  // a stile at each end and where the two leaves meet
+  const centre = (a0 + a1) / 2;
+  for (const [k, at] of [a0 + 35, centre, a1 - 35].entries()) part(`Stile${k + 1}`, piece(at - 35, at + 35, 60), base, top);
+  // upright bars, about every 115 mm, in each leaf
+  for (const [leaf, [l0, l1]] of [[a0 + 70, centre - 35], [centre + 35, a1 - 70]].entries()) {
+    const n = Math.floor((l1 - l0) / 115);
+    for (let k = 1; k < n; k++) {
+      const at = l0 + ((l1 - l0) * k) / n;
+      part(`Leaf${leaf + 1}_Bar${k}`, piece(at - 10, at + 10, 20), base + 0.16, top - 0.08);
+    }
+  }
 }
 
 /** Lawn, the roads, a compound wall with a gate on the main road, and paths to the door and the parking. */
