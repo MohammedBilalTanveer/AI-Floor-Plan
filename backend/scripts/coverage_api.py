@@ -149,7 +149,7 @@ def main() -> None:
                 e.text[:200])
             v1 = c.get(f"/api/v1/plans/{first_plan}?version={plan['version']}")
             rec("persist.version_retrieval", v1.status_code == 200 and v1.json().get("version") == plan["version"])
-            stale = c.post(f"/api/v1/plans/{first_plan}/edits", json={"base_version": plan["version"], "command": {
+            stale = c.post(f"/api/v1/plans/{first_plan}/edits", json={"base_version": plan["version"], "expect_latest": True, "command": {
                 "type": "rename_room", "level": plan["candidate"]["plan"]["floors"][0]["level"], "room_id": room["id"],
                 "name": "Stale"}})
             rec("persist.stale_edit_conflict", stale.status_code == 409, f"{stale.status_code}")
