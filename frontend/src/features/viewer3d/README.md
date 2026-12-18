@@ -313,8 +313,10 @@ and the sky procedurally, so the view never waits on a download.
 
 ## Limits (honest)
 
-* Concept visualisation only: no structure (columns, beams, foundations), services, finishes schedule or
-  code checks. Furniture and cars are indicative and never authoritative.
+* Concept visualisation only: no structural design (foundations, sizes or reinforcement), services, finishes
+  schedule or code checks. The columns and beams under a slab over open space are indicative (300 mm columns at
+  most 4.5 m apart, 230 x 380 mm beams), drawn so the floors above do not look afloat. Furniture and cars are
+  indicative and never authoritative.
 * Walls, rooms and openings are rectangles (the planner's geometry); there are no sloped roofs, curved walls
   or railings other than the stair's glass balustrade and the parapets.
 * Windows (and doors in Standard mode) are parametric boxes; the furniture models are a fixed catalogue.
@@ -325,6 +327,12 @@ and the sky procedurally, so the view never waits on a download.
   from one point, and the floor mirror covers the floor of the room you are in, one room at a time.
 
 ## Changelog
+
+* **Columns under open floors:** a slab over open space (a stilt floor's parking, parking under a floor, a terrace
+  with a floor over it) stands on columns at the open area's corners and along its open sides, at most 4.5 m apart
+  and never in a parked car's lane, with a beam under the slab between them; walls carry it where they stand. Before,
+  the floors above a stilt stood on the stair core alone and looked afloat. They take the outside walls' finish, are
+  listed as Columns / Beams, stop a walker and are cut in a cutaway (`structure.ts`). Test: `stilt-structure`.
 
 * **Phone layout:** the Customise sheet sits under the 3D view instead of over it, in three sizes (tabs only, half,
   nearly full) set by dragging or tapping its grip, and closes when dragged down; tabs are one line; the plan bar is

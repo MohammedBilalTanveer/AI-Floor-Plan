@@ -13,6 +13,7 @@ import {
 } from "./model";
 import { edgeStrips, freeSpans, fromRect, intersect, type R, subtract } from "./rects";
 import { stairGuard, stairHole, stairParts, stairWalk } from "./stairs";
+import { BEAM_DEPTH, openFrame } from "./structure";
 
 export interface BuildOptions {
   /** cutaway: this storey's walls stop ``height`` metres above its floor (the viewer hides what is above) */
@@ -215,6 +216,21 @@ export function buildModel(plan: BuildingPlan, opts: BuildOptions = {}): BuiltMo
       for (const o of ops) openingParts(add, f, H, w, o, rooms, storey, elev, word, cutTop, ground, onFront(w, front));
     });
     storeyFacade(add, f, H, fl, storey, elev, front, bay, cutTop, upward(fl.level));
+
+    // ---------------------------------------------------------------- columns and beams under a slab over open space
+    // (a stilt floor's parking: without them the floors above stand on the stair core alone and look afloat)
+    const soffit = (storey + 1) * H.storey - H.slab;
+    const frame = openFrame(fl, storey, fp, subtract(fp, above), plan.plot.road_side);
+    frame.columns.forEach((c, i) => add({
+      id: `s${storey}:col:${i}`, name: `${word}_Column_${i + 1}`, layer: "ext_wall", material: "plaster_exterior", storey, solid: true,
+      box: rectBox(f, toRect(c), base, Math.min(soffit, cutTop)),
+    }));
+    if (soffit - BEAM_DEPTH < cutTop) {
+      frame.beams.forEach((b, i) => add({
+        id: `s${storey}:beam:${i}`, name: `${word}_Beam_${i + 1}`, layer: "ext_wall", material: "plaster_exterior", storey,
+        box: rectBox(f, toRect(b), soffit - BEAM_DEPTH, soffit),
+      }));
+    }
 
     // ---------------------------------------------------------------- stairs, terraces, furniture
     for (const st of [fl.stair, ...(fl.extra_stairs ?? [])]) {

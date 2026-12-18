@@ -65,14 +65,23 @@ describe("a click on a merged mesh resolves to the object, not just the room", (
     // the first triangle of each part in the merged mesh
     const firstTri = new Map<number, number>();
     walls.triPart.forEach((part, tri) => { if (!firstTri.has(part)) firstTri.set(part, tri); });
+    let structure = 0;
     for (const [k, tri] of firstTri) {
       const part = partAt(walls, tri)!;
       expect(part).toBe(walls.parts[k]);
       const sel = selectionOf(model, plan, part, 0);
+      expect(sel.level).toBe(0);
+      // the columns and beams under the first floor where the parking is open share the outside walls' paint (and mesh)
+      if (part.id.startsWith("s0:col:") || part.id.startsWith("s0:beam:")) {
+        const col = part.id.startsWith("s0:col:");
+        expect(sel).toMatchObject({ kind: "facade", id: col ? "columns" : "beams", label: col ? "Columns" : "Beams" });
+        structure += 1;
+        continue;
+      }
       expect(sel.kind).toBe("wall");
       expect(ground.walls.some((w) => w.id === sel.id)).toBe(true);
-      expect(sel.level).toBe(0);
     }
+    expect(structure).toBeLessThan(firstTri.size); // the mesh is still mostly the walls themselves
   });
 
   it("selects a door's leaf as that door, and finds every piece of it again", () => {

@@ -816,11 +816,7 @@ function cars(room: RoomGeometry, f: Frame, H: Heights, storey: number, roadSide
   lift: { x: number; y: number; w: number; h: number } | null) {
   // a ground-floor parking area is paved at the ground outside (no plinth under it); with a basement it is a floor
   const base = storey === 0 && !lift ? -H.plinth + 0.012 : storey * H.storey + 0.012;
-  // below ground, the 2D sheet's bays along a drive aisle; none in the area beyond the stair core (two-wheelers)
-  const bays = storey < 0
-    ? (lift && !overlaps(room.clear, lift) ? [] : basementBays(room.clear, lift))
-    : carBays(room.rect, roadSide);
-  bays.forEach((b, i) => {
+  parkedBays(room, storey, roadSide, lift).forEach((b, i) => {
     const longX = b.w >= b.h;
     const L = Math.min(4300, (longX ? b.w : b.h) * 0.85);
     const W = Math.min(1800, (longX ? b.h : b.w) * 0.66);
@@ -845,6 +841,22 @@ function cars(room: RoomGeometry, f: Frame, H: Heights, storey: number, roadSide
       add(rect(660, 220, dl * L * 0.32, dw * (W / 2 - 90)), 0, 0.66, "tyre", `Wheel${dl}${dw}`, { kind: "cyl", axis });
     }
   });
+}
+
+/** The bays a parking area's cars stand in (plan mm): below ground the 2D sheet's bays along a drive aisle, none in
+ * the area beyond the stair core (two-wheelers); above it side by side along the road. */
+export function parkedBays(room: RoomGeometry, storey: number, roadSide: string, lift: Box2 | null): Box2[] {
+  return storey < 0
+    ? (lift && !overlaps(room.clear, lift) ? [] : basementBays(room.clear, lift))
+    : carBays(room.rect, roadSide);
+}
+
+/** A car's lane in its bay (plan mm): its body's width, padded, the bay's whole length (it drives in and out along
+ * it), so nothing built may stand there. */
+export function carLane(b: Box2, pad = 120): Box2 {
+  const longX = b.w >= b.h;
+  const W = Math.min(1800, (longX ? b.h : b.w) * 0.66) + 2 * pad;
+  return longX ? { x: b.x, y: b.y + (b.h - W) / 2, w: b.w, h: W } : { x: b.x + (b.w - W) / 2, y: b.y, w: W, h: b.h };
 }
 
 type Box2 = { x: number; y: number; w: number; h: number };

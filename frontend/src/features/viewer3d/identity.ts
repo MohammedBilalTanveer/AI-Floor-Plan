@@ -107,6 +107,7 @@ export function attachRefs(parts: Part[], plan: BuildingPlan) {
     else if (key === "plinth") ref = { kind: "plinth", id: "plinth" };
     else if (key === "slab") ref = { kind: "slab", id: "slab" };
     else if (key === "clad" || key === "fin") ref = { kind: "facade", id: key === "clad" ? "cladding" : "fins", component: key };
+    else if (key === "col" || key === "beam") ref = { kind: "facade", id: key === "col" ? "columns" : "beams", component: key };
     else if (key === "carlift" || key === "lift") ref = { kind: "lift", id: key === "lift" ? rest[1] : "carlift", roomId: key === "lift" ? rest[1] : undefined };
     else if (key === "car") ref = { kind: "vehicle", id: `car${rest[2] ?? 0}@${rest[1]}`, roomId: rest[1] };
     else if (key === "furn") {
@@ -183,6 +184,8 @@ export function selectionOf(model: BuiltModel, plan: BuildingPlan, part: Part, s
     label = `${ITEM_WORDS[kind] ?? kind} · ${room(ref.roomId)?.name ?? ""}`.replace(/ · $/, "");
   } else if (ref.kind === "stair") {
     label = `Staircase · ${ref.component === "railing" ? "railing" : "steps"}`;
+  } else if (ref.kind === "facade" && (ref.id === "columns" || ref.id === "beams")) {
+    label = ref.id === "columns" ? "Columns" : "Beams";
   }
   return {
     kind: ref.kind, id: ref.id, component: ref.component, storey, level, roomId: ref.roomId ?? part.roomId, partId: part.id,
