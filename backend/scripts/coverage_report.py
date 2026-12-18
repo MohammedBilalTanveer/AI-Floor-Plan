@@ -833,7 +833,7 @@ def build_workbook(d: Data, A: dict, meta: dict) -> tuple[list[Path], dict]:
     # extra: API / E2E / probes
     Hapi = ["Check", "Result", "Detail", "Seconds"]
     counts["API and Persistence"] = B.sheet("API and Persistence", Hapi,
-                                            ([a.get("name"), "PASS" if a.get("ok") else "FAIL", (a.get("detail") or "")[:800],
+                                            ([a.get("check") or a.get("name"), "PASS" if a.get("ok") else "FAIL", (a.get("detail") or "")[:800],
                                               a.get("seconds")] for a in d.api), status_col="Result", table=bool(d.api),
                                             widths={"Check": 50, "Detail": 90})
     He = ["Run", "Spec / journey", "Viewport / project", "Result", "Duration (s)", "Note"]

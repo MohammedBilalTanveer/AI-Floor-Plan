@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import tempfile
 import time
 from pathlib import Path
@@ -23,6 +24,9 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=str(ROOT / "docs" / "full-test-campaign" / "raw" / "api_results.jsonl"))
     a = ap.parse_args()
+    out_path = Path(a.out)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text("")
     import logging
 
     logging.disable(logging.WARNING)
@@ -40,6 +44,8 @@ def main() -> None:
 
     def rec(name: str, ok: bool, detail: str = "", seconds: float | None = None, **extra) -> None:
         results.append({"check": name, "ok": bool(ok), "detail": str(detail)[:400], "seconds": seconds, **extra})
+        with open(out_path, "a", encoding="utf-8") as fh:  # as it goes: the app's shutdown with jobs still queued
+            fh.write(json.dumps(results[-1]) + "\n")       # has crashed the interpreter (segfault) after the last check
         print(("PASS " if ok else "FAIL ") + name + (f" | {detail}" if detail and not ok else ""), flush=True)
 
     with TestClient(create_app(s)) as c:
@@ -198,10 +204,8 @@ def main() -> None:
         case = make_case("API", "X", 30, 40, "independent", ["1BHK"], vastu="V0")
         codes = [c.post("/api/v1/plans/generate", json={"requirements": case["input"]}).status_code for _ in range(4)]
         rec("api.rate_limit", 429 in codes, f"codes {codes}")
-    out = Path(a.out)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text("".join(json.dumps(r) + "\n" for r in results))
-    print(f"{sum(r['ok'] for r in results)}/{len(results)} API checks passed -> {out}")
+    print(f"{sum(r['ok'] for r in results)}/{len(results)} API checks passed -> {out_path}", flush=True)
+    os._exit(0)  # skip interpreter teardown with the in-process job threads still alive
 
 
 if __name__ == "__main__":
