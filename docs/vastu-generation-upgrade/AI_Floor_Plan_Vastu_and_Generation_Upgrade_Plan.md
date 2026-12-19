@@ -1238,3 +1238,61 @@ This upgrade is complete only when:
 - The Render production service was not used for exhaustive testing.
 
 **Final principle:** Build around the three anchors when they are physically achievable; when they are not, optimize the best real alternative and explain why. Do not improve the score by pretending an impossible external entrance exists.
+
+---
+
+## 25. Implementation status (updated after the first implementation pass)
+
+This section was added after implementation on branch `vastu-generation-upgrade` (local, not pushed; base `9252bae`).
+Everything above is the original specification and is kept unchanged. Evidence:
+- `IMPLEMENTATION_REPORT.md`, `BUG_REGISTER.md`, `BENCHMARK_REPORT.md`, `VASTU_FACING_ANALYSIS.md` and `evidence/`;
+- `../UPGRADE_IMPLEMENTATION_REPORT.md` (sections A–L).
+
+### 25.1 Phases
+
+| Phase | Status |
+|---|---|
+| 0 – Audit, hygiene, frozen baseline | **Completed** |
+| 1 – One default profile, anchor contract | **Completed** |
+| 2 – Facing-aware entrance | **Partial.** Frontage grade, cost, internal threshold and per-home entrances are done. The door-interval solver (§7.4) and generated foyer/passage variants (§7.3) are pending. |
+| 3 – Anchor-aware topology | **Completed for single-storey homes.** The multi-storey version is pending (F-013). |
+| 4 – Kitchen/master groups, multi-floor scoring | **Pending** |
+| 5 – Staircase-aware search, F-004 | **Partial:** 17 of 25 fixed with an end-of-chain wider search. Staircase-pocket enumeration is pending. |
+| 6 – Twins | **Mostly completed:** F-003 fixed; 30×40 explained; per-home entrances; both homes tested. F-012 is open. |
+| 7 – Ranking and selection | **Partial:** anchor-first for the default profile; legacy profiles record the trade-off. |
+| 8 – Campaign defects | **Partial:** F-011 and F-012 are open. |
+| 9 – AI guidance, API/UI messaging | **Partial:** API fields only. No UI display yet; AI guidance unchanged. |
+| 10 – Regression, benchmark, reports | **Completed for the frozen cohort**, with one gap: the full 14,319-case rerun and E2E were not run. |
+
+### 25.2 Updated technical decisions
+
+- **§6.2, anchor-first for every profile: rejected on evidence.** It was implemented, then reverted after 9 existing
+  tests showed real quality loss (for example, a west 30×45 ft plan fell from Vastu 75+ to 57.8). Legacy profiles keep
+  their ranking, and the lead option now states when another shown option meets more anchors. The default profile is
+  anchor-first.
+- **§9.2, F-004 search: a last resort, not a wider default budget.** The wider search (4× trees, capped at 960) runs
+  only at the end of the fallback chain, on multi-storey footprints at least 2:1 along the road. Widening every
+  wide-plot search from the start cost 2–4× runtime on plots that already planned.
+- **§5, anchor family: single storey only for now.** On several storeys, anchor-led ground floors led the stacking
+  and caused retries; two wide plots fell from 2 and 1 exact anchors to 0.
+
+### 25.3 New findings
+
+- **F-013:** see above and `BUG_REGISTER.md`.
+- **Two Vastu means:** the campaign mean (72.0) and `vastu_bench` (85.2) measure different populations and must not
+  be compared.
+- **Single-storey P95 runtime** rose 27–45 % (about +2 s), over the §18 target of 15 %. The east-facing NE entrance
+  rose from 57 % to 100 % on the cohort.
+
+### 25.4 Remaining implementation work, in priority order
+
+1. A multi-storey anchor family that carries the anchor ground floor's staircase into the upper-floor search, so it
+   no longer leads the stacking.
+2. Phase 4 group placement (multi-floor kitchen exact: 21 % against a target of ≥ 85 %).
+3. Staircase-pocket enumeration for the 8 remaining F-004 cases.
+4. Side-by-side apartment slots (F-011).
+5. Anchor family per twin half (F-012).
+6. A time bound on the anchor family (P95 target).
+7. UI display of the frontage grade, internal threshold and per-home entrances.
+8. The §7.3/§7.4 entrance geometry.
+9. A full campaign and E2E rerun before release.
