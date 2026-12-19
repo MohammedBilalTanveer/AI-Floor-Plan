@@ -10,6 +10,7 @@ Vastu flow (recommend -> accept -> compare -> reject -> feedback).
 """
 from __future__ import annotations
 
+import re
 import argparse
 import json
 import os
@@ -19,6 +20,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 
+
+
+TOKEN = re.compile(r"eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}(?:\.[A-Za-z0-9_-]*)?")
+
+
+def redact(text: str) -> str:
+    """Never record an access or refresh token (a signed JWT) in the campaign's evidence."""
+    return TOKEN.sub("<redacted token>", text)
 
 def main() -> None:
     ap = argparse.ArgumentParser()
@@ -43,7 +52,7 @@ def main() -> None:
     results: list[dict] = []
 
     def rec(name: str, ok: bool, detail: str = "", seconds: float | None = None, **extra) -> None:
-        results.append({"check": name, "ok": bool(ok), "detail": str(detail)[:400], "seconds": seconds, **extra})
+        results.append({"check": name, "ok": bool(ok), "detail": redact(str(detail))[:400], "seconds": seconds, **extra})
         with open(out_path, "a", encoding="utf-8") as fh:  # as it goes: the app's shutdown with jobs still queued
             fh.write(json.dumps(results[-1]) + "\n")       # has crashed the interpreter (segfault) after the last check
         print(("PASS " if ok else "FAIL ") + name + (f" | {detail}" if detail and not ok else ""), flush=True)

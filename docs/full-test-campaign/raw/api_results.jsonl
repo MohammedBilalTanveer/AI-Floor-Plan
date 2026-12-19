@@ -1,4 +1,4 @@
-{"check": "auth.signup", "ok": true, "detail": "{\"access_token\":\"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIzNDZmYWQ5NjRkNGQ0ZDg1OTdlYWUyMTkxMTJlYzNmYSIsImlhdCI6MTc5NzYyNzYxNCwibmJmIjoxNzk3NjI3NjE0LCJleHAiOjE3OTc2Mjg1MTQsImlzcyI6InBsYW53cmlnaH", "seconds": null}
+{"check": "auth.signup", "ok": true, "detail": "{\"access_token\":\"<redacted token>", "seconds": null}
 {"check": "health", "ok": true, "detail": "", "seconds": null}
 {"check": "capabilities.rules_provider", "ok": true, "detail": "{'provider': 'rules', 'available': False, 'model': None, 'chain': [], 'fallback': 'rules'}", "seconds": null}
 {"check": "job.independent G.state", "ok": true, "detail": "state completed want completed; None", "seconds": 4.6}
