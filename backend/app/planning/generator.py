@@ -1078,9 +1078,13 @@ class LayoutGenerator:
         """Anchor-first arrangements of a ground floor (planning/anchor_family.py): built around the NE entrance, SE
         kitchen and SW master bedroom, filtered by the same structural and access checks, the most promising solved
         first. They come on top of the usual search (``alternative``: never counted towards its early stop), so they
-        can only add plans. Only with Vastu on and a profile that ranks by the anchors, for one home on the floor."""
+        can only add plans. Only with Vastu on and a profile that ranks by the anchors, for one home on one storey.
+
+        Not yet for a building of several storeys: there the anchor-led ground floors lead the stacking, and on wide,
+        shallow plots the upper floors then failed to stack around their staircase. The fallbacks that followed cost
+        2-3x the time and twice ended with fewer exact anchors than without the family (BUG_REGISTER.md, F-013)."""
         prefs = self.req.preferences
-        if (level != 0 or not prefs.vastu_enabled or self.floor_use.get(level, "home") != "home"
+        if (level != 0 or n_floors != 1 or not prefs.vastu_enabled or self.floor_use.get(level, "home") != "home"
                 or self.entry_side != "front" or self.free_place):
             return []
         if not ranks_by_anchors(load_profile(prefs.vastu_profile)):

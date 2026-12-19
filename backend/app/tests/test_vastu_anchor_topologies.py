@@ -106,3 +106,18 @@ def test_category_e_a_detailed_profile_records_the_anchor_trade_off():
         assert any(x.startswith(ANCHOR_MODE_PREFIX) for x in lead.compromises)
     else:
         assert not any(r.startswith(ANCHOR_MODE_PREFIX) for r in lead.ranking)
+
+
+def test_the_anchor_family_is_for_a_single_storey_only():
+    """F-013: on several storeys the anchor-led ground floors led the stacking and cost exact anchors on wide plots."""
+    from app.planning.generator import FloorStats
+
+    v = validate_requirements(RequirementsInput.model_validate(_brief(29, 30, "north")))
+    gen = LayoutGenerator(v.normalized, settings())
+    rooms = list(v.normalized.floors[0].rooms)
+
+    def make_job(variant, count=True):
+        return variant, rooms, None
+
+    assert gen._anchor_jobs(0, rooms, 1, False, make_job, FloorStats(0))
+    assert gen._anchor_jobs(0, rooms, 2, False, make_job, FloorStats(0)) == []
