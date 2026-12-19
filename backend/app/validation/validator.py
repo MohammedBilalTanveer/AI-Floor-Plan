@@ -135,6 +135,15 @@ def validate_plan(plan: BuildingPlan, required_rooms: dict[int, list[str]] | Non
             else:
                 f.append(Finding(code="STAIR_ALIGNED", severity="pass", category="multi_floor",
                                  message="Staircase occupies the same position on every floor."))
+        # a basement car lift: the same platform in the basement and in the ground-floor parking above it
+        base_fl, ground_fl = next((x for x in floors if x.level == -1), None), next((x for x in floors if x.level == 0), None)
+        if base_fl is not None and ground_fl is not None and (base_fl.car_lift is not None or ground_fl.car_lift is not None):
+            a, b = base_fl.car_lift, ground_fl.car_lift
+            if a is None or b is None or max(abs(a.x - b.x), abs(a.y - b.y), abs(a.w - b.w), abs(a.h - b.h)) > 1:
+                f.append(Finding(code="CAR_LIFT_MISALIGNED", severity="fail", category="multi_floor",
+                                 message="The car lift is not at the same place in the basement and in the ground-floor "
+                                         "parking.",
+                                 suggestion="Regenerate the plan; the car lift must stand over the basement parking."))
         for lower, upper in zip(floors, floors[1:]):
             for v in [r for r in upper.rooms if r.type == "void"]:
                 below = lower.room(v.above) if v.above else None

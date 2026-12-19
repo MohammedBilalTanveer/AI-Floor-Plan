@@ -1764,6 +1764,8 @@ class LayoutGenerator:
             kept = {r.id for r in rooms}
             variant = dataclasses.replace(fc.variant, tree=tree,
                                           extra_rooms=[r for r in fc.variant.extra_rooms if r.id in kept])
+            # (the rebuilt floor keeps what was set on the stacked one: a basement car lift's platform, F-002)
+            floor = floor.model_copy(update={"car_lift": fc.floor.car_lift})
             out.append(dataclasses.replace(fc, variant=variant, rooms=rooms, cells_g=cells_g, floor=floor))
             changed = True
         return out if changed else None
@@ -1845,8 +1847,20 @@ class LayoutGenerator:
                 vastu = evaluate_vastu(plan, prefs.vastu_enabled, prefs.vastu_profile, prefs.vastu_strength)
                 out.append(assemble_candidate(plan, report, vastu, prefs, half.dropped_rooms, [TWIN_NOTES[mode]]))
         stats = {**half.stats, "twin": {"half_options": len(half.candidates), "valid": len(out)}}
-        return GenerationOutcome(select_final(out, self.s.max_candidates), None if out else half.infeasibility, stats,
-                                 half.dropped_rooms)
+        infeasible = None
+        if not out:
+            # (F-003) one home planned on its half, but no pair of homes passed the whole building's checks: say so,
+            # rather than ending with no plan and no explanation
+            infeasible = half.infeasibility or {
+                "code": "NO_FEASIBLE_LAYOUT",
+                "message": (f"Each home fits on its half of the plot ({len(half.candidates)} layout(s) found), but no "
+                            "pair of homes passed the whole building's checks once the party wall was placed between "
+                            "them (typically a room left without a window to the outside)."),
+                "suggestions": ["Try different homes (each planned on its own share of the frontage).",
+                                "Try without the lift, or with fewer rooms upstairs.",
+                                "A wider plot gives each home more outside wall for windows."],
+                "explained": [], "per_floor": []}
+        return GenerationOutcome(select_final(out, self.s.max_candidates), infeasible, stats, half.dropped_rooms)
 
     def _twin_widths(self) -> list[int]:
         """Home A's frontage options (grid units): the share asked for; otherwise one in proportion to what each home's
