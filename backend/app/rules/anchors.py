@@ -100,9 +100,13 @@ def _on_side(frame: Rect, x: float, y: float, side: str) -> tuple[float, float]:
     return {"north": (x, frame.y1), "south": (x, frame.y), "east": (frame.x1, y), "west": (frame.x, y)}[side]
 
 
-def entrance_anchor(plan: BuildingPlan, prof: dict, frame: Rect, general: VastuOutcome | None) -> EntranceAnchor:
+def entrance_anchor(plan: BuildingPlan, prof: dict, frame: Rect, general: VastuOutcome | None,
+                    unit: str | None = None) -> EntranceAnchor:
     """The building's main entrance against the target: the plot gate of an open stilt floor, else the ground floor's
-    main door. Flats' doors off a common lobby are unit entries, never the building's main entrance."""
+    main door. Flats' doors off a common lobby are unit entries, never the building's main entrance. With ``unit``:
+    that home's own front door (on whichever floor it is), in that home's frame ``frame``."""
+    if unit is not None:
+        return _unit_entrance(plan, prof, frame, unit)
     pol = anchor_policy(prof)["anchors"]["main_entrance"]
     target, secondary = pol["target"], pol.get("secondary", [])
     feasible, sides, intervals = target_access(plan, frame, target)
@@ -151,10 +155,17 @@ def entrance_anchor(plan: BuildingPlan, prof: dict, frame: Rect, general: VastuO
     elif not feasible:
         out.status = "infeasible"
         roads = " and ".join(acc_sides) or "no"
+        out.frontage_fallback = _frontage_fallback(prof, zone, out.good_pada, out.pada is not None)
+        fb = {"frontage_preferred": " On that frontage the door stands in a traditionally good pada (the best "
+                                    "fallback position).",
+              "frontage_acceptable": " On that frontage the door is outside the traditionally good padas but not in an "
+                                     "avoided zone.",
+              "frontage_poor": " On that frontage the door stands in an avoided zone."}.get(out.frontage_fallback or "", "")
         out.reason = (f"{where} The {ZONE_NAMES[target]} cannot hold the entrance on this plot: it is reached from the "
                       f"{roads} road{'s' if len(acc_sides) > 1 else ''} only, and the {ZONE_NAMES[target]} lies on the "
                       f"{' and '.join(ZONE_SIDES[target])} sides. Confirm a permitted north or east entrance (or a "
-                      f"side road there) to make it possible; until then this is a declared compromise, not a match.")
+                      f"side road there) to make it possible; until then this is a declared compromise, not a match."
+                      f"{fb}")
     elif zone in secondary:
         out.status = "compromise"
         out.reason = (f"{where} The {ZONE_NAMES[target]} target is reachable ({'; '.join(intervals)}), but the door "
@@ -162,7 +173,109 @@ def entrance_anchor(plan: BuildingPlan, prof: dict, frame: Rect, general: VastuO
     else:
         out.status = "not_met"
         out.reason = (f"{where} The {ZONE_NAMES[target]} target is reachable ({'; '.join(intervals)}) and was not met.")
+    if gf.gate is None:
+        _internal_threshold(out, plan, frame)
     return out
+
+
+def _unit_entrance(plan: BuildingPlan, prof: dict, frame: Rect, unit: str) -> EntranceAnchor:
+    """One home's front door in its own frame: a door on the road (a twin home: graded like a main entrance) or a door
+    off a common lobby or landing (a flat: its direction is reported, never as a road entrance)."""
+    pol = anchor_policy(prof)["anchors"]["main_entrance"]
+    target, secondary = pol["target"], pol.get("secondary", [])
+    acc_sides = accessible_sides(plan)
+    out = EntranceAnchor(scope="unit_entry_door", unit=unit, target_zone=target, accessible_sides=acc_sides)
+    for f in sorted(plan.floors, key=lambda x: (x.level < 0, x.level)):
+        rooms = {r.id: r for r in f.rooms}
+        mine = {rid for rid, r in rooms.items() if unit_of(r.unit) == unit}
+        door = next((o for o in f.openings if o.kind == "main_door" and len(o.rooms) == 1 and o.rooms[0] in mine), None)
+        lobby = None
+        if door is None:  # a flat: its door from a common lobby / landing into the home
+            door = next((o for o in f.openings if o.kind in ("door", "opening") and len(o.rooms) == 2
+                         and sum(x in mine for x in o.rooms) == 1
+                         and unit_of(rooms[next(x for x in o.rooms if x not in mine)].unit) == COMMON), None)
+            lobby = door
+        if door is None:
+            continue
+        x, y = door.center
+        out.level, out.opening_id, out.point_mm = f.level, door.id, (round(x, 1), round(y, 1))
+        zone = zone_of_point_in(frame, x, y) if lobby is not None else point_zone_on_edge_in(frame, x, y)
+        out.actual_zone = zone
+        if lobby is not None:
+            out.accessible_from_road = False
+            out.target_accessible = False
+            out.status = "infeasible"
+            out.reason = (f"Home {unit.upper()}'s front door opens off the common "
+                          f"{rooms[next(x for x in lobby.rooms if x not in mine)].name.lower()} on floor {f.level}, in the "
+                          f"{ZONE_NAMES[zone]} of the home. It is not on a road, so it is reported, not graded as an "
+                          f"entrance from the street.")
+            return out
+        side = edge_of_point_in(frame, x, y)
+        out.boundary_side = side
+        out.accessible_from_road = side in acc_sides
+        feasible, _, intervals = target_access(plan, frame, target)
+        out.target_accessible = feasible
+        table = prof.get("entrance_padas")
+        if table:
+            out.pada = pada_of_point(frame, x, y, side, table["count"])  # type: ignore[arg-type]
+            out.good_pada = out.pada in table["good"].get(side, [])
+        where = f"Home {unit.upper()}'s front door is on the {side} side, in the {ZONE_NAMES[zone]} of the home."
+        if zone == target and out.accessible_from_road:
+            out.status, out.exact_target_met = "exact", True
+            out.reason = f"{where} Exact {ZONE_NAMES[target]} target met."
+        elif not feasible:
+            out.status = "infeasible"
+            out.frontage_fallback = _frontage_fallback(prof, zone, out.good_pada, out.pada is not None)
+            out.reason = (f"{where} The home's {ZONE_NAMES[target]} is not on a road side, so its door cannot stand "
+                          f"there; this is a declared compromise, not a match.")
+        elif zone in secondary:
+            out.status = "compromise"
+            out.reason = f"{where} The {ZONE_NAMES[target]} is reachable ({'; '.join(intervals)}): a disclosed compromise."
+        else:
+            out.status = "not_met"
+            out.reason = f"{where} The {ZONE_NAMES[target]} is reachable ({'; '.join(intervals)}) and was not met."
+        return out
+    out.reason = f"No front door of Home {unit.upper()} was found."
+    return out
+
+
+def _frontage_fallback(prof: dict, zone: str, good_pada: bool, has_pada: bool) -> str:
+    """The door's quality on the only frontage it can use: a good pada, else outside the profile's avoided zones."""
+    rule = next((r for r in prof.get("rules", []) if r.get("applies_to") == "main_entrance"), {})
+    if zone in rule.get("avoid", []):
+        return "frontage_poor"
+    if has_pada and good_pada:
+        return "frontage_preferred"
+    return "frontage_acceptable"
+
+
+THRESHOLD_FROM = ("foyer", "lobby", "passage")
+
+
+def _internal_threshold(out: EntranceAnchor, plan: BuildingPlan, frame: Rect) -> None:
+    """Where an entrance foyer or lobby opens into the home: its opening into the living room (else the first room it
+    opens into that is not circulation). Measured separately from the external door and never graded as it."""
+    gf = plan.floor(0)
+    eid = gf.entrance_room_id if gf is not None else None
+    if not eid:
+        return
+    rooms = {r.id: r for r in gf.rooms}
+    first = rooms.get(eid)
+    if first is None or first.type not in THRESHOLD_FROM:
+        return
+    inner = [o for o in gf.openings if o.kind in ("door", "opening") and eid in o.rooms and len(o.rooms) == 2]
+    def into(o):
+        return rooms.get(next(x for x in o.rooms if x != eid))
+    inner = [o for o in inner if into(o) is not None and into(o).type not in THRESHOLD_FROM + ("staircase", "lift")]
+    if not inner:
+        return
+    best = min(inner, key=lambda o: (into(o).type != "living", o.id))
+    out.internal_threshold_opening_id = best.id
+    out.internal_threshold_zone = zone_of_point_in(frame, *best.center)
+    out.internal_threshold_into = into(best).name
+    out.reason += (f" Inside, the {first.name} opens into the {into(best).name} in the "
+                   f"{ZONE_NAMES[out.internal_threshold_zone]} of the house: an inner threshold, reported on its own and "
+                   f"never counted as the main entrance.")
 
 
 def capacity_share(room: Rect, zone: Rect) -> float:
@@ -277,7 +390,13 @@ def evaluate_anchors(plan: BuildingPlan, prof: dict, frames: dict[str | None, Re
             src = "inferred" if (source == "inferred" or getattr(r, "master_inferred", False) or r.id in home_masters) else "user"
             rep.rooms.append(room_anchor("master_bedroom", r, lvl, unit, frame, prof, src,
                                          general=_find(outcomes, "V-MASTER", r.id)))
-    items = [rep.entrance] + list(rep.rooms) if rep.entrance and rep.entrance.status != "not_evaluated" else list(rep.rooms)
+    if multi:
+        rep.unit_entrances = [entrance_anchor(plan, prof, frames.get(u) or building, None, unit=u) for u in homes]
+    entrances = [rep.entrance] if rep.entrance and rep.entrance.status != "not_evaluated" else []
+    road_doors = [e for e in rep.unit_entrances if e.boundary_side is not None]
+    if plan.house_type == "twin" and road_doors and len(road_doors) == len(rep.unit_entrances):
+        entrances = road_doors  # each twin home has its own door on the road: grade both, not one of them
+    items = entrances + list(rep.rooms)
     rep.total = len(items)
     rep.met = sum(1 for a in items if a.exact_target_met)
     rep.feasible = sum(1 for a in items if a.status != "infeasible")
@@ -288,6 +407,9 @@ def evaluate_anchors(plan: BuildingPlan, prof: dict, frames: dict[str | None, Re
             cost += 1.0
         elif a.status == "not_met":
             cost += 2.0
+        elif a.status == "infeasible" and isinstance(a, EntranceAnchor):
+            # a door that cannot reach its target still ranks by its frontage fallback: well below a compromise
+            cost += FRONTAGE_COST.get(a.frontage_fallback or "", 0.0)
         if isinstance(a, RoomAnchor) and not a.exact_target_met and a.required_share_pct > 0:
             cost += max(0.0, 1.0 - a.target_share_pct / a.required_share_pct)
     rep.deviation_cost = round(cost, 3)
@@ -303,6 +425,10 @@ def evaluate_anchors(plan: BuildingPlan, prof: dict, frames: dict[str | None, Re
             rep.conflicts.append(f"{a.room_name}: the {ZONE_NAMES[a.target_zone]} of this house holds at most "
                                  f"{a.capacity_share_pct:.0f}% of a room this size.")
     return rep
+
+
+# Deviation cost of an unreachable entrance's frontage position (a compromise costs 1.0, a missed anchor 2.0).
+FRONTAGE_COST = {"frontage_preferred": 0.0, "frontage_acceptable": 0.25, "frontage_poor": 0.5}
 
 
 def anchor_sort_key(rep: AnchorReport | None) -> tuple[int, float]:

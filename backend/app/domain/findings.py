@@ -104,6 +104,14 @@ class EntranceAnchor(BaseModel):
     status: AnchorStatus = "not_evaluated"
     exact_target_met: bool = False
     reason: str = ""
+    # When the target cannot be reached from any road (a south- or west-only plot): how good the door's position is on
+    # the frontage it must use. Never turns the status into exact; it only ranks doors on that frontage.
+    frontage_fallback: Literal["frontage_preferred", "frontage_acceptable", "frontage_poor"] | None = None
+    # The inner threshold from an entrance foyer or lobby into the home, measured separately from the external door.
+    # Reported only: it never changes the entrance's status (an inner opening is not an external NE entrance).
+    internal_threshold_opening_id: str | None = None
+    internal_threshold_zone: str | None = None
+    internal_threshold_into: str | None = None
 
 
 class RoomAnchor(BaseModel):
@@ -143,6 +151,9 @@ class AnchorReport(BaseModel):
     ranking_active: bool = False  # the active profile ranks plans anchor-first (vastu-planwright-priority)
     frame: dict | None = None  # the zone frame the anchors were measured in (world mm), for overlays and exports
     entrance: EntranceAnchor | None = None
+    # each home's own front door, measured in that home's frame (twin homes, flats): a twin's two road doors replace
+    # the building entrance in the counts; a flat's door off a common lobby is reported only
+    unit_entrances: list[EntranceAnchor] = Field(default_factory=list)
     rooms: list[RoomAnchor] = Field(default_factory=list)
     met: int = 0  # anchors met exactly
     feasible: int = 0  # anchors that can be met at all on this plot (inaccessible targets excluded)

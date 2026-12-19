@@ -50,7 +50,16 @@ def _anchors(c: Candidate) -> dict:
     if a.entrance is not None and a.entrance.status != "not_evaluated":  # type: ignore[union-attr]
         e = a.entrance  # type: ignore[union-attr]
         items.append({"anchor": "main_entrance", "label": "Main entrance", "target": e.target_zone,
-                      "actual": e.actual_zone, "status": e.status, "reason": e.reason})
+                      "actual": e.actual_zone, "status": e.status, "reason": e.reason,
+                      **({"frontage_fallback": e.frontage_fallback} if e.frontage_fallback else {}),
+                      **({"internal_threshold_zone": e.internal_threshold_zone,
+                          "internal_threshold_into": e.internal_threshold_into} if e.internal_threshold_zone else {})})
+    for e in a.unit_entrances:  # type: ignore[union-attr]
+        if e.status != "not_evaluated":
+            items.append({"anchor": "main_entrance", "label": f"Home {(e.unit or '').upper()} entrance",
+                          "target": e.target_zone, "actual": e.actual_zone, "status": e.status, "reason": e.reason,
+                          "level": e.level, "unit": e.unit,
+                          **({"frontage_fallback": e.frontage_fallback} if e.frontage_fallback else {})})
     for r in a.rooms:  # type: ignore[union-attr]
         items.append({"anchor": r.anchor, "label": r.room_name, "target": r.target_zone, "actual": r.dominant_zone,
                       "share_pct": round(r.target_share_pct), "status": r.status, "reason": r.reason, "level": r.level,

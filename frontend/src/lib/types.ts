@@ -385,6 +385,12 @@ export interface AnchorItem {
   anchor: "main_entrance" | "kitchen" | "master_bedroom";
   label: string; target: string; actual: string | null; status: AnchorStatus; reason?: string | null;
   share_pct?: number; level?: number; inferred?: boolean;
+  /** Unreachable entrance target: how good the door's position is on the frontage it must use. */
+  frontage_fallback?: "frontage_preferred" | "frontage_acceptable" | "frontage_poor";
+  /** Inner threshold from an entrance foyer or lobby; reported only, never the main entrance. */
+  internal_threshold_zone?: string; internal_threshold_into?: string;
+  /** A home's own entrance (twin homes, flats). */
+  unit?: string;
 }
 export interface AnchorSummary {
   label: AnchorLabel; met: number; total: number; feasible: number; ranking_active: boolean;
