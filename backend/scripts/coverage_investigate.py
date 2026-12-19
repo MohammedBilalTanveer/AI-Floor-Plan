@@ -126,6 +126,21 @@ def classify_failure(ev: dict, case: dict) -> tuple[str, str, str]:
         return ("Test expectation (engine correct)", reason[:300],
                 "None in the engine: it rejects a home below the documented minimum width; the campaign's "
                 "expectation model was optimistic.")
+    if "engine answered invalid" in low and "too small (minimum" in low:
+        return ("Test expectation (engine correct)", reason[:300],
+                "None in the engine: the setbacks leave a footprint below the documented minimum side; the campaign "
+                "expected a borderline plan.")
+    if "engine answered needs_clarification" in low and "which rooms do you want on" in low:
+        return ("Test expectation (engine correct)", reason[:300],
+                "None in the engine: the campaign brief asked for more floors than it gave room programs for, and the "
+                "engine correctly asks which rooms go on the missing floor.")
+    if ("no plan and no explanation" in orig.lower() and case.get("house_type") == "twin"
+            and iso.get("status") == "EXPECTED_INFEASIBLE"):
+        return ("Final validation",
+                "F-003: half plans are found, every joined twin fails validation (windows on the party-wall side); "
+                "originally with no infeasibility report. Re-run on the fixed code it now returns an explained "
+                "NO_FEASIBLE_LAYOUT",
+                "(b) done: an explained NO_FEASIBLE_LAYOUT. (a) open: plan the half with its party-wall side closed.")
     if not ev["reproducible"]:
         return ("Search budget exhaustion" if ev.get("original_status") == "TIMEOUT" else "API/job handling",
                 f"not reproduced alone ({ev['original_status']} -> {iso.get('status')}): load / time dependent",
@@ -331,7 +346,8 @@ def main() -> None:
     if a.what == "failures":
         done = {x["case_id"] for x in [json.loads(l) for l in (ev_dir / "investigation.jsonl").read_text().splitlines()]} \
             if (ev_dir / "investigation.jsonl").exists() else set()
-        rows = {r["case_id"]: r for r in _load("results") if r.get("status") in ("FAIL", "ERROR", "TIMEOUT")}
+        last = {r["case_id"]: r for r in _load("results")}  # a case's last run decides
+        rows = {k: r for k, r in last.items() if r.get("status") in ("FAIL", "ERROR", "TIMEOUT")}
         todo = [r for cid, r in rows.items() if cid not in done and cid in reg]
         # one per (house type, category, first words of the reason) first, then the rest
         seen, first, rest = set(), [], []
