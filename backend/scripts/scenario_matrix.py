@@ -416,6 +416,7 @@ def main() -> None:
         lines.append(f"| {'✅' if r['ok'] else '❌'} | {r['name']} | {r['expect']} | {r['outcome']} | {r['options']} | "
                      f"{r['seconds']} s | {r['notes'].replace('|', '/')} |")
     if not a.only:
+        OUT.parent.mkdir(parents=True, exist_ok=True)
         OUT.write_text("\n".join(lines) + "\n", encoding="utf-8")
     if a.json:
         Path(a.json).write_text(json.dumps({"total_seconds": round(total, 1), "results": results}, indent=1), encoding="utf-8")

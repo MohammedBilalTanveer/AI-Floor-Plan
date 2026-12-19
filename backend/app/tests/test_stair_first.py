@@ -17,7 +17,8 @@ DUPLEX = "30x50 G+1 duplex+park"
 
 
 def _norm(name: str, facing: str):
-    return validate_requirements(RequirementsInput.model_validate(VB.request(name, facing))).normalized
+    # (vastu-common: the profile the staircase-first search was measured with)
+    return validate_requirements(RequirementsInput.model_validate(VB.request(name, facing, "vastu-common"))).normalized
 
 
 def _rule():

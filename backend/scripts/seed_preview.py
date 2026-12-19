@@ -64,7 +64,8 @@ def brief_for(seed: Seed, front_ft: float, depth_ft: float, setbacks: tuple[floa
             "building": {"floors": n, "parking": "parking" in {role_type(x) for x in tree_roles(seed.tree)},
                          "house_type": "duplex" if n > 1 else "independent"},
             "floors": [{"level": i, "rooms": rooms} for i, rooms in enumerate(floors)],
-            "preferences": {"vastu_enabled": True, "vastu_strength": strength}}
+            # (vastu-common: the profile the seeds were drawn and approved against; it grades a good-pada door as met)
+            "preferences": {"vastu_enabled": True, "vastu_strength": strength, "vastu_profile": "vastu-common"}}
     if not setbacks:
         data["confirmed_assumptions"] = ["provisional_footprint"]
     return data
@@ -99,8 +100,10 @@ def run_seed_only(norm, seed: Seed):
         return mine
 
     G.enumerate_layouts = only_seed
+    gen = G.LayoutGenerator(norm, settings())
+    gen._anchor_jobs = lambda *a, **k: []  # the seed's plan only: no anchor-first arrangements beside it
     try:
-        return G.LayoutGenerator(norm, settings()).run()
+        return gen.run()
     finally:
         G.enumerate_layouts = real
 

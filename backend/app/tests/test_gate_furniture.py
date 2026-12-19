@@ -16,7 +16,8 @@ from scripts.scenarios.common import P3, R, plot, req
 
 def _stilt_15x30():
     home = [R("living"), R("kitchen"), R("bedroom"), R("bathroom")]
-    sc = req("15x30 stilt", "works", plot(15, 30, facing="north"), [[], home, home, home], vastu=True, strength="high")
+    sc = req("15x30 stilt", "works", plot(15, 30, facing="north"), [[], home, home, home], vastu=True, strength="high",
+             profile="vastu-common")  # (the profile this was measured with)
     sc["data"]["building"]["house_type"] = "stilt"
     return validate_requirements(RequirementsInput.model_validate(sc["data"])).normalized
 

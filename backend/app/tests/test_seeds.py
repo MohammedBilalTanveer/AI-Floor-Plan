@@ -121,7 +121,7 @@ def test_committed_seeds_are_valid_and_consistent():
 def test_mapping_removes_optional_and_inserts_small_rooms():
     seed = parse_seed(_tiny_seed())
     base = {"plot": {"width": 24, "length": 36, "unit": "ft", "facing": "south", "road_sides": ["south"]},
-            "building": {"floors": 1, "parking": False}, "preferences": {"vastu_enabled": True},
+            "building": {"floors": 1, "parking": False}, "preferences": {"vastu_enabled": True, "vastu_profile": "vastu-common"},
             "confirmed_assumptions": ["provisional_footprint"]}
 
     def brief(rooms):
@@ -165,7 +165,7 @@ def test_mapping_removes_optional_and_inserts_small_rooms():
 def test_mapping_skips_what_it_cannot_hold():
     seed = parse_seed(_tiny_seed())
     base = {"plot": {"width": 24, "length": 36, "unit": "ft", "facing": "south", "road_sides": ["south"]},
-            "building": {"floors": 1, "parking": False}, "preferences": {"vastu_enabled": True},
+            "building": {"floors": 1, "parking": False}, "preferences": {"vastu_enabled": True, "vastu_profile": "vastu-common"},
             "confirmed_assumptions": ["provisional_footprint"]}
 
     def rooms(*r):
@@ -183,7 +183,7 @@ def test_seed_variants_select_by_road_floors_and_size(tmp_path):
     _write(tmp_path, "t", _tiny_seed(approved_by="x"))
     seeds = load_seeds(tmp_path)
     rooms = _rooms({"plot": {"width": 24, "length": 36, "unit": "ft", "facing": "south", "road_sides": ["south"]},
-                    "building": {"floors": 1, "parking": False}, "preferences": {"vastu_enabled": True},
+                    "building": {"floors": 1, "parking": False}, "preferences": {"vastu_enabled": True, "vastu_profile": "vastu-common"},
                     "confirmed_assumptions": ["provisional_footprint"],
                     "floors": [{"level": 0, "rooms": [R("living"), R("kitchen"), R("bedroom", is_master=True,
                                                                                       attached_bathroom=True)]}]})
@@ -199,7 +199,7 @@ def test_seed_variants_select_by_road_floors_and_size(tmp_path):
 # ------------------------------------------------------------------ the hook
 def _brief_30x40_east() -> dict:
     return {"plot": {"width": 30, "length": 40, "unit": "ft", "facing": "east", "road_sides": ["east"]},
-            "building": {"floors": 1, "parking": False}, "preferences": {"vastu_enabled": True, "vastu_strength": "high"},
+            "building": {"floors": 1, "parking": False}, "preferences": {"vastu_enabled": True, "vastu_strength": "high", "vastu_profile": "vastu-common"},
             "confirmed_assumptions": ["provisional_footprint"],
             "floors": [{"level": 0, "rooms": [R("living"), R("kitchen"), R("bedroom", is_master=True, attached_bathroom=True),
                                               R("bedroom"), R("bathroom")]}]}
@@ -301,7 +301,7 @@ def _bench_duplex(facing: str) -> dict:
     return {"plot": {"width": 30, "length": 50, "unit": "ft", "facing": facing, "road_sides": [facing],
                      "setbacks": {"front": 5, "rear": 3, "left": 3, "right": 3}, "setbacks_known": True},
             "building": {"floors": 2, "parking": True, "house_type": "duplex"},
-            "preferences": {"vastu_enabled": True, "vastu_strength": "high"},
+            "preferences": {"vastu_enabled": True, "vastu_strength": "high", "vastu_profile": "vastu-common"},
             "floors": [{"level": 0, "rooms": [R("living"), R("dining"), R("kitchen"),
                                               R("bedroom", is_master=True, attached_bathroom=True), R("bathroom")]},
                        {"level": 1, "rooms": [R("family_lounge"), R("bedroom", attached_bathroom=True),

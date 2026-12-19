@@ -30,7 +30,7 @@ def brief(width: float = 17, length: float = 30, floors: int = 3, open_kitchen: 
         plot={"width": width, "length": length, "unit": "ft", "facing": "north", "road_sides": ["north"]},
         building={"floors": floors, "house_type": house_type, "parking": parking, "parking_required": False},
         floors=[home(lv, open_kitchen) for lv in range(floors)],
-        preferences={"vastu_enabled": True, "vastu_strength": "high"})
+        preferences={"vastu_enabled": True, "vastu_strength": "high", "vastu_profile": "vastu-common"})
 
 
 def norm_of(inp):

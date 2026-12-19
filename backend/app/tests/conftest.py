@@ -18,7 +18,9 @@ def make_input(**over) -> RequirementsInput:
         "floors": [{"level": 0, "rooms": [
             {"type": "living"}, {"type": "kitchen"}, {"type": "dining"},
             {"type": "bedroom", "count": 2}, {"type": "bathroom", "count": 2}]}],
-        "preferences": {"vastu_enabled": True},
+        # vastu-common: the profile these tests were written for (the schema default became the anchor-first
+        # vastu-planwright-priority in the Vastu generation upgrade; test_vastu_anchor_topologies covers it)
+        "preferences": {"vastu_enabled": True, "vastu_profile": "vastu-common"},
         "confirmed_assumptions": ["provisional_footprint"],
     }
     for k, v in over.items():
