@@ -100,7 +100,7 @@ def test_a_two_storey_house_can_put_its_stair_core_mid_front(facing):
     in their preferred zone. Without it, G+1 houses on these roads lost about 25 Vastu points against one floor."""
     from scripts.scenarios.common import P2, U_LOUNGE2, plot, req
 
-    sc = req("g1", "works", plot(30, 40, facing=facing), [P2, U_LOUNGE2], vastu=True)
+    sc = req("g1", "works", plot(30, 40, facing=facing), [P2, U_LOUNGE2], vastu=True, profile="vastu-common")  # pinned: written for vastu-common (the default before the upgrade)
     out = LayoutGenerator(validate_requirements(RequirementsInput.model_validate(sc["data"])).normalized,
                           settings(generation_workers=4)).run()
     c = out.candidates[0]
@@ -114,7 +114,7 @@ def test_a_two_storey_house_can_put_its_stair_core_mid_front(facing):
 def _single_floor(facing: str, strength: str = "balanced"):
     from scripts.scenarios.common import P2, plot, req
 
-    sc = req("z", "works", plot(30, 40, facing=facing), [P2], vastu=True, strength=strength)
+    sc = req("z", "works", plot(30, 40, facing=facing), [P2], vastu=True, strength=strength, profile="vastu-common")  # pinned: written for vastu-common (the default before the upgrade)
     return validate_requirements(RequirementsInput.model_validate(sc["data"])).normalized
 
 
@@ -174,6 +174,7 @@ def test_strict_vastu_reaches_every_placement_on_a_40x60_south_plot():
     from scripts.scenarios import all_scenarios
 
     sc = next(x for x in all_scenarios() if x["name"] == "VASTU | G | 40x60 ft south | 3BHK, strength high")
+    sc["data"]["preferences"]["vastu_profile"] = "vastu-common"  # pinned: written for vastu-common (the default before the upgrade)
     out = LayoutGenerator(validate_requirements(RequirementsInput.model_validate(sc["data"])).normalized,
                           settings(generation_workers=4)).run()
     assert len(out.candidates[0].vastu.violations) == 0
@@ -186,6 +187,7 @@ def test_swapping_two_rooms_brings_every_room_of_a_strict_house_into_its_zone():
     from scripts.scenarios import all_scenarios
 
     sc = next(x for x in all_scenarios() if x["name"].startswith("VASTU STRICT | G+2 identical floors | 30x40 ft east"))
+    sc["data"]["preferences"]["vastu_profile"] = "vastu-common"  # pinned: written for vastu-common (the default before the upgrade)
     gen = LayoutGenerator(validate_requirements(RequirementsInput.model_validate(sc["data"])).normalized,
                           settings(generation_workers=4))
     out = gen.run()
@@ -218,9 +220,11 @@ def test_vastu_priorities_count_double():
     focus = {r["applies_to"]: r["weight"] for r in load_profile("vastu-common+kitchen,master_bedroom")["rules"]}
     assert focus["kitchen"] == 2 * plain["kitchen"] and focus["master_bedroom"] == 2 * plain["master_bedroom"]
     assert focus["staircase"] == plain["staircase"]
-    p = effective_preferences(Preferences(vastu_enabled=True, vastu_focus=["master_bedroom", "kitchen"]))
+    p = effective_preferences(Preferences(vastu_enabled=True, vastu_profile="vastu-common",
+                                          vastu_focus=["master_bedroom", "kitchen"]))
     assert p.vastu_profile == "vastu-common+kitchen,master_bedroom"
-    assert effective_preferences(Preferences(vastu_enabled=True)).vastu_profile == "vastu-common"
+    # the default profile changed to the anchor-first one in the Vastu generation upgrade
+    assert effective_preferences(Preferences(vastu_enabled=True)).vastu_profile == "vastu-planwright-priority"
 
 
 def test_a_living_room_on_the_road_says_why():
@@ -291,7 +295,7 @@ def test_two_bedrooms_trade_roles_so_the_master_takes_the_south_west():
     from scripts import vastu_bench as VB
 
     out = LayoutGenerator(validate_requirements(RequirementsInput.model_validate(
-        VB.request("30x45 G 2BHK+dining+park", "west"))).normalized, settings(generation_workers=2)).run()
+        VB.request("30x45 G 2BHK+dining+park", "west", "vastu-common"))).normalized, settings(generation_workers=2)).run()
     c = out.candidates[0]
     master = next(r for r in c.plan.floor(0).rooms if r.type == "bedroom" and r.is_master)
     assert master.zone == "SW", master.zone

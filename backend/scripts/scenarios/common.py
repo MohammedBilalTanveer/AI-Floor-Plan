@@ -32,13 +32,13 @@ def plot(w, l, unit="ft", facing="east", setbacks=None, **extra):
 
 
 def req(name, expect, plot_, floors, parking=None, parking_required=False, vastu=False, confirm=True,
-        checks=(), strength="balanced", **extra):
+        checks=(), strength="balanced", profile=None, **extra):
     """``checks`` names per-candidate assertions from scripts.scenario_matrix.CHECKS (applied to every option)."""
     data = {
         "plot": plot_,
         "building": {"floors": len(floors), "parking": parking, "parking_required": parking_required},
         "floors": [{"level": i, "rooms": rooms} for i, rooms in enumerate(floors)],
-        "preferences": {"vastu_enabled": vastu, "vastu_strength": strength},
+        "preferences": {"vastu_enabled": vastu, "vastu_strength": strength, **({"vastu_profile": profile} if profile else {})},
         "confirmed_assumptions": ["provisional_footprint"] if confirm else [],
     }
     data.update(extra)

@@ -198,7 +198,8 @@ ANCHOR_LABEL_TEXT = {
 
 def _clear_notes(c: Candidate) -> None:
     c.highlights = [h for h in c.highlights if h != LEAD_NOTE and not h.startswith(ANCHOR_RANK_PREFIX)]
-    c.compromises = [x for x in c.compromises if not x.startswith(STAIR_CONFLICT_PREFIX) and x != VASTU_UNMET_NOTE]
+    c.compromises = [x for x in c.compromises if not x.startswith(STAIR_CONFLICT_PREFIX) and x != VASTU_UNMET_NOTE
+                     and not x.startswith(ANCHOR_MODE_PREFIX)]
 
 
 def select_final(out: list[Candidate], k: int) -> list[Candidate]:
@@ -271,6 +272,7 @@ def select_final(out: list[Candidate], k: int) -> list[Candidate]:
             c.ranking.append(note)
             c.compromises = [*c.compromises, note][:10]
     _anchor_labels(picked, alts)
+    _anchor_mode_note(picked)
     if all(vastu_tier(c) > 0 for c in picked):  # strict Vastu could not be met by any layout found: say so first
         for c in picked:
             c.ranking = [VASTU_UNMET_NOTE, *c.ranking]
@@ -289,6 +291,30 @@ ALT_OTHER_NOTE = "Alternative: another layout to compare; it does not follow eve
 
 def _functional(c: Candidate) -> float:
     return c.score.functional if c.score.functional is not None else c.score.total
+
+
+ANCHOR_MODE_PREFIX = "Ranked by the"
+
+
+def _anchor_mode_note(picked: list[Candidate]) -> None:
+    """A profile that does not rank anchor-first (vastu-common, vastu-detailed: a different preference mode the user
+    chose) can lead with a plan that meets fewer critical anchors than another option. Say so on that plan, so the
+    trade-off is recorded instead of silent (upgrade plan section 6.3, the campaign's Category-E probe)."""
+    if not picked or anchors_active(picked[0]):
+        return
+    lead = picked[0]
+    a = lead.vastu.anchors if lead.vastu and lead.vastu.enabled else None
+    if a is None:
+        return
+    better = [c for c in picked[1:] if c.vastu.anchors is not None and c.vastu.anchors.met > a.met]
+    if not better:
+        return
+    other = max(better, key=lambda c: c.vastu.anchors.met)
+    note = (f"{ANCHOR_MODE_PREFIX} {lead.vastu.profile_id} profile's own Vastu score: {other.label} meets "
+            f"{other.vastu.anchors.met} of {other.vastu.anchors.total} critical placements (entrance, kitchen, master "
+            f"bedroom), this one {a.met}. The default profile ranks plans by those placements first.")
+    lead.ranking.append(note)
+    lead.compromises = [*lead.compromises, note][:10]
 
 
 def _anchor_labels(picked: list[Candidate], alts: list[Candidate]) -> None:

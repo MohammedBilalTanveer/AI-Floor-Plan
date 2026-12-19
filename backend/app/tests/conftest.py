@@ -81,7 +81,10 @@ def single_floor_outcome():
 
 @pytest.fixture(scope="session")
 def two_floor_outcome():
+    # Pinned to vastu-common, the profile these selection tests were written for (the schema default became the
+    # anchor-first vastu-planwright-priority in the Vastu generation upgrade; test_vastu_anchor_topologies covers it).
     return generate(make_input(
+        preferences={"vastu_enabled": True, "vastu_profile": "vastu-common"},
         building={"floors": 2, "parking": True, "parking_required": False},
         floors=[
             {"level": 0, "rooms": [{"type": "living"}, {"type": "kitchen"}, {"type": "dining"},

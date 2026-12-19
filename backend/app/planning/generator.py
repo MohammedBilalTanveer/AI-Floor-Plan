@@ -31,6 +31,7 @@ from app.domain.orientation import LocalFrame, zone_area_shares_in
 from app.domain.plan import BuildingPlan, FloorPlan, GeneratorInfo, PlotGeometry
 from app.domain.units import (floor_units, format_area, format_length, format_length_with_unit, snap_step_units,
                               solver_grid_mm)
+from app.planning.anchor_family import AnchorCounter, anchor_variants, rank_anchor_variants
 from app.planning.around_core import around_core
 from app.planning.assemble import build_floor, stair_min_long_mm
 from app.planning.free_place import free_place_unsupported
@@ -75,6 +76,7 @@ from app.planning.sizing import (COMPACT, OPEN_HALLS, SIZED_HOUSE_FACTORS, SIZED
                                  has_kitchen, sized_footprint)
 from app.planning.shape import compose, cut_cells, outside_rooms, wing_plan, with_cuts
 from app.planning.tree import Leaf, group_node, is_outside, leaves, mirror, relabel, signature, swap_nodes, touching
+from app.rules.anchors import ranks_by_anchors
 from app.rules.vastu import STRICT_STRENGTHS, evaluate_vastu, grading, load_profile, room_credit, parent_profile_id, steered_rules, violations
 from app.schemas.requirements import Assumption, NormalizedRequirements, RoomInstance
 from app.services.requirements import MAX_FLOORS_SUPPORTED, MIN_TWIN_HOME_WIDTH_MM, floor_name
@@ -237,6 +239,7 @@ class FloorStats:
     seconds: float = 0.0
     pulled: int = 0  # strict Vastu: arrangements also sized with the rooms pulled towards their zones
     swaps: int = 0  # Vastu: layouts tried again with two rooms swapped
+    anchor_trees: int = 0  # anchor-first arrangements solved on top of the usual search (planning/anchor_family.py)
     # the last call that gave this floor no layout: (job, fixed, caps, contain, sides) of its best-ranked arrangements,
     # kept so the report can say what clashed (``_explain``)
     top_jobs: list = field(default_factory=list)
@@ -970,6 +973,8 @@ class LayoutGenerator:
             return v, all_rooms, access
 
         jobs = [j for j in (make_job(v) for v in variants) if j is not None]
+        if only is None and not fixed and not self.cuts:
+            jobs = self._anchor_jobs(level, rooms, n_floors, explicit, make_job, st) + jobs
 
         found = [0]
         caps = self._caps(level, ground_room_caps)
@@ -1055,6 +1060,45 @@ class LayoutGenerator:
             st.invalid["STAIR_OVERSIZED"] += len(out) - len(usual) - len(door)
             out = usual + door
         out.sort(key=lambda c: (-c.score, c.objective, signature(c.variant.tree), c.mirrored))
+        return out
+
+    def _anchor_jobs(self, level: int, rooms: list[RoomInstance], n_floors: int, explicit: bool, make_job,
+                     st: FloorStats) -> list:
+        """Anchor-first arrangements of a ground floor (planning/anchor_family.py): built around the NE entrance, SE
+        kitchen and SW master bedroom, filtered by the same structural and access checks, the most promising solved
+        first. They come on top of the usual search (``alternative``: never counted towards its early stop), so they
+        can only add plans. Only with Vastu on and a profile that ranks by the anchors, for one home on the floor."""
+        prefs = self.req.preferences
+        if (level != 0 or not prefs.vastu_enabled or self.floor_use.get(level, "home") != "home"
+                or self.entry_side != "front" or self.free_place):
+            return []
+        if not ranks_by_anchors(load_profile(prefs.vastu_profile)):
+            return []
+        if len({unit_of(r.unit) for r in rooms} - {COMMON}) > 1:
+            return []
+        seeds = (self.frame.world_direction("front"), self.frame.world_direction("left"), prefs.vastu_profile)
+        variants = anchor_variants(rooms, level, self.wfp, self.wall, seeds)
+        if not variants:
+            return []
+        if explicit:  # without mirroring after solving, both hands are separate arrangements
+            variants = variants + [LayoutVariant(mirror(v.tree), v.family, v.extra_rooms) for v in variants]
+        workable = []
+        for v in variants:
+            j = make_job(v, count=False)
+            if j is not None:
+                workable.append(v)
+        if not workable:
+            return []
+        counter = AnchorCounter(prefs.vastu_profile, self.frame, self.u0, self.v0, self.wfp, self.dfp,
+                                self.plot.footprint, list(dict.fromkeys([self.plot.road_side, *self.plot.road_sides])))
+        rank = self._ranker(level, n_floors, rooms, explicit)
+        picked = rank_anchor_variants(workable, rooms, counter, rank, not explicit)
+        st.anchor_trees = len(picked)
+        out = []
+        for v in picked:
+            j = make_job(LayoutVariant(v.tree, v.family, v.extra_rooms, alternative=True), count=False)
+            if j is not None:
+                out.append(j)
         return out
 
     def _free_variants(self, rooms: list[RoomInstance], level: int, n_floors: int = 1,
