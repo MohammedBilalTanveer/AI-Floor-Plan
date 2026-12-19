@@ -149,6 +149,11 @@ def classify_failure(ev: dict, case: dict) -> tuple[str, str, str]:
                 reason[:300], "Align requirement validation with the generator's actual capability (or the documented rule).")
     if "a plan was generated for a brief expected" in low:
         return ("Input normalization error", reason[:300], "Reject the brief during requirement validation.")
+    if not iso.get("candidates") and "no plan and no explanation" in low and case.get("house_type") == "twin":
+        return ("Final validation",
+                "F-003: half plans are found, every joined twin fails validation (windows on the party-wall side), and "
+                "the failure carries no infeasibility report",
+                "Plan the half with its party-wall side closed; return an explained NO_FEASIBLE_LAYOUT.")
     if not iso.get("candidates"):
         if wide_ok or free_ok:
             what = " and ".join(x for x, ok in (("a 4x wider search", wide_ok), ("free placement", free_ok)) if ok)
