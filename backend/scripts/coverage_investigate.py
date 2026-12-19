@@ -115,6 +115,17 @@ def classify_failure(ev: dict, case: dict) -> tuple[str, str, str]:
     top = pruned.most_common(1)[0][0] if pruned else ""
     wide_ok = (ev.get("wide") or {}).get("valid", 0) > 0
     free_ok = (ev.get("free") or {}).get("valid", 0) > 0
+    orig = ev.get("original_reason") or ""
+    fixed_checks = ("stair_alignment", "required_rooms", "parking_road_access", "floor_count")
+    if not ev["reproducible"] and any(f"/{k}:" in orig for k in fixed_checks):
+        return ("Test harness (corrected check)",
+                f"the original verdict came from a harness check corrected during the campaign ({orig[:120]}); re-run "
+                f"alone with the corrected checks it is {iso.get('status')}",
+                "None in the engine: the check was corrected (see CAMPAIGN_SUMMARY, harness faults).")
+    if "engine answered invalid" in low and "at least" in low:
+        return ("Test expectation (engine correct)", reason[:300],
+                "None in the engine: it rejects a home below the documented minimum width; the campaign's "
+                "expectation model was optimistic.")
     if not ev["reproducible"]:
         return ("Search budget exhaustion" if ev.get("original_status") == "TIMEOUT" else "API/job handling",
                 f"not reproduced alone ({ev['original_status']} -> {iso.get('status')}): load / time dependent",
@@ -292,7 +303,7 @@ def _load(name: str) -> list[dict]:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("what", choices=["failures", "vastu"])
+    ap.add_argument("what", choices=["failures", "vastu", "reclassify"])
     ap.add_argument("--limit", type=int, default=80)
     ap.add_argument("--sample", type=int, default=60)
     ap.add_argument("--procs", type=int, default=1)
@@ -302,6 +313,16 @@ def main() -> None:
     reg = {c["case_id"]: c for c in _load("test_cases")}
     ev_dir = CAMP / "evidence"
     (ev_dir / "reproduction_cases").mkdir(parents=True, exist_ok=True)
+    if a.what == "reclassify":  # the root causes again from the stored evidence (no re-run)
+        p = ev_dir / "investigation.jsonl"
+        rows = [json.loads(x) for x in p.read_text().splitlines() if x.strip()]
+        last = {r["case_id"]: r for r in rows}
+        for ev in last.values():
+            ev["root_cause"], ev["evidence_summary"], ev["proposed_correction"] = classify_failure(ev, reg.get(ev["case_id"], {}))
+        p.write_text("".join(json.dumps(r, default=str) + "\n" for r in last.values()))
+        for ev in last.values():
+            print(f"{ev['root_cause']:<34} {ev['case_id']}")
+        return
     if a.what == "failures":
         done = {x["case_id"] for x in [json.loads(l) for l in (ev_dir / "investigation.jsonl").read_text().splitlines()]} \
             if (ev_dir / "investigation.jsonl").exists() else set()
