@@ -45,7 +45,10 @@ def check_candidate(cand, norm, case: dict) -> list[tuple[str, bool, str]]:
         reps = sum(f.repeats for f in plan.floors if f.level >= 0)
         add("floor_count", reps == norm.apartment.storeys, f"storeys {reps} vs {norm.apartment.storeys}")
     else:
-        add("floor_count", sum(1 for f in plan.floors if f.level >= 0) == (case.get("storeys") or 0)
+        # a basement "at ground level" is the ground floor given to parking / stores with the home one storey up
+        # (services/requirements.basement_at_ground): one more above-ground floor than the storeys asked for
+        want_st = (case.get("storeys") or 0) + (1 if case.get("basement") and case.get("basement_level") == "ground" else 0)
+        add("floor_count", sum(1 for f in plan.floors if f.level >= 0) == want_st
             or case.get("storeys") is None, f"{sum(1 for f in plan.floors if f.level >= 0)} above-ground floors")
     names = [f.name for f in plan.floors]
     add("floor_names", all(names) and len(set(names)) == len(names), ";".join(names))

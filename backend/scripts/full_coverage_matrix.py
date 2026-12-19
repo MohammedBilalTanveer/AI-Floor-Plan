@@ -88,6 +88,8 @@ def main() -> None:
     ap.add_argument("--house-type", default="")
     ap.add_argument("--floor-config", default="")
     ap.add_argument("--resume", action="store_true", help="skip cases already in raw/results.jsonl")
+    ap.add_argument("--rerun-ids", default="",
+                    help="re-run and record these cases (comma-separated, or @FILE with one id per line)")
     ap.add_argument("--rerun-stale", action="store_true",
                     help="run only the cases whose last result came from an older harness (coverage_runner.HARNESS)")
     ap.add_argument("--batch-size", type=int, default=50)
@@ -155,7 +157,11 @@ def main() -> None:
             print(f"  {t}: mean {m:.1f} s/case x {n} cases = {m * n / 3600:.1f} CPU-hours")
         print(f"projected: {total / 3600:.1f} CPU-hours, {total / 3600 / a.workers:.1f} h wall with {a.workers} workers")
         return
-    if a.rerun_stale:
+    if a.rerun_ids:
+        ids = (Path(a.rerun_ids[1:]).read_text().split() if a.rerun_ids.startswith("@") else a.rerun_ids.split(","))
+        want = {i.strip() for i in ids if i.strip()}
+        xs = [c for c in xs if c["case_id"] in want]
+    elif a.rerun_stale:
         stale = stale_ids(out)
         xs = [c for c in xs if c["case_id"] in stale]
     elif a.resume:
