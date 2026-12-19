@@ -52,17 +52,32 @@ def test_f002_the_validator_refuses_a_car_lift_on_one_floor_only(basement_car_li
                                                                    plan.required_rooms).failures}
 
 
-def test_f003_an_identical_twin_that_cannot_be_joined_is_explained():
-    """F-003: identical twin homes, G+1 with a lift, 50 x 40 ft north: each home plans on its half, but no joined pair
-    passes the building's checks. The outcome used to carry no explanation at all."""
+def test_f003_an_identical_twin_with_a_lift_plans_both_homes():
+    """F-003: identical twin homes, G+1 with a lift, 50 x 40 ft north. The half could only be planned by a retry, and
+    the retries dropped the half's party-wall side: its bedroom windows landed on the future party wall and no joined
+    pair passed (HABITABLE_NO_WINDOW). The retries now keep the half's surroundings."""
     out = _run({
         "plot": {"width": 50, "length": 40, "unit": "ft", "facing": "north", "road_sides": ["north"]},
         "building": {"floors": 2, "house_type": "twin", "parking": False, "parking_required": False, "lift": True},
         "floors": [{"level": 0, "rooms": TWO_BHK}, {"level": 1, "rooms": UPPER}],
         "preferences": VASTU, "confirmed_assumptions": ["provisional_footprint"]})
-    if out.candidates:  # a later engine may plan it: then every option must be valid
-        assert all(c.validation.valid for c in out.candidates)
-        return
-    assert out.infeasibility is not None
-    assert out.infeasibility["code"] == "NO_FEASIBLE_LAYOUT" and out.infeasibility["message"]
-    assert out.infeasibility.get("suggestions")
+    assert out.candidates, out.infeasibility
+    for c in out.candidates:
+        assert c.validation.valid
+        for f in c.plan.floors:
+            assert {r.unit for r in f.rooms if r.unit in ("a", "b")} == {"a", "b"}, f.level
+            party = {w.id for w in f.walls if w.kind == "party"}
+            assert party
+            assert not [o for o in f.openings if o.wall_id in party], f.level
+
+
+def test_f003_a_retry_keeps_the_half_s_party_wall():
+    """A generator planning one half of a twin hands its surroundings to every retry it runs."""
+    from app.domain.footprint import Entrance, FootprintSpec
+    v = validate_requirements(RequirementsInput.model_validate({
+        "plot": {"width": 25, "length": 40, "unit": "ft", "facing": "north", "road_sides": ["north"]},
+        "building": {"floors": 1}, "floors": [{"level": 0, "rooms": TWO_BHK}],
+        "confirmed_assumptions": ["provisional_footprint"]}))
+    ctx = FootprintSpec(sides={"west": "party"}, entrances=[Entrance(direction="north")])
+    assert LayoutGenerator(v.normalized, settings(), context=ctx)._passed_context() == ctx
+    assert LayoutGenerator(v.normalized, settings())._passed_context() is None

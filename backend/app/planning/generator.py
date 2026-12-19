@@ -115,6 +115,16 @@ GROUND_ENOUGH_MULTI = 120
 PINNED_ENOUGH = 12
 # upper floors solved around a ground-floor staircase: enough good layouts to pick the best-aligned one
 UPPER_ENOUGH = 24
+# F-004 (wide, shallow multi-storey footprints): a shallow ground floor holding the shared staircase and its lobby has
+# very few workable arrangements (2 of 1,676 on a 63 x 23 ft plot), and the usual tree budget can end before the first.
+# On such a footprint, when the whole chain of searches and retries has found no plan, one last search runs with this
+# many times the layout trees (up to WIDE_SEARCH_TREES_MAX) in the time the job has left. Only then: plans found today
+# cost nothing more (measured: widening the first search instead made such houses 2-4x slower and lost one to the
+# deadline).
+WIDE_SEARCH_FACTOR = 4
+WIDE_SEARCH_TREES_MAX = 960
+MIN_WIDE_SEARCH_S = 20.0  # the last, wider search only runs with at least this much time left
+WIDE_SHALLOW_RATIO = 2.0  # footprint width along the road / depth at or above which a footprint is wide and shallow
 # the upper-led fallback tries at most this many staircase positions, from a lighter lead-floor search
 LEAD_STAIR_POSITIONS = 16
 LEAD_ENOUGH = 60
@@ -628,6 +638,7 @@ class LayoutGenerator:
             outline_mm=[self.frame.to_world_point(x, y) for x, y in req.plot_outline_mm] if req.plot_outline_mm else None,
         )
         self.deadline = time.monotonic() + settings.generation_timeout_seconds
+        self.wide_search_used = False  # F-004: the plans came from the last, wider search
         self.stats: dict[int, FloorStats] = {}
         # circulation caps apply on the first try; if a floor cannot be planned within them, the search is
         # repeated without caps and the plan carries a CIRCULATION_OVERSIZED warning instead of failing
@@ -1427,7 +1438,8 @@ class LayoutGenerator:
         rect = rect_footprint(self.req)
         if rect is not None:
             self.progress("generating_candidates", {"retry": "rectangular house"})
-            alt = LayoutGenerator(rect, self.s, self.cancel, self.progress).run()  # (with its own retries)
+            alt = LayoutGenerator(rect, self.s, self.cancel, self.progress,  # (with its own retries)
+                                  context=self._passed_context()).run()
             if alt.candidates:
                 for c in alt.candidates:
                     c.plan.requirements_fingerprint = self.fingerprint
@@ -1465,11 +1477,14 @@ class LayoutGenerator:
         closed = closed_kitchen(self.req) if self._fallbacks else None
         if closed is not None and not self.cancel():
             self.progress("generating_candidates", {"retry": "kitchen as a room of its own"})
-            alt = LayoutGenerator(closed, self.s, self.cancel, self.progress).run()
+            alt = LayoutGenerator(closed, self.s, self.cancel, self.progress, context=self._passed_context()).run()
             if alt.candidates:
                 for c in alt.candidates:
                     c.plan.requirements_fingerprint = self.fingerprint
                 return alt
+        wide = self._wide_search()
+        if wide is not None:
+            return wide
         if furthest is not out and out.infeasibility is not None and furthest.infeasibility is not None:
             # the search details of the attempt that got furthest (the first attempt may have failed on a floor a
             # retry then planned, e.g. a stilt floor that fits with a compact staircase), and where it stopped
@@ -1518,11 +1533,43 @@ class LayoutGenerator:
                 "by side, and no arrangement of the lobby, rooms and staircase one behind the other was found. A wider "
                 "plot, or an open stilt ground floor (parking below, a home on each upper floor), plans where this does not.")
 
+    def _passed_context(self) -> FootprintSpec | None:
+        """The surroundings a retry must keep: a twin half's party wall or a flat's corridor side (F-003: the retries
+        used to drop them, so a half planned by a retry put its windows on the future party wall)."""
+        return None if self._own_context else self.context
+
+    def _wide_search(self) -> GenerationOutcome | None:
+        """F-004: the last try on a wide, shallow footprint of several storeys, the whole chain again with up to
+        WIDE_SEARCH_FACTOR times the layout trees, in the time left. A search already that wide never widens again."""
+        trees = min(self.s.max_layout_trees * WIDE_SEARCH_FACTOR, WIDE_SEARCH_TREES_MAX)
+        if not self._fallbacks or trees <= self.s.max_layout_trees or not self._wide_shallow_storeys() or self.cancel():
+            return None
+        hard = self.s.job_deadline_at
+        left = (hard - time.monotonic()) if hard else self.s.generation_timeout_seconds
+        if left < MIN_WIDE_SEARCH_S:
+            return None
+        self.progress("generating_candidates", {"retry": "wider search for a shallow footprint"})
+        s = self.s.model_copy(update={"max_layout_trees": trees, "generation_timeout_seconds": left})
+        alt = LayoutGenerator(self.req, s, self.cancel, self.progress, context=self._passed_context()).run()
+        if not alt.candidates:
+            return None
+        self.wide_search_used = True
+        for c in alt.candidates:
+            c.plan.requirements_fingerprint = self.fingerprint
+        alt.stats = {**alt.stats, "wide_search": True}
+        return alt
+
+    def _wide_shallow_storeys(self) -> bool:
+        """A house of several storeys on a wide, shallow footprint (F-004)."""
+        storeys = sum(1 for f in self.req.floors if f.level >= 0)
+        return storeys > 1 and self.dfp > 0 and self.wfp / self.dfp >= WIDE_SHALLOW_RATIO and not self.cuts
+
     def _retry(self, req: NormalizedRequirements, share: float = 1.0) -> GenerationOutcome:
         """One retry of the chain: its own search only (never the chain again), with ``share`` of the time limit."""
         s = self.s if share >= 1.0 else self.s.model_copy(
             update={"generation_timeout_seconds": self.s.generation_timeout_seconds * share})
-        sub = LayoutGenerator(req, s, self.cancel, self.progress, fallbacks=False, free_place=self.free_place)
+        sub = LayoutGenerator(req, s, self.cancel, self.progress, context=self._passed_context(), fallbacks=False,
+                              free_place=self.free_place)
         alt = sub.run()
         self.free_reports += sub.free_reports
         self._door_cands += sub._door_cands  # (so _is_door still knows them here)

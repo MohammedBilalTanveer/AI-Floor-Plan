@@ -446,9 +446,15 @@ def _validate_one(inp: RequirementsInput) -> RequirementsValidation:
             if fw / 2 < MIN_TWIN_HOME_WIDTH_MM:
                 findings.append(Finding(
                     code="FOOTPRINT_TOO_SMALL", severity="fail", category="site",
-                    message=(f"Each twin home would be only {from_mm(fw / 2, unit):.1f} {unit} wide "
-                             f"(at least {from_mm(MIN_TWIN_HOME_WIDTH_MM, unit):.1f} {unit} is needed)."),
-                    suggestion="Choose an independent house, or a wider plot."))
+                    message=(f"Each twin home would be only {from_mm(fw / 2, unit):.1f} {unit} wide (at least "
+                             f"{from_mm(MIN_TWIN_HOME_WIDTH_MM, unit):.1f} {unit} is needed): twin homes stand side by "
+                             f"side along the road, so they split the plot's width along the road "
+                             f"({from_mm(fw, unit):.1f} {unit} buildable). Both homes are needed for a twin house, so "
+                             f"none is planned."),
+                    suggestion=("If the road runs along the plot's longer side, enter that side as the width. Otherwise "
+                                "choose an independent house, or one separate flat on each floor (one home per storey), "
+                                "or a wider plot.")
+                    if D > F else "Choose an independent house, one separate flat on each floor, or a wider plot."))
             else:
                 assume("twin", f"Twin houses: two homes side by side, each about {from_mm(fw / 2, unit):.1f} {unit} wide, "
                                "sharing one party wall; each has its own entrance from the road. The rooms you listed "
