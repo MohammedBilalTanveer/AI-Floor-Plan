@@ -1,0 +1,165 @@
+{
+ "summary": "Local Playwright (Chromium, LLM_PROVIDER=rules, AUTH_STORE=memory, local backend + vite). Run 1: 13 passed, 1 failed (twin journey: real defect F-001), 2 skipped as a consequence. After the fix: journeys E, F, G passed. Every one of the 16 tests has passed on the final code; viewports covered by workspace-ui.spec: 1920, 1440, 1280, 1024, 768, 390 px.",
+ "tests": [
+  {
+   "run": "1 full suite (16 tests, 2 workers)",
+   "title": "ai-vastu-guided.spec.ts \u203a generate \u2192 anchors on the options \u2192 recommend \u2192 accept \u2192 compare",
+   "project": "chromium",
+   "status": "PASS",
+   "seconds": 23.4,
+   "note": ""
+  },
+  {
+   "run": "1 full suite (16 tests, 2 workers)",
+   "title": "campaign-journeys.spec.ts \u203a campaign journey B multi-floor G+2 independent",
+   "project": "chromium",
+   "status": "PASS",
+   "seconds": 56.5,
+   "note": ""
+  },
+  {
+   "run": "1 full suite (16 tests, 2 workers)",
+   "title": "create-generate-export.spec.ts \u203a sign up \u2192 create \u2192 generate \u2192 inspect \u2192 export",
+   "project": "chromium",
+   "status": "PASS",
+   "seconds": 45.4,
+   "note": ""
+  },
+  {
+   "run": "1 full suite (16 tests, 2 workers)",
+   "title": "create-generate-export.spec.ts \u203a the five-step form is still available as Advanced, with the same draft",
+   "project": "chromium",
+   "status": "PASS",
+   "seconds": 1.9,
+   "note": ""
+  },
+  {
+   "run": "1 full suite (16 tests, 2 workers)",
+   "title": "campaign-journeys.spec.ts \u203a campaign journey C lift on + parking",
+   "project": "chromium",
+   "status": "PASS",
+   "seconds": 45.8,
+   "note": ""
+  },
+  {
+   "run": "1 full suite (16 tests, 2 workers)",
+   "title": "workspace-ui.spec.ts \u203a desktop 1920 \u203a the workspace fits, and the customise panel's tabs work",
+   "project": "desktop 1920",
+   "status": "PASS",
+   "seconds": 45.5,
+   "note": ""
+  },
+  {
+   "run": "1 full suite (16 tests, 2 workers)",
+   "title": "campaign-journeys.spec.ts \u203a campaign journey C lift off + no parking",
+   "project": "chromium",
+   "status": "PASS",
+   "seconds": 42.9,
+   "note": ""
+  },
+  {
+   "run": "1 full suite (16 tests, 2 workers)",
+   "title": "workspace-ui.spec.ts \u203a desktop 1440 \u203a the workspace fits, and the customise panel's tabs work",
+   "project": "desktop 1440",
+   "status": "PASS",
+   "seconds": 45.9,
+   "note": ""
+  },
+  {
+   "run": "1 full suite (16 tests, 2 workers)",
+   "title": "campaign-journeys.spec.ts \u203a campaign journey D stilt house G+2",
+   "project": "chromium",
+   "status": "PASS",
+   "seconds": 41.2,
+   "note": ""
+  },
+  {
+   "run": "1 full suite (16 tests, 2 workers)",
+   "title": "workspace-ui.spec.ts \u203a laptop 1280 \u203a the workspace fits, and the customise panel's tabs work",
+   "project": "laptop 1280",
+   "status": "PASS",
+   "seconds": 39.8,
+   "note": ""
+  },
+  {
+   "run": "1 full suite (16 tests, 2 workers)",
+   "title": "campaign-journeys.spec.ts \u203a campaign journey E twin homes 2BHK + 1BHK",
+   "project": "chromium",
+   "status": "FAIL",
+   "seconds": 27.8,
+   "note": "real defect F-001: job ended INTERNAL_ERROR (fixed in 1dd6f15)"
+  },
+  {
+   "run": "1 full suite (16 tests, 2 workers)",
+   "title": "campaign-journeys.spec.ts \u203a campaign journey F flats per floor 2BHK / 1BHK",
+   "project": "chromium",
+   "status": "SKIPPED",
+   "seconds": null,
+   "note": "skipped by Playwright after the failure in the same file"
+  },
+  {
+   "run": "1 full suite (16 tests, 2 workers)",
+   "title": "campaign-journeys.spec.ts \u203a campaign journey G apartment G+3 4 flats",
+   "project": "chromium",
+   "status": "SKIPPED",
+   "seconds": null,
+   "note": "skipped by Playwright after the failure in the same file"
+  },
+  {
+   "run": "1 full suite (16 tests, 2 workers)",
+   "title": "workspace-ui.spec.ts \u203a tablet landscape 1024 \u203a the workspace fits, and the customise panel's tabs work",
+   "project": "tablet landscape 1024",
+   "status": "PASS",
+   "seconds": 37.4,
+   "note": ""
+  },
+  {
+   "run": "1 full suite (16 tests, 2 workers)",
+   "title": "workspace-ui.spec.ts \u203a tablet portrait 768 \u203a the workspace fits, and the customise panel's tabs work",
+   "project": "tablet portrait 768",
+   "status": "PASS",
+   "seconds": 29.1,
+   "note": ""
+  },
+  {
+   "run": "1 full suite (16 tests, 2 workers)",
+   "title": "workspace-ui.spec.ts \u203a phone 390 \u203a the workspace fits, and the customise panel's tabs work",
+   "project": "phone 390",
+   "status": "PASS",
+   "seconds": 15.9,
+   "note": ""
+  },
+  {
+   "run": "2 journeys E-G after the F-001 fix",
+   "title": "campaign-journeys.spec.ts \u203a campaign journey E twin homes 2BHK + 1BHK",
+   "project": "chromium",
+   "status": "FAIL",
+   "seconds": 46.3,
+   "note": "job completed (fix verified); the spec's room-name regex did not escape '(A)': spec fixed"
+  },
+  {
+   "run": "2 journeys E-G after the F-001 fix",
+   "title": "campaign-journeys.spec.ts \u203a campaign journey F flats per floor 2BHK / 1BHK",
+   "project": "chromium",
+   "status": "PASS",
+   "seconds": 46.8,
+   "note": ""
+  },
+  {
+   "run": "2 journeys E-G after the F-001 fix",
+   "title": "campaign-journeys.spec.ts \u203a campaign journey G apartment G+3 4 flats",
+   "project": "chromium",
+   "status": "PASS",
+   "seconds": 37.6,
+   "note": ""
+  },
+  {
+   "run": "3 journey E after the spec fix",
+   "title": "campaign-journeys.spec.ts \u203a campaign journey E twin homes 2BHK + 1BHK",
+   "project": "chromium",
+   "status": "PASS",
+   "seconds": 53.6,
+   "note": ""
+  }
+ ]
+}

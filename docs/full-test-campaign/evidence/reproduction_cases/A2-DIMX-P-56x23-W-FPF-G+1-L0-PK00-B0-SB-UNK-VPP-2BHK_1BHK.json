@@ -1,0 +1,140 @@
+{
+ "case_id": "A2-DIMX-P-56x23-W-FPF-G+1-L0-PK00-B0-SB-UNK-VPP-2BHK_1BHK",
+ "command": "python -m scripts.full_coverage_matrix --case-id A2-DIMX-P-56x23-W-FPF-G+1-L0-PK00-B0-SB-UNK-VPP-2BHK_1BHK",
+ "input": {
+  "project_name": null,
+  "plot": {
+   "width": 56,
+   "length": 23,
+   "unit": "ft",
+   "facing": "west",
+   "road_sides": [
+    "west"
+   ]
+  },
+  "building": {
+   "floors": 2,
+   "house_type": "flats_per_floor",
+   "parking": false,
+   "parking_required": false,
+   "lift": false,
+   "stair_type": "internal"
+  },
+  "floors": [
+   {
+    "level": 0,
+    "rooms": [
+     {
+      "type": "living"
+     },
+     {
+      "type": "dining"
+     },
+     {
+      "type": "kitchen"
+     },
+     {
+      "type": "bedroom",
+      "is_master": true,
+      "attached_bathroom": true
+     },
+     {
+      "type": "bedroom"
+     },
+     {
+      "type": "bathroom"
+     }
+    ]
+   },
+   {
+    "level": 1,
+    "rooms": [
+     {
+      "type": "living"
+     },
+     {
+      "type": "kitchen"
+     },
+     {
+      "type": "bedroom"
+     },
+     {
+      "type": "bathroom"
+     }
+    ]
+   }
+  ],
+  "preferences": {
+   "vastu_enabled": true,
+   "vastu_profile": "vastu-planwright-priority",
+   "vastu_strength": "balanced",
+   "vastu_focus": [],
+   "vastu_guidance": []
+  },
+  "confirmed_assumptions": [
+   "provisional_footprint"
+  ]
+ },
+ "expected": "PASS",
+ "observed": {
+  "status": "FAIL",
+  "failure_category": "Topology enumeration",
+  "failure_reason": "no plan for a brief expected to fit: Ground Floor: on this 56'-0\" \u00d7 23'-0\" footprint, the Dining (7'-10\u00bd\" clear width at least), the Living Room (9'-10\" clear width at least) and the Passage (3'-3\u00bd\" clear width at least) cannot all be met together in any of the 5 best arrangements tried.",
+  "candidates": 0,
+  "solver": {
+   "trees": 900,
+   "solver_seconds": 7.63,
+   "skipped_timeout": 0,
+   "optimal": 2,
+   "feasible": 0,
+   "infeasible": 414,
+   "valid_floor_layouts": 0,
+   "pruned": 484,
+   "zone_assignment": 0,
+   "solver_status": "optimal"
+  },
+  "infeasibility": {
+   "code": "NO_FEASIBLE_LAYOUT",
+   "explained": [
+    "Ground Floor: on this 56'-0\" \u00d7 23'-0\" footprint, the Dining (7'-10\u00bd\" clear width at least), the Living Room (9'-10\" clear width at least) and the Passage (3'-3\u00bd\" clear width at least) cannot all be met together in any of the 5 best arrangem"
+   ],
+   "suggestions": [
+    "Ground Floor: on this 56'-0\" \u00d7 23'-0\" footprint, the Dining (7'-10\u00bd\" clear width at least), the Living Room (9'-10\" clear width at least) and the Passage (3'-3\u00bd\" clear width at least) cannot all be met together in any of the 5 best arrangem",
+    "Try without 'Master Bedroom' on Ground Floor or lower its target size.",
+    "Try without 'Master Bedroom' on First Floor or lower its target size."
+   ],
+   "per_floor": [
+    {
+     "level": 0,
+     "rooms": 9,
+     "min_room_area_m2": 58.7,
+     "footprint_m2": 119.7,
+     "topologies_tried": 900,
+     "solver": {
+      "INFEASIBLE": 414,
+      "OPTIMAL": 2
+     },
+     "pruned": {
+      "entrance room is not on the road side": 346,
+      "room f0_kit1 missing from topology": 84,
+      "Master Bedroom has no exterior wall": 24,
+      "Bedroom 2 has no exterior wall": 18
+     }
+    },
+    {
+     "level": 1,
+     "rooms": 6,
+     "min_room_area_m2": 37.9,
+     "footprint_m2": 119.7,
+     "topologies_tried": 0,
+     "solver": {},
+     "pruned": {}
+    }
+   ]
+  },
+  "hard_failures": [],
+  "req_findings": [],
+  "runtime_s": 24.153
+ },
+ "root_cause": "Candidate pruning"
+}

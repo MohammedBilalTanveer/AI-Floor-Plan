@@ -1,0 +1,146 @@
+{
+ "case_id": "A2-DIMX-P-73x23-N-IND-G+1-L0-PK10-B0-SB-UNK-VPP-2BHK_U-LOUNGE2",
+ "command": "python -m scripts.full_coverage_matrix --case-id A2-DIMX-P-73x23-N-IND-G+1-L0-PK10-B0-SB-UNK-VPP-2BHK_U-LOUNGE2",
+ "input": {
+  "project_name": null,
+  "plot": {
+   "width": 73,
+   "length": 23,
+   "unit": "ft",
+   "facing": "north",
+   "road_sides": [
+    "north"
+   ]
+  },
+  "building": {
+   "floors": 2,
+   "house_type": "independent",
+   "parking": true,
+   "parking_required": false,
+   "lift": false,
+   "stair_type": "internal"
+  },
+  "floors": [
+   {
+    "level": 0,
+    "rooms": [
+     {
+      "type": "living"
+     },
+     {
+      "type": "dining"
+     },
+     {
+      "type": "kitchen"
+     },
+     {
+      "type": "bedroom",
+      "is_master": true,
+      "attached_bathroom": true
+     },
+     {
+      "type": "bedroom"
+     },
+     {
+      "type": "bathroom"
+     }
+    ]
+   },
+   {
+    "level": 1,
+    "rooms": [
+     {
+      "type": "family_lounge"
+     },
+     {
+      "type": "bedroom",
+      "count": 2,
+      "attached_bathroom": true
+     }
+    ]
+   }
+  ],
+  "preferences": {
+   "vastu_enabled": true,
+   "vastu_profile": "vastu-planwright-priority",
+   "vastu_strength": "balanced",
+   "vastu_focus": [],
+   "vastu_guidance": []
+  },
+  "confirmed_assumptions": [
+   "provisional_footprint"
+  ]
+ },
+ "expected": "PASS",
+ "observed": {
+  "status": "FAIL",
+  "failure_category": "Topology enumeration",
+  "failure_reason": "no plan for a brief expected to fit: Ground Floor: on this 73'-0\" \u00d7 23'-0\" footprint, the Dining (7'-10\u00bd\" clear width at least) and the Living Room (9'-10\" clear width at least) cannot all be met together in any of the 5 best arrangements tried.",
+  "candidates": 0,
+  "solver": {
+   "trees": 1948,
+   "solver_seconds": 14.89,
+   "skipped_timeout": 0,
+   "optimal": 4,
+   "feasible": 0,
+   "infeasible": 982,
+   "valid_floor_layouts": 0,
+   "pruned": 962,
+   "zone_assignment": 0,
+   "solver_status": "optimal"
+  },
+  "infeasibility": {
+   "code": "NO_FEASIBLE_LAYOUT",
+   "explained": [
+    "Ground Floor: on this 73'-0\" \u00d7 23'-0\" footprint, the Dining (7'-10\u00bd\" clear width at least) and the Living Room (9'-10\" clear width at least) cannot all be met together in any of the 5 best arrangements tried."
+   ],
+   "suggestions": [
+    "Ground Floor: on this 73'-0\" \u00d7 23'-0\" footprint, the Dining (7'-10\u00bd\" clear width at least) and the Living Room (9'-10\" clear width at least) cannot all be met together in any of the 5 best arrangements tried.",
+    "Try without 'Master Bedroom' on Ground Floor or lower its target size.",
+    "Try without 'Bedroom 1' on First Floor or lower its target size."
+   ],
+   "per_floor": [
+    {
+     "level": 0,
+     "rooms": 8,
+     "min_room_area_m2": 54.1,
+     "footprint_m2": 156.0,
+     "topologies_tried": 122556,
+     "solver": {
+      "INFEASIBLE": 17155,
+      "OPTIMAL": 1,
+      "SKIPPED_TIMEOUT": 223
+     },
+     "pruned": {
+      "staircase cannot sit in its fixed position": 96721,
+      "Bedroom 2 has no exterior wall": 4725,
+      "Master Bedroom has no exterior wall": 3015,
+      "Master Bedroom cannot be reached in this arrangement": 705
+     }
+    },
+    {
+     "level": 1,
+     "rooms": 6,
+     "min_room_area_m2": 35.6,
+     "footprint_m2": 156.0,
+     "topologies_tried": 3816,
+     "solver": {
+      "INFEASIBLE": 684,
+      "OPTIMAL": 60,
+      "SKIPPED_ENOUGH": 92
+     },
+     "pruned": {
+      "staircase cannot sit in its fixed position": 2444,
+      "Bedroom 1 has no exterior wall": 188,
+      "Bedroom 2 has no exterior wall": 126,
+      "Bedroom 1 cannot be reached in this arrangement": 82
+     }
+    }
+   ]
+  },
+  "hard_failures": [],
+  "req_findings": [],
+  "runtime_s": 225.973
+ },
+ "root_cause": "Candidate pruning"
+}

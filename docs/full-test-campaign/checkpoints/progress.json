@@ -1,0 +1,15 @@
+{
+ "completed_this_run": 215,
+ "remaining_this_run": 0,
+ "statuses_this_run": {
+  "NEEDS_CLARIFICATION": 17,
+  "EXPECTED_INVALID": 35,
+  "PARTIAL": 116,
+  "PASS": 11,
+  "EXPECTED_INFEASIBLE": 25,
+  "NOT_APPLICABLE": 11
+ },
+ "elapsed_s": 925,
+ "at": "2026-12-19 07:13:39",
+ "finished": true
+}

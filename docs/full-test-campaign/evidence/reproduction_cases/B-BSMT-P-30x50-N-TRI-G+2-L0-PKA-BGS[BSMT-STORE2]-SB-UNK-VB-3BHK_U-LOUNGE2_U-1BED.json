@@ -1,0 +1,123 @@
+{
+ "case_id": "B-BSMT-P-30x50-N-TRI-G+2-L0-PKA-BGS[BSMT-STORE2]-SB-UNK-VB-3BHK_U-LOUNGE2_U-1BED",
+ "command": "python -m scripts.full_coverage_matrix --case-id B-BSMT-P-30x50-N-TRI-G+2-L0-PKA-BGS[BSMT-STORE2]-SB-UNK-VB-3BHK_U-LOUNGE2_U-1BED",
+ "input": {
+  "project_name": null,
+  "plot": {
+   "width": 30,
+   "length": 50,
+   "unit": "ft",
+   "facing": "north",
+   "road_sides": [
+    "north"
+   ]
+  },
+  "building": {
+   "floors": 3,
+   "house_type": "triplex",
+   "parking": null,
+   "parking_required": false,
+   "lift": false,
+   "stair_type": "internal",
+   "basement": true,
+   "basement_level": "ground",
+   "basement_use": "storage"
+  },
+  "floors": [
+   {
+    "level": -1,
+    "rooms": [
+     {
+      "type": "store",
+      "count": 2
+     }
+    ]
+   },
+   {
+    "level": 0,
+    "rooms": [
+     {
+      "type": "living"
+     },
+     {
+      "type": "dining"
+     },
+     {
+      "type": "kitchen"
+     },
+     {
+      "type": "bedroom",
+      "is_master": true,
+      "attached_bathroom": true
+     },
+     {
+      "type": "bedroom",
+      "count": 2
+     },
+     {
+      "type": "bathroom"
+     }
+    ]
+   },
+   {
+    "level": 1,
+    "rooms": [
+     {
+      "type": "family_lounge"
+     },
+     {
+      "type": "bedroom",
+      "count": 2,
+      "attached_bathroom": true
+     }
+    ]
+   },
+   {
+    "level": 2,
+    "rooms": [
+     {
+      "type": "family_lounge"
+     },
+     {
+      "type": "bedroom",
+      "attached_bathroom": true
+     }
+    ]
+   }
+  ],
+  "preferences": {
+   "vastu_enabled": true,
+   "vastu_profile": "vastu-common",
+   "vastu_strength": "balanced",
+   "vastu_focus": [],
+   "vastu_guidance": []
+  },
+  "confirmed_assumptions": [
+   "provisional_footprint"
+  ]
+ },
+ "expected": "PASS",
+ "observed": {
+  "status": "PARTIAL",
+  "failure_category": null,
+  "failure_reason": null,
+  "candidates": 1,
+  "solver": {
+   "trees": 4951,
+   "solver_seconds": 23.19,
+   "skipped_timeout": 0,
+   "optimal": 58,
+   "feasible": 0,
+   "infeasible": 1048,
+   "valid_floor_layouts": 98,
+   "pruned": 3854,
+   "zone_assignment": 0,
+   "solver_status": "optimal"
+  },
+  "infeasibility": null,
+  "hard_failures": [],
+  "req_findings": [],
+  "runtime_s": 24.014
+ },
+ "root_cause": "API/job handling"
+}

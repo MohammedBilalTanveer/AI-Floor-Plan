@@ -1,0 +1,136 @@
+{
+ "case_id": "B-PW-P-80x30-N-DUP-G+1-L1-PK11-B0-SB-UNK-V0-3BHK_U-LOUNGE2-r27",
+ "command": "python -m scripts.full_coverage_matrix --case-id B-PW-P-80x30-N-DUP-G+1-L1-PK11-B0-SB-UNK-V0-3BHK_U-LOUNGE2-r27",
+ "input": {
+  "project_name": null,
+  "plot": {
+   "width": 80,
+   "length": 30,
+   "unit": "ft",
+   "facing": "north",
+   "road_sides": [
+    "north"
+   ]
+  },
+  "building": {
+   "floors": 2,
+   "house_type": "duplex",
+   "parking": true,
+   "parking_required": true,
+   "lift": true,
+   "stair_type": "internal"
+  },
+  "floors": [
+   {
+    "level": 0,
+    "rooms": [
+     {
+      "type": "living"
+     },
+     {
+      "type": "dining"
+     },
+     {
+      "type": "kitchen"
+     },
+     {
+      "type": "bedroom",
+      "is_master": true,
+      "attached_bathroom": true
+     },
+     {
+      "type": "bedroom",
+      "count": 2
+     },
+     {
+      "type": "bathroom"
+     }
+    ]
+   },
+   {
+    "level": 1,
+    "rooms": [
+     {
+      "type": "family_lounge"
+     },
+     {
+      "type": "bedroom",
+      "count": 2,
+      "attached_bathroom": true
+     }
+    ]
+   }
+  ],
+  "preferences": {
+   "vastu_enabled": false,
+   "vastu_profile": "vastu-common",
+   "vastu_strength": "balanced",
+   "vastu_focus": [],
+   "vastu_guidance": []
+  },
+  "confirmed_assumptions": [
+   "provisional_footprint"
+  ]
+ },
+ "expected": "PASS",
+ "observed": {
+  "status": "FAIL",
+  "failure_category": "Topology enumeration",
+  "failure_reason": "no plan for a brief expected to fit: Ground Floor: on this 80'-0\" \u00d7 30'-0\" footprint, the Bedroom 3 (8'-10\u00bd\" clear width at least), the Kitchen (5'-11\" clear width at least), the Lift (4'-11\" clear width at least) and the Staircase (6'-6\u00bd\" clear width at least) cannot all be met together in any of the 5 best arrangements tried.",
+  "candidates": 0,
+  "solver": {
+   "trees": 776,
+   "solver_seconds": 7.7,
+   "skipped_timeout": 0,
+   "optimal": 0,
+   "feasible": 0,
+   "infeasible": 602,
+   "valid_floor_layouts": 0,
+   "pruned": 174,
+   "zone_assignment": 0,
+   "solver_status": "infeasible"
+  },
+  "infeasibility": {
+   "code": "NO_FEASIBLE_LAYOUT",
+   "explained": [
+    "Ground Floor: on this 80'-0\" \u00d7 30'-0\" footprint, the Bedroom 3 (8'-10\u00bd\" clear width at least), the Kitchen (5'-11\" clear width at least), the Lift (4'-11\" clear width at least) and the Staircase (6'-6\u00bd\" clear width at least) cannot all be m"
+   ],
+   "suggestions": [
+    "Ground Floor: on this 80'-0\" \u00d7 30'-0\" footprint, the Bedroom 3 (8'-10\u00bd\" clear width at least), the Kitchen (5'-11\" clear width at least), the Lift (4'-11\" clear width at least) and the Staircase (6'-6\u00bd\" clear width at least) cannot all be m",
+    "Remove parking or mark it 'if feasible' (it needs about 2.7 \u00d7 5.0 m).",
+    "Try without 'Master Bedroom' on Ground Floor or lower its target size."
+   ],
+   "per_floor": [
+    {
+     "level": 0,
+     "rooms": 11,
+     "min_room_area_m2": 79.0,
+     "footprint_m2": 223.0,
+     "topologies_tried": 776,
+     "solver": {
+      "INFEASIBLE": 602
+     },
+     "pruned": {
+      "Staircase cannot be reached in this arrangement": 120,
+      "Passage cannot be reached in this arrangement": 24,
+      "Bedroom 2 has no exterior wall": 18,
+      "Master Bedroom has no exterior wall": 12
+     }
+    },
+    {
+     "level": 1,
+     "rooms": 7,
+     "min_room_area_m2": 39.5,
+     "footprint_m2": 223.0,
+     "topologies_tried": 0,
+     "solver": {},
+     "pruned": {}
+    }
+   ]
+  },
+  "hard_failures": [],
+  "req_findings": [],
+  "runtime_s": 25.9
+ },
+ "root_cause": "Candidate pruning"
+}

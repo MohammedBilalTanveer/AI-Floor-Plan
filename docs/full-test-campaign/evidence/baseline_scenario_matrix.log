@@ -1,0 +1,147 @@
+running 126 scenarios with 1 processes
+ok works    exp=works      0.2s  opts=2  G | 20x30 ft north | 1BHK  | best score 86; vastu yardstick 22
+!! works    exp=fails      3.5s  opts=2  G | 20x30 ft east | 2BHK  | best score 86; vastu yardstick 74
+ok fails    exp=fails      4.4s  opts=0  G | 20x30 ft south | 3BHK  | Ground Floor: on this 20'-0" × 30'-0" footprint, the Master Bedroom (8'-10½" clear width at least) and the Liv
+ok works    exp=works      1.4s  opts=5  G | 25x40 ft west | 1BHK  | best score 80; vastu yardstick 47
+ok works    exp=works      3.1s  opts=4  G | 25x40 ft north | 2BHK  | best score 91; vastu yardstick 17
+ok works    exp=either     6.0s  opts=5  G | 25x40 ft east | 3BHK  | best score 88; vastu yardstick 95
+ok fails    exp=either    10.9s  opts=0  G | 25x40 ft south | 3BHK+pooja/study/store  | Ground Floor: on this 25'-0" × 40'-0" footprint, the Common Bath (3'-11" clear width at least), the Master Bed
+ok works    exp=works      1.2s  opts=3  G | 30x40 ft west | 1BHK  | best score 84; vastu yardstick 65
+ok works    exp=works      4.1s  opts=4  G | 30x40 ft north | 2BHK  | best score 88; vastu yardstick 40
+ok works    exp=works     12.5s  opts=6  G | 30x40 ft east | 3BHK  | best score 90; vastu yardstick 92
+ok works    exp=works      2.3s  opts=4  G | 30x40 ft south | 2BHK+pooja/utility  | best score 84; vastu yardstick 0
+ok works    exp=either     5.5s  opts=2  G | 30x40 ft west | 3BHK+pooja/study/store  | best score 88; vastu yardstick 63
+ok works    exp=works      3.7s  opts=4  G | 30x50 ft north | 2BHK  | best score 87; vastu yardstick 47
+ok works    exp=works     13.8s  opts=6  G | 30x50 ft east | 3BHK  | best score 88; vastu yardstick 87
+ok works    exp=works      2.1s  opts=4  G | 30x50 ft south | 3BHK+pooja/study/store  | best score 84; vastu yardstick 9
+ok works    exp=works      7.5s  opts=6  G | 40x60 ft west | 2BHK  | best score 83; vastu yardstick 54
+ok works    exp=works     12.2s  opts=4  G | 40x60 ft north | 3BHK  | best score 87; vastu yardstick 58
+ok works    exp=works      7.3s  opts=6  G | 40x60 ft east | 3BHK+pooja/study/store  | best score 86; vastu yardstick 96
+ok works    exp=works      0.6s  opts=4  G | 9x12 m south | 1BHK  | best score 88; vastu yardstick 5
+ok works    exp=works      4.7s  opts=2  G | 9x12 m west | 2BHK  | best score 86; vastu yardstick 52
+ok works    exp=works      6.9s  opts=4  G | 9x12 m north | 3BHK  | best score 91; vastu yardstick 57
+ok works    exp=works      6.9s  opts=4  G | 12x15 m east | 2BHK  | best score 86; vastu yardstick 82
+ok works    exp=works      4.9s  opts=4  G | 12x15 m south | 3BHK+pooja/study/store  | best score 85; vastu yardstick 0
+ok works    exp=works      4.7s  opts=4  G | 30x40 ft north | 2BHK + parking required  | best score 91; vastu yardstick 46
+ok works    exp=works      4.9s  opts=4  G | 30x40 ft south | 3BHK + parking if it fits  | best score 90; vastu yardstick 1
+ok works    exp=either     6.5s  opts=4  G | 25x40 ft east | 2BHK + parking required  | best score 88; vastu yardstick 38
+ok works    exp=works      1.3s  opts=2  G | 20x30 ft west | 1BHK + parking if it fits  | dropped: Car Parking; best score 86; vastu yardstick 31
+ok fails    exp=fails      9.9s  opts=0  G | 20x30 ft west | 2BHK + parking required  | Ground Floor: on this 20'-0" × 30'-0" footprint, the Living Room (9'-10" clear width at least) and the Car Par
+ok works    exp=works     26.0s  opts=4  G | 40x60 ft west | 3BHK+extras + parking required + Vastu  | best score 87; vastu yardstick 64
+ok works    exp=works      2.1s  opts=4  G | 30x40 ft east, setbacks 5/3/3/3 | 2BHK  | best score 89; vastu yardstick 27
+ok fails    exp=fails     10.8s  opts=0  G | 30x40 ft east, setbacks 5/3/3/3 | 3BHK+extras  | Ground Floor: on this 24'-0" × 32'-0" footprint, the Master Bedroom (8'-10½" clear width at least), the Store 
+ok works    exp=works      6.0s  opts=4  G | 12x15 m north, setbacks 2/1.5/1/1 | 2BHK+pooja/utility  | best score 88; vastu yardstick 46
+ok works    exp=works      4.8s  opts=4  G | 40x60 ft south, setbacks 10/5/5/5 | 3BHK + parking  | best score 90; vastu yardstick 0
+ok works    exp=works     11.1s  opts=4  G+1 | 30x40 ft north | ground 6 rooms, upper 2 rooms + parking if fits  | best score 87; vastu yardstick 30
+ok works    exp=works     14.1s  opts=3  G+1 | 30x40 ft east | ground 6 rooms, upper 4 rooms + parking if fits  | best score 82; vastu yardstick 60
+ok works    exp=works      4.6s  opts=4  G+1 | 30x40 ft south | ground 4 rooms, upper 3 rooms  | best score 86; vastu yardstick 25
+ok works    exp=either    16.5s  opts=2  G+1 | 30x40 ft west | ground 6 rooms, upper 2 rooms + parking if fits  | dropped: Car Parking; best score 74; vastu yardstick 57
+ok works    exp=works      6.6s  opts=4  G+1 | 25x40 ft north | ground 4 rooms, upper 2 rooms + parking if fits  | best score 74; vastu yardstick 45
+ok works    exp=either    19.4s  opts=2  G+1 | 25x40 ft east | ground 4 rooms, upper 4 rooms  | best score 72; vastu yardstick 53
+ok works    exp=works     11.8s  opts=4  G+1 | 30x50 ft south | ground 6 rooms, upper 6 rooms + parking if fits  | best score 84; vastu yardstick 14
+ok works    exp=either    15.6s  opts=4  G+1 | 20x30 ft west | ground 4 rooms, upper 2 rooms + parking if fits  | dropped: Car Parking; best score 77; vastu yardstick 58
+ok works    exp=works      6.4s  opts=4  G+1 | 9x12 m north | ground 6 rooms, upper 2 rooms  | best score 86; vastu yardstick 36
+ok works    exp=works     36.8s  opts=2  G+1 | 40x60 ft east | ground 9 rooms, upper 6 rooms + parking if fits  | best score 78; vastu yardstick 62
+ok works    exp=works     19.8s  opts=4  G+2 | 30x40 ft east | 4/4/4 rooms + parking (required)  | best score 80; vastu yardstick 63
+ok works    exp=works      9.2s  opts=4  G+2 | 30x40 ft south | 6/2/2 rooms + parking  | best score 86; vastu yardstick 25
+ok works    exp=either    16.0s  opts=2  G+2 | 30x40 ft west | 6/6/6 rooms + parking (required)  | best score 76; vastu yardstick 68
+ok works    exp=works      7.8s  opts=4  G+2 | 25x40 ft north | 4/2/2 rooms + parking  | best score 72; vastu yardstick 45
+ok works    exp=works     19.3s  opts=4  G+2 | 30x50 ft east | 6/4/4 rooms + parking (required)  | best score 82; vastu yardstick 55
+ok works    exp=works      3.6s  opts=4  G+2 | 9x12 m south | 4/3/2 rooms  | best score 85; vastu yardstick 25
+ok works    exp=works     47.6s  opts=2  G+2 | 40x60 ft west | 6/6/2 rooms + parking (required)  | best score 71; vastu yardstick 62
+ok works    exp=either     4.9s  opts=4  G+2 | 20x30 ft north | 4/2/2 rooms  | best score 88; vastu yardstick 72
+ok fails    exp=fails     91.4s  opts=0  G+1 | 20x30 ft south | duplex: living/kitchen/bath below, lounge + 2 en-suites above  | First Floor: on this 20'-0" × 30'-0" footprint, the Bath (Bedroom 2) (3'-11" clear width at least) and the Mas
+ok works    exp=either    29.7s  opts=2  G+1 | 20x30 ft east | duplex: lounge + 1 en-suite + 1 bedroom above  | best score 84; vastu yardstick 40
+ok works    exp=works     27.7s  opts=4  G+1 | 20x30 ft north | duplex + parking if it fits  | dropped: Car Parking; best score 84; vastu yardstick 56
+ok fails    exp=fails     28.6s  opts=0  G+2 | 20x30 ft east | 3BHK every floor + parking required  | What does not fit is the staircase, its lobby and a home's rooms on every floor of a plot this narrow. Open st
+ok clarify  exp=clarify    0.0s  opts=0  INPUT | missing unit  | Are the plot dimensions in feet or metres?; UNIT_AMBIGUOUS
+ok clarify  exp=clarify    0.0s  opts=0  INPUT | missing facing / road  | Which side of the plot is the road on (north/south/east/west)?
+ok clarify  exp=clarify    0.0s  opts=0  INPUT | missing plot size  | What is the plot frontage (width along the road)?; What is the plot depth (length away from the road)?
+ok clarify  exp=clarify    0.0s  opts=0  INPUT | stated area 1500 vs 30x40  | Your stated area does not match the dimensions. Which is correct?; AREA_DIMENSION_MISMATCH
+ok clarify  exp=clarify    0.0s  opts=0  INPUT | facing east but road north  | Facing and road side disagree. Which side is the road / main entrance?; INPUT_CONFLICT
+ok clarify  exp=clarify    0.0s  opts=0  INPUT | provisional footprint not confirmed  | No setbacks were provided, so the whole plot is used as a PROVISIONAL building footprint. Local setback rules must be checked before use. Please confirm.
+ok clarify  exp=clarify    0.0s  opts=0  INPUT | G+1 with no upper-floor rooms  | Which rooms do you want on the First Floor?
+ok invalid  exp=invalid    0.0s  opts=0  INPUT | setbacks leave no space  | FOOTPRINT_TOO_SMALL
+ok invalid  exp=invalid    0.0s  opts=0  INPUT | parking on an upper floor  | INPUT_CONFLICT
+ok invalid  exp=invalid    0.0s  opts=0  INPUT | 7 floors (max is 6, G+5)  | UNSUPPORTED_FEATURE
+ok works    exp=works      4.4s  opts=4  VASTU | G | 30x40 ft north | 2BHK  | best score 91; vastu yardstick 94
+ok works    exp=works     15.4s  opts=3  VASTU | G+1 | 30x40 ft north | 2BHK + parking / lounge + 2 en-suites  | best score 82; vastu yardstick 59
+ok works    exp=works      6.5s  opts=4  VASTU | G | 30x40 ft east | 2BHK  | best score 92; vastu yardstick 84
+ok works    exp=works     16.7s  opts=2  VASTU | G+1 | 30x40 ft east | 2BHK + parking / lounge + 2 en-suites  | best score 84; vastu yardstick 64
+ok works    exp=works      4.6s  opts=4  VASTU | G | 30x40 ft south | 2BHK  | best score 90; vastu yardstick 35
+ok works    exp=works     12.3s  opts=2  VASTU | G+1 | 30x40 ft south | 2BHK + parking / lounge + 2 en-suites  | best score 74; vastu yardstick 32
+ok works    exp=works      5.5s  opts=2  VASTU | G | 30x40 ft west | 2BHK  | best score 86; vastu yardstick 51
+ok works    exp=works     13.1s  opts=3  VASTU | G+1 | 30x40 ft west | 2BHK + parking / lounge + 2 en-suites  | best score 70; vastu yardstick 43
+ok works    exp=works     39.2s  opts=3  VASTU | G | 40x60 ft south | 3BHK, strength high  | best score 82; vastu yardstick 62
+ok works    exp=works     33.2s  opts=3  VASTU STRICT | G+2 identical floors | 30x40 ft east | 2BHK each  | best score 88; vastu yardstick 66
+ok works    exp=works     19.8s  opts=2  VASTU STRICT | G+2 identical floors | 40x60 ft west | 2BHK each  | best score 64; vastu yardstick 42
+ok works    exp=works      6.6s  opts=4  LOBBY | G+1 | 30x40 ft east | 2BHK + parking / 1 en-suite bedroom only  | best score 82; vastu yardstick 63
+ok works    exp=works     12.4s  opts=4  LOBBY | G+1 | 40x60 ft north | 3BHK / 1 en-suite bedroom only  | best score 59; vastu yardstick 48
+ok works    exp=works     15.0s  opts=4  LOBBY | G+2 | 30x50 ft west | 2BHK / lounge + 2 en-suites / 1 en-suite  | best score 80; vastu yardstick 50
+ok works    exp=works     45.0s  opts=2  COMPACT | G+1 | 30x40 ft east, setbacks 5/3/3/3 | ground 5 rooms + parking if fits / lounge + 2 en-suites  | dropped: Car Parking; best score 85; vastu yardstick 60
+ok works    exp=either    28.6s  opts=4  COMPACT | G+1 | 30x40 ft north, setbacks 5/3/3/3 | 2BHK / lounge + 2 en-suites  | best score 87; vastu yardstick 28
+ok works    exp=works     13.5s  opts=4  TYPE | duplex | 30x40 ft east | 2BHK / lounge + 2 en-suites  | best score 87; vastu yardstick 48
+ok works    exp=works     13.1s  opts=4  TYPE | triplex | 30x50 ft north | 3BHK / lounge + 2 en-suites / 1 en-suite  | best score 84; vastu yardstick 42
+ok clarify  exp=clarify    0.0s  opts=0  TYPE | duplex but 3 floors entered  | A duplex has 2 floors but you entered 3. How many floors should it have?; INPUT_CONFLICT
+ok works    exp=works      9.9s  opts=4  TYPE | G+2 with the second floor repeating the first  | best score 88; vastu yardstick 58
+ok works    exp=works      8.9s  opts=4  DOUBLE | double-height living, single floor (no floor above) | 40x60 ft east | 3BHK  | best score 87; vastu yardstick 26
+ok works    exp=works     10.9s  opts=4  DOUBLE | G+1 30x50 ft north, double-height living  | best score 84; vastu yardstick 47
+ok works    exp=works     76.2s  opts=2  DOUBLE | G+1 40x60 ft east, double-height living, Vastu  | best score 87; vastu yardstick 88
+ok works    exp=works     10.2s  opts=4  STILT | S+2 30x50 ft east | 2BHK / lounge + 2 en-suites  | best score 81; vastu yardstick 61
+ok works    exp=works      3.4s  opts=2  STILT | S+3 30x40 ft north, lift + store | 2BHK / 2 x lounge + 2 en-suites  | best score 84; vastu yardstick 45
+ok invalid  exp=invalid    0.0s  opts=0  STILT | bedroom on the stilt floor  | INPUT_CONFLICT
+ok works    exp=works      7.0s  opts=4  FLATS | builder floors G+2 30x40 ft east | 2BHK each  | best score 90; vastu yardstick 62
+ok works    exp=works      7.2s  opts=4  FLATS | builder floors G+3 40x60 ft north, lift | 3BHK each  | best score 84; vastu yardstick 47
+ok invalid  exp=invalid    0.0s  opts=0  FLATS | two flats on one floor (apartment)  | INPUT_CONFLICT
+ok works    exp=works      3.8s  opts=3  TWIN | 40x60 ft east G+1 | 2BHK / lounge + 2 en-suites (per home)  | best score 73; vastu yardstick 28
+ok works    exp=works      4.0s  opts=4  TWIN | 50x40 ft north | 2BHK (per home)  | best score 89; vastu yardstick 64
+ok invalid  exp=invalid    0.0s  opts=0  TWIN | 30 ft plot is too narrow for two homes  | FOOTPRINT_TOO_SMALL
+ok works    exp=works      3.9s  opts=4  TYPE | apartment building G+30, 4 flats per floor  | best score 56
+ok works    exp=works      1.4s  opts=4  APARTMENT | G+3 40x60 ft north, 2 flats per floor | 2BHK  | best score 59
+ok works    exp=works      1.1s  opts=3  APARTMENT | G+4 60x80 ft east, 4 flats per floor | 2BHK  | best score 56
+ok works    exp=works      8.3s  opts=2  APARTMENT | G+9 100x80 ft south, 6 flats per floor, Vastu | 2BHK  | best score 47
+ok fails    exp=fails      2.7s  opts=0  APARTMENT | G+19 110x100 ft west, 8 flats per floor (rear flats too narrow) | 2BHK  | Middle flats have windows on one wall only: fewer flats per floor make them wider (a 2BHK needs about 8 m / 26
+ok works    exp=works      1.9s  opts=3  APARTMENT | G+19 120x100 ft west, 8 flats per floor | 2BHK  | best score 53
+ok invalid  exp=invalid    0.0s  opts=0  APARTMENT | 4 flats per floor on 30x40 ft  | FOOTPRINT_TOO_SMALL
+ok clarify  exp=clarify    0.0s  opts=0  APARTMENT | flats per floor not given  | How many flats should each floor have?
+ok clarify  exp=clarify    0.0s  opts=0  BASEMENT | without its rooms  | Which rooms do you want in the basement (store, home theatre, ...)?
+ok works    exp=works      6.0s  opts=4  BASEMENT | 40x50 ft east, home theatre + store | 2BHK  | best score 71; vastu yardstick 36
+ok works    exp=works      8.5s  opts=4  BASEMENT | G+1 30x50 ft north with a lift | stores / 2BHK / lounge  | best score 75; vastu yardstick 60
+ok works    exp=works     10.3s  opts=4  TALL | G+1 with a lift | 30x40 ft east  | best score 83; vastu yardstick 49
+ok works    exp=works      7.3s  opts=4  TALL | G+3 with a lift | 30x50 ft east | 2BHK / 3 x lounge + 2 en-suites  | best score 85; vastu yardstick 27
+ok works    exp=works      5.9s  opts=4  TALL | G+5 with a lift | 30x50 ft north | 2BHK / 5 x lounge + 2 en-suites  | best score 86; vastu yardstick 66
+ok works    exp=works      7.7s  opts=4  TALL | G+3 without a lift | 30x40 ft west  | best score 89; vastu yardstick 50
+ok works    exp=works     56.8s  opts=4  TALL | G+4 different floors | 40x60 ft south | 3BHK / 2 en-suites + study / ...  | best score 45; vastu yardstick 24
+ok works    exp=works      8.7s  opts=4  CORNER | 40x50 ft, roads east + north | 3BHK  | best score 87; vastu yardstick 26
+ok works    exp=works     20.0s  opts=3  CORNER | 30x40 ft G+1, roads south + west, Vastu picks the main road  | best score 72; vastu yardstick 61
+ok works    exp=works      7.5s  opts=4  CORNER | side door turned off  | best score 87; vastu yardstick 26
+ok invalid  exp=invalid    0.0s  opts=0  TYPE | outside staircase  | UNSUPPORTED_FEATURE
+ok clarify  exp=clarify    0.0s  opts=0  ODD | irregular plot without its corners  | Your plot is not a rectangle: enter its corner points (Advanced form → Plot), going round the plot from the road side.
+ok works    exp=works      3.8s  opts=4  ODD | L-shaped 40x60 ft (notch 15x25), setbacks 5/3/3/3 | 2BHK  | best score 89; vastu yardstick 25
+ok works    exp=works     12.0s  opts=4  ODD | trapezoid, 30 ft front, 40 ft back, 50 ft deep, north | G+1  | best score 85; vastu yardstick 36
+ok works    exp=works     21.0s  opts=4  REPORTED | rental floors G+2 31x40 ft north | 2BHK + dining each, Vastu  | best score 86; vastu yardstick 79
+ok works    exp=works     15.1s  opts=2  REPORTED | rental floors G+2 39x28 ft north | 2BHK + dining each, Vastu  | best score 62; vastu yardstick 28
+!! works    exp=fails     23.1s  opts=2  REPORTED | lift + basement parking below, 30x42 ft north | 2BHK + dining x3  | best score 80; vastu yardstick 86
+ok works    exp=works      6.7s  opts=2  REPORTED | lift + parking at ground level, 30x42 ft north | 2BHK + dining x3  | best score 87; vastu yardstick 88
+ok works    exp=works     69.0s  opts=1  REPORTED | stilt + lift, L-shaped 40x40 ft north | 2BHK below, 2 bed above  | dropped: Store; best score 71; vastu yardstick 30
+ok works    exp=works     19.7s  opts=2  REPORTED | lift + basement stores, L-shaped 40x40 ft north | home from the ground floor  | dropped: Store; best score 52; vastu yardstick 39
+Traceback (most recent call last):
+  File "<frozen runpy>", line 203, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/home/user/ai-floor-plan/backend/scripts/scenario_matrix.py", line 428, in <module>
+    main()
+    ~~~~^^
+  File "/home/user/ai-floor-plan/backend/scripts/scenario_matrix.py", line 419, in main
+    OUT.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.13/pathlib/_local.py", line 555, in write_text
+    return PathBase.write_text(self, data, encoding, errors, newline)
+           ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.13/pathlib/_abc.py", line 651, in write_text
+    with self.open(mode='w', encoding=encoding, errors=errors, newline=newline) as f:
+         ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.13/pathlib/_local.py", line 537, in open
+    return io.open(self, mode, buffering, encoding, errors, newline)
+           ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/home/user/ai-floor-plan/backend/docs/scenario-matrix.md'
+exit 1 secs 1428

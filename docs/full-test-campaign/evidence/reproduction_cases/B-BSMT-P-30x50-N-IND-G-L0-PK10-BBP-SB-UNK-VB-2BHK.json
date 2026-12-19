@@ -1,0 +1,133 @@
+{
+ "case_id": "B-BSMT-P-30x50-N-IND-G-L0-PK10-BBP-SB-UNK-VB-2BHK",
+ "command": "python -m scripts.full_coverage_matrix --case-id B-BSMT-P-30x50-N-IND-G-L0-PK10-BBP-SB-UNK-VB-2BHK",
+ "input": {
+  "project_name": null,
+  "plot": {
+   "width": 30,
+   "length": 50,
+   "unit": "ft",
+   "facing": "north",
+   "road_sides": [
+    "north"
+   ]
+  },
+  "building": {
+   "floors": 1,
+   "house_type": "independent",
+   "parking": true,
+   "parking_required": false,
+   "lift": false,
+   "stair_type": "internal",
+   "basement": true,
+   "basement_level": "below",
+   "basement_use": "parking"
+  },
+  "floors": [
+   {
+    "level": 0,
+    "rooms": [
+     {
+      "type": "living"
+     },
+     {
+      "type": "dining"
+     },
+     {
+      "type": "kitchen"
+     },
+     {
+      "type": "bedroom",
+      "is_master": true,
+      "attached_bathroom": true
+     },
+     {
+      "type": "bedroom"
+     },
+     {
+      "type": "bathroom"
+     }
+    ]
+   }
+  ],
+  "preferences": {
+   "vastu_enabled": true,
+   "vastu_profile": "vastu-common",
+   "vastu_strength": "balanced",
+   "vastu_focus": [],
+   "vastu_guidance": []
+  },
+  "confirmed_assumptions": [
+   "provisional_footprint"
+  ]
+ },
+ "expected": "PASS",
+ "observed": {
+  "status": "FAIL",
+  "failure_category": "Topology enumeration",
+  "failure_reason": "no plan for a brief expected to fit: Basement: on this 30'-0\" \u00d7 50'-0\" footprint, the Basement Parking (fixed where it is) cannot be met alongside the other rooms in the best arrangement tried.",
+  "candidates": 0,
+  "solver": {
+   "trees": 957,
+   "solver_seconds": 5.26,
+   "skipped_timeout": 0,
+   "optimal": 36,
+   "feasible": 0,
+   "infeasible": 361,
+   "valid_floor_layouts": 72,
+   "pruned": 568,
+   "zone_assignment": 0,
+   "solver_status": "optimal"
+  },
+  "infeasibility": {
+   "code": "NO_FEASIBLE_LAYOUT",
+   "explained": [
+    "Basement: on this 30'-0\" \u00d7 50'-0\" footprint, the Basement Parking (fixed where it is) cannot be met alongside the other rooms in the best arrangement tried."
+   ],
+   "suggestions": [
+    "Basement: on this 30'-0\" \u00d7 50'-0\" footprint, the Basement Parking (fixed where it is) cannot be met alongside the other rooms in the best arrangement tried.",
+    "Remove parking or mark it 'if feasible' (it needs about 2.7 \u00d7 5.0 m).",
+    "Try without 'Master Bedroom' on Ground Floor or lower its target size."
+   ],
+   "per_floor": [
+    {
+     "level": -1,
+     "rooms": 4,
+     "min_room_area_m2": 27.3,
+     "footprint_m2": 139.4,
+     "topologies_tried": 570,
+     "solver": {
+      "INFEASIBLE": 24
+     },
+     "pruned": {
+      "room f-1_park2 missing from topology": 180,
+      "staircase cannot sit in its fixed position": 156,
+      "room f-1_lobby1 missing from topology": 120,
+      "room f-1_park1 missing from topology": 90
+     }
+    },
+    {
+     "level": 0,
+     "rooms": 9,
+     "min_room_area_m2": 69.2,
+     "footprint_m2": 139.4,
+     "topologies_tried": 387,
+     "solver": {
+      "INFEASIBLE": 337,
+      "OPTIMAL": 36
+     },
+     "pruned": {
+      "Master Bedroom cannot be reached in this arrangement": 9,
+      "Master Bedroom has no exterior wall": 9,
+      "Bedroom 2 has no exterior wall": 3,
+      "Passage cannot be reached in this arrangement": 1
+     }
+    }
+   ]
+  },
+  "hard_failures": [],
+  "req_findings": [],
+  "runtime_s": 17.677
+ },
+ "root_cause": "Parking conflict"
+}

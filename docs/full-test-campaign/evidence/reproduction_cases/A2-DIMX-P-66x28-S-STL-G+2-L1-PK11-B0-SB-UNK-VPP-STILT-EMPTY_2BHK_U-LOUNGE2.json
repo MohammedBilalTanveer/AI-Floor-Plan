@@ -1,0 +1,155 @@
+{
+ "case_id": "A2-DIMX-P-66x28-S-STL-G+2-L1-PK11-B0-SB-UNK-VPP-STILT-EMPTY_2BHK_U-LOUNGE2",
+ "command": "python -m scripts.full_coverage_matrix --case-id A2-DIMX-P-66x28-S-STL-G+2-L1-PK11-B0-SB-UNK-VPP-STILT-EMPTY_2BHK_U-LOUNGE2",
+ "input": {
+  "project_name": null,
+  "plot": {
+   "width": 66,
+   "length": 28,
+   "unit": "ft",
+   "facing": "south",
+   "road_sides": [
+    "south"
+   ]
+  },
+  "building": {
+   "floors": 3,
+   "house_type": "stilt",
+   "parking": true,
+   "parking_required": true,
+   "lift": true,
+   "stair_type": "internal"
+  },
+  "floors": [
+   {
+    "level": 0,
+    "rooms": []
+   },
+   {
+    "level": 1,
+    "rooms": [
+     {
+      "type": "living"
+     },
+     {
+      "type": "dining"
+     },
+     {
+      "type": "kitchen"
+     },
+     {
+      "type": "bedroom",
+      "is_master": true,
+      "attached_bathroom": true
+     },
+     {
+      "type": "bedroom"
+     },
+     {
+      "type": "bathroom"
+     }
+    ]
+   },
+   {
+    "level": 2,
+    "rooms": [
+     {
+      "type": "family_lounge"
+     },
+     {
+      "type": "bedroom",
+      "count": 2,
+      "attached_bathroom": true
+     }
+    ]
+   }
+  ],
+  "preferences": {
+   "vastu_enabled": true,
+   "vastu_profile": "vastu-planwright-priority",
+   "vastu_strength": "balanced",
+   "vastu_focus": [],
+   "vastu_guidance": []
+  },
+  "confirmed_assumptions": [
+   "provisional_footprint"
+  ]
+ },
+ "expected": "PASS",
+ "observed": {
+  "status": "FAIL",
+  "failure_category": "Topology enumeration",
+  "failure_reason": "no plan for a brief expected to fit: First Floor: on this 66'-0\" \u00d7 28'-0\" footprint, the Kitchen (not longer than 2.3 times its width) and the Lift (fixed where it is) cannot all be met together in any of the 5 best arrangements tried.",
+  "candidates": 0,
+  "solver": {
+   "trees": 15434,
+   "solver_seconds": 39.57,
+   "skipped_timeout": 0,
+   "optimal": 6,
+   "feasible": 0,
+   "infeasible": 1380,
+   "valid_floor_layouts": 12,
+   "pruned": 14048,
+   "zone_assignment": 0,
+   "solver_status": "optimal"
+  },
+  "infeasibility": {
+   "code": "NO_FEASIBLE_LAYOUT",
+   "explained": [
+    "First Floor: on this 66'-0\" \u00d7 28'-0\" footprint, the Kitchen (not longer than 2.3 times its width) and the Lift (fixed where it is) cannot all be met together in any of the 5 best arrangements tried."
+   ],
+   "suggestions": [
+    "First Floor: on this 66'-0\" \u00d7 28'-0\" footprint, the Kitchen (not longer than 2.3 times its width) and the Lift (fixed where it is) cannot all be met together in any of the 5 best arrangements tried.",
+    "Try without 'Master Bedroom' on First Floor or lower its target size.",
+    "Try without 'Bedroom 1' on Second Floor or lower its target size."
+   ],
+   "per_floor": [
+    {
+     "level": 0,
+     "rooms": 5,
+     "min_room_area_m2": 26.2,
+     "footprint_m2": 171.7,
+     "topologies_tried": 125,
+     "solver": {
+      "OPTIMAL": 1
+     },
+     "pruned": {
+      "staircase cannot sit in its fixed position": 72,
+      "room f0_clobby missing from topology": 50,
+      "Staircase cannot be reached in this arrangement": 2
+     }
+    },
+    {
+     "level": 1,
+     "rooms": 9,
+     "min_room_area_m2": 56.4,
+     "footprint_m2": 171.7,
+     "topologies_tried": 4406,
+     "solver": {
+      "INFEASIBLE": 976,
+      "OPTIMAL": 8
+     },
+     "pruned": {
+      "staircase cannot sit in its fixed position": 3162,
+      "Bedroom 2 has no exterior wall": 126,
+      "Master Bedroom has no exterior wall": 66,
+      "Lift cannot be reached in this arrangement": 52
+     }
+    },
+    {
+     "level": 2,
+     "rooms": 7,
+     "min_room_area_m2": 37.9,
+     "footprint_m2": 171.7,
+     "topologies_tried": 0,
+     "solver": {},
+     "pruned": {}
+    }
+   ]
+  },
+  "hard_failures": [],
+  "req_findings": [],
+  "runtime_s": 149.548
+ },
+ "root_cause": "Candidate pruning"
+}

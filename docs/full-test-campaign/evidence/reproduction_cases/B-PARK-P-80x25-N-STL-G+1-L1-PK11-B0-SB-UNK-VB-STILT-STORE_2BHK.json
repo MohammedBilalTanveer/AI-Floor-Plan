@@ -1,0 +1,135 @@
+{
+ "case_id": "B-PARK-P-80x25-N-STL-G+1-L1-PK11-B0-SB-UNK-VB-STILT-STORE_2BHK",
+ "command": "python -m scripts.full_coverage_matrix --case-id B-PARK-P-80x25-N-STL-G+1-L1-PK11-B0-SB-UNK-VB-STILT-STORE_2BHK",
+ "input": {
+  "project_name": null,
+  "plot": {
+   "width": 80,
+   "length": 25,
+   "unit": "ft",
+   "facing": "north",
+   "road_sides": [
+    "north"
+   ]
+  },
+  "building": {
+   "floors": 2,
+   "house_type": "stilt",
+   "parking": true,
+   "parking_required": true,
+   "lift": true,
+   "stair_type": "internal"
+  },
+  "floors": [
+   {
+    "level": 0,
+    "rooms": [
+     {
+      "type": "store"
+     }
+    ]
+   },
+   {
+    "level": 1,
+    "rooms": [
+     {
+      "type": "living"
+     },
+     {
+      "type": "dining"
+     },
+     {
+      "type": "kitchen"
+     },
+     {
+      "type": "bedroom",
+      "is_master": true,
+      "attached_bathroom": true
+     },
+     {
+      "type": "bedroom"
+     },
+     {
+      "type": "bathroom"
+     }
+    ]
+   }
+  ],
+  "preferences": {
+   "vastu_enabled": true,
+   "vastu_profile": "vastu-common",
+   "vastu_strength": "balanced",
+   "vastu_focus": [],
+   "vastu_guidance": []
+  },
+  "confirmed_assumptions": [
+   "provisional_footprint"
+  ]
+ },
+ "expected": "PASS",
+ "observed": {
+  "status": "FAIL",
+  "failure_category": "Topology enumeration",
+  "failure_reason": "no plan for a brief expected to fit: First Floor: on this 80'-0\" \u00d7 25'-0\" footprint, the Kitchen (5'-11\" clear width at least) cannot be met alongside the other rooms in any of the 5 best arrangements tried.",
+  "candidates": 0,
+  "solver": {
+   "trees": 5528,
+   "solver_seconds": 23.93,
+   "skipped_timeout": 0,
+   "optimal": 2,
+   "feasible": 0,
+   "infeasible": 1058,
+   "valid_floor_layouts": 4,
+   "pruned": 4468,
+   "zone_assignment": 0,
+   "solver_status": "optimal"
+  },
+  "infeasibility": {
+   "code": "NO_FEASIBLE_LAYOUT",
+   "explained": [
+    "First Floor: on this 80'-0\" \u00d7 25'-0\" footprint, the Kitchen (5'-11\" clear width at least) cannot be met alongside the other rooms in any of the 5 best arrangements tried."
+   ],
+   "suggestions": [
+    "First Floor: on this 80'-0\" \u00d7 25'-0\" footprint, the Kitchen (5'-11\" clear width at least) cannot be met alongside the other rooms in any of the 5 best arrangements tried.",
+    "Try without 'Store' on Ground Floor or lower its target size.",
+    "Try without 'Master Bedroom' on First Floor or lower its target size."
+   ],
+   "per_floor": [
+    {
+     "level": 0,
+     "rooms": 6,
+     "min_room_area_m2": 29.9,
+     "footprint_m2": 185.8,
+     "topologies_tried": 22,
+     "solver": {
+      "INFEASIBLE": 2,
+      "OPTIMAL": 2
+     },
+     "pruned": {
+      "Store cannot be reached in this arrangement": 10,
+      "room f0_store1 missing from topology": 4,
+      "entrance room is not on the road side": 4
+     }
+    },
+    {
+     "level": 1,
+     "rooms": 10,
+     "min_room_area_m2": 61.0,
+     "footprint_m2": 185.8,
+     "topologies_tried": 5506,
+     "solver": {
+      "INFEASIBLE": 1056
+     },
+     "pruned": {
+      "staircase cannot sit in its fixed position": 4440,
+      "Master Bedroom cannot be reached in this arrangement": 10
+     }
+    }
+   ]
+  },
+  "hard_failures": [],
+  "req_findings": [],
+  "runtime_s": 100.322
+ },
+ "root_cause": "Staircase placement"
+}

@@ -1,0 +1,373 @@
+[
+ {
+  "name": "30x40 G 2BHK",
+  "facing": "north",
+  "seconds": 3.5,
+  "options": 4,
+  "score": 93.1,
+  "breaks": 0,
+  "misses": [
+   "part: Master Bedroom in W"
+  ],
+  "total": 88.3,
+  "plumbing": 66.7,
+  "low_glazing": 0,
+  "analyses": {
+   "sun": 70.3,
+   "egress": 100.0,
+   "structure": 89.5
+  },
+  "best_breaks": 0,
+  "best_score": 93.1
+ },
+ {
+  "name": "30x40 G 2BHK",
+  "facing": "east",
+  "seconds": 2.5,
+  "options": 5,
+  "score": 100.0,
+  "breaks": 0,
+  "misses": [],
+  "total": 92.5,
+  "plumbing": 66.7,
+  "low_glazing": 0,
+  "analyses": {
+   "sun": 77.0,
+   "egress": 100.0,
+   "structure": 95.5
+  },
+  "best_breaks": 0,
+  "best_score": 100.0
+ },
+ {
+  "name": "30x40 G 2BHK",
+  "facing": "south",
+  "seconds": 3.3,
+  "options": 4,
+  "score": 91.4,
+  "breaks": 0,
+  "misses": [
+   "part: Master Bedroom in W"
+  ],
+  "total": 87.3,
+  "plumbing": 66.7,
+  "low_glazing": 0,
+  "analyses": {
+   "sun": 50.0,
+   "egress": 100.0,
+   "structure": 95.5
+  },
+  "best_breaks": 0,
+  "best_score": 91.4
+ },
+ {
+  "name": "30x40 G 2BHK",
+  "facing": "west",
+  "seconds": 2.9,
+  "options": 3,
+  "score": 59.6,
+  "breaks": 1,
+  "misses": [
+   "part: Main entrance in NW",
+   "part: Bedroom 2 in S",
+   "not_: Master Bath in S",
+   "not_: Common Bath in NE",
+   "part: Living Room in NW",
+   "part: Centre of the house (Ground Floor) in None"
+  ],
+  "total": 73.6,
+  "plumbing": 0.0,
+  "low_glazing": 0,
+  "analyses": {
+   "sun": 61.5,
+   "egress": 100.0,
+   "structure": 86.4
+  },
+  "best_breaks": 1,
+  "best_score": 59.6
+ },
+ {
+  "name": "30x45 G 2BHK+dining+park",
+  "facing": "north",
+  "seconds": 10.7,
+  "options": 6,
+  "score": 98.6,
+  "breaks": 0,
+  "misses": [
+   "part: Master Bath in S"
+  ],
+  "total": 92.3,
+  "plumbing": 66.7,
+  "low_glazing": 0,
+  "analyses": {
+   "sun": 53.0,
+   "egress": 99.3,
+   "structure": 95.5
+  },
+  "best_breaks": 0,
+  "best_score": 98.6
+ },
+ {
+  "name": "30x45 G 2BHK+dining+park",
+  "facing": "east",
+  "seconds": 11.5,
+  "options": 4,
+  "score": 99.0,
+  "breaks": 0,
+  "misses": [
+   "part: Dining in N"
+  ],
+  "total": 95.8,
+  "plumbing": 66.7,
+  "low_glazing": 1,
+  "analyses": {
+   "sun": 81.6,
+   "egress": 100.0,
+   "structure": 95.5
+  },
+  "best_breaks": 0,
+  "best_score": 99.1
+ },
+ {
+  "name": "30x45 G 2BHK+dining+park",
+  "facing": "south",
+  "seconds": 10.6,
+  "options": 4,
+  "score": 91.7,
+  "breaks": 0,
+  "misses": [
+   "part: Master Bedroom in W"
+  ],
+  "total": 90.4,
+  "plumbing": 66.7,
+  "low_glazing": 0,
+  "analyses": {
+   "sun": 60.0,
+   "egress": 100.0,
+   "structure": 96.0
+  },
+  "best_breaks": 0,
+  "best_score": 91.7
+ },
+ {
+  "name": "30x45 G 2BHK+dining+park",
+  "facing": "west",
+  "seconds": 10.1,
+  "options": 4,
+  "score": 75.3,
+  "breaks": 1,
+  "misses": [
+   "part: Main entrance in NW",
+   "not_: Master Bath in SW",
+   "part: Common Bath in SE",
+   "part: Dining in NE"
+  ],
+  "total": 82.7,
+  "plumbing": 66.7,
+  "low_glazing": 0,
+  "analyses": {
+   "sun": 92.4,
+   "egress": 100.0,
+   "structure": 90.9
+  },
+  "best_breaks": 1,
+  "best_score": 75.3
+ },
+ {
+  "name": "30x50 G+1 duplex+park",
+  "facing": "north",
+  "seconds": 15.5,
+  "options": 2,
+  "score": 82.7,
+  "breaks": 2,
+  "misses": [
+   "not_: Master Bath (Ground Floor) in SW",
+   "not_: Bath (Bedroom 2) (First Floor) in SW",
+   "part: Centre of the house (Ground Floor) in None"
+  ],
+  "total": 87.8,
+  "plumbing": 40.0,
+  "low_glazing": 1,
+  "analyses": {
+   "sun": 60.0,
+   "egress": 100.0,
+   "structure": 84.0
+  },
+  "best_breaks": 1,
+  "best_score": 82.7
+ },
+ {
+  "name": "30x50 G+1 duplex+park",
+  "facing": "east",
+  "seconds": 17.6,
+  "options": 4,
+  "score": 77.6,
+  "breaks": 2,
+  "misses": [
+   "not_: Kitchen (Ground Floor) in N",
+   "part: Common Bath (Ground Floor) in S",
+   "not_: Bath (Bedroom 1) (First Floor) in SW",
+   "part: Centre of the house (Ground Floor) in None"
+  ],
+  "total": 82.6,
+  "plumbing": 80.0,
+  "low_glazing": 2,
+  "analyses": {
+   "sun": 66.2,
+   "egress": 99.6,
+   "structure": 63.9
+  },
+  "best_breaks": 2,
+  "best_score": 77.6
+ },
+ {
+  "name": "30x50 G+1 duplex+park",
+  "facing": "south",
+  "seconds": 18.3,
+  "options": 3,
+  "score": 80.3,
+  "breaks": 1,
+  "misses": [
+   "not_: Main entrance in S",
+   "part: Master Bedroom (Ground Floor) in W",
+   "part: Bedroom 1 (First Floor) in S",
+   "part: Bath (Bedroom 1) (First Floor) in SE"
+  ],
+  "total": 82.6,
+  "plumbing": 40.0,
+  "low_glazing": 0,
+  "analyses": {
+   "sun": 68.7,
+   "egress": 100.0,
+   "structure": 71.0
+  },
+  "best_breaks": 1,
+  "best_score": 80.3
+ },
+ {
+  "name": "30x50 G+1 duplex+park",
+  "facing": "west",
+  "seconds": 17.3,
+  "options": 4,
+  "score": 75.5,
+  "breaks": 1,
+  "misses": [
+   "part: Master Bedroom (Ground Floor) in S",
+   "part: Bedroom 2 (First Floor) in S",
+   "part: Master Bath (Ground Floor) in SE",
+   "not_: Common Bath (Ground Floor) in SW",
+   "part: Bath (Bedroom 2) (First Floor) in SE",
+   "part: Dining (Ground Floor) in N"
+  ],
+  "total": 78.5,
+  "plumbing": 40.0,
+  "low_glazing": 0,
+  "analyses": {
+   "sun": 89.2,
+   "egress": 100.0,
+   "structure": 69.4
+  },
+  "best_breaks": 1,
+  "best_score": 75.5
+ },
+ {
+  "name": "40x60 G 3BHK+pooja+park",
+  "facing": "north",
+  "seconds": 12.9,
+  "options": 4,
+  "score": 89.6,
+  "breaks": 0,
+  "misses": [
+   "part: Bedroom 2 in E",
+   "part: Pooja in E",
+   "part: Bath (Bedroom 2) in SE",
+   "part: Dining in S",
+   "not_: Car Parking in NE"
+  ],
+  "total": 86.8,
+  "plumbing": 100.0,
+  "low_glazing": 2,
+  "analyses": {
+   "sun": 74.3,
+   "egress": 90.3,
+   "structure": 84.4
+  },
+  "best_breaks": 0,
+  "best_score": 89.6
+ },
+ {
+  "name": "40x60 G 3BHK+pooja+park",
+  "facing": "east",
+  "seconds": 13.9,
+  "options": 4,
+  "score": 91.8,
+  "breaks": 0,
+  "misses": [
+   "part: Bedroom 2 in N",
+   "part: Master Bath in S",
+   "part: Common Bath in S",
+   "not_: Car Parking in NE"
+  ],
+  "total": 88.8,
+  "plumbing": 75.0,
+  "low_glazing": 2,
+  "analyses": {
+   "sun": 60.3,
+   "egress": 90.4,
+   "structure": 84.4
+  },
+  "best_breaks": 0,
+  "best_score": 92.3
+ },
+ {
+  "name": "40x60 G 3BHK+pooja+park",
+  "facing": "south",
+  "seconds": 13.5,
+  "options": 3,
+  "score": 76.5,
+  "breaks": 0,
+  "misses": [
+   "part: Kitchen in E",
+   "part: Common Bath in SE",
+   "not_: Living Room in C",
+   "part: Dining in N",
+   "not_: Car Parking in SW",
+   "part: Centre of the house (Ground Floor) in None"
+  ],
+  "total": 78.0,
+  "plumbing": 50.0,
+  "low_glazing": 1,
+  "analyses": {
+   "sun": 47.0,
+   "egress": 96.9,
+   "structure": 88.6
+  },
+  "best_breaks": 0,
+  "best_score": 76.5
+ },
+ {
+  "name": "40x60 G 3BHK+pooja+park",
+  "facing": "west",
+  "seconds": 17.7,
+  "options": 2,
+  "score": 80.4,
+  "breaks": 0,
+  "misses": [
+   "part: Bedroom 3 in E",
+   "part: Master Bath in SE",
+   "part: Bath (Bedroom 2) in N",
+   "not_: Living Room in W",
+   "not_: Car Parking in SW"
+  ],
+  "total": 80.7,
+  "plumbing": 50.0,
+  "low_glazing": 1,
+  "analyses": {
+   "sun": 72.4,
+   "egress": 99.8,
+   "structure": 84.4
+  },
+  "best_breaks": 0,
+  "best_score": 80.4
+ }
+]

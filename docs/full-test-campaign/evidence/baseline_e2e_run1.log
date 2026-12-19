@@ -1,0 +1,49 @@
+
+Running 16 tests using 2 workers
+
+  ✓  1 [chromium] › ai-vastu-guided.spec.ts:5:1 › generate → anchors on the options → recommend → accept → compare (23.4s)
+  ✓  2 [chromium] › campaign-journeys.spec.ts:117:3 › campaign journey B multi-floor G+2 independent (56.5s)
+  ✓  3 [chromium] › create-generate-export.spec.ts:3:1 › sign up → create → generate → inspect → export (45.4s)
+  ✓  5 [chromium] › create-generate-export.spec.ts:57:1 › the five-step form is still available as Advanced, with the same draft (1.9s)
+  ✓  4 [chromium] › campaign-journeys.spec.ts:117:3 › campaign journey C lift on + parking (45.8s)
+  ✓  6 [chromium] › workspace-ui.spec.ts:28:5 › desktop 1920 › the workspace fits, and the customise panel's tabs work (45.5s)
+  ✓  7 [chromium] › campaign-journeys.spec.ts:117:3 › campaign journey C lift off + no parking (42.9s)
+  ✓  8 [chromium] › workspace-ui.spec.ts:28:5 › desktop 1440 › the workspace fits, and the customise panel's tabs work (45.9s)
+  ✓  9 [chromium] › campaign-journeys.spec.ts:117:3 › campaign journey D stilt house G+2 (41.2s)
+  ✓  10 [chromium] › workspace-ui.spec.ts:28:5 › laptop 1280 › the workspace fits, and the customise panel's tabs work (39.8s)
+  ✘  11 [chromium] › campaign-journeys.spec.ts:117:3 › campaign journey E twin homes 2BHK + 1BHK (27.8s)
+  -  13 [chromium] › campaign-journeys.spec.ts:117:3 › campaign journey F flats per floor 2BHK / 1BHK
+  -  14 [chromium] › campaign-journeys.spec.ts:117:3 › campaign journey G apartment G+3 4 flats
+  ✓  12 [chromium] › workspace-ui.spec.ts:28:5 › tablet landscape 1024 › the workspace fits, and the customise panel's tabs work (37.4s)
+  ✓  15 [chromium] › workspace-ui.spec.ts:28:5 › tablet portrait 768 › the workspace fits, and the customise panel's tabs work (29.1s)
+  ✓  16 [chromium] › workspace-ui.spec.ts:28:5 › phone 390 › the workspace fits, and the customise panel's tabs work (15.9s)
+
+
+  1) [chromium] › campaign-journeys.spec.ts:117:3 › campaign journey E twin homes 2BHK + 1BHK ──────
+
+    Error: {"code":"INTERNAL_ERROR","message":"Generation failed unexpectedly. Please retry."}
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: "completed"
+    Received: "failed"
+
+      40 |     return job.state;
+      41 |   }, { timeout: 330_000, intervals: [2_000, 5_000] }).toMatch(/completed|failed|needs_clarification/);
+    > 42 |   expect(job.state, JSON.stringify(job.error ?? job.result?.infeasibility ?? {})).toBe("completed");
+         |                                                                                   ^
+      43 |   const pid = job.result.candidates[0].plan_id as string;
+      44 |   const plan = await (await api.get(`/api/v1/plans/${pid}`, { headers: auth })).json();
+      45 |   return { jobId, pid, plan: plan.candidate.plan, auth };
+        at generate (/home/user/ai-floor-plan/frontend/e2e/campaign-journeys.spec.ts:42:83)
+        at /home/user/ai-floor-plan/frontend/e2e/campaign-journeys.spec.ts:120:40
+
+  Slow test file: [chromium] › workspace-ui.spec.ts (3.6m)
+  Slow test file: [chromium] › create-generate-export.spec.ts (47.4s)
+  Slow test file: [chromium] › ai-vastu-guided.spec.ts (23.4s)
+  Consider splitting slow test files to speed up parallel execution
+  1 failed
+    [chromium] › campaign-journeys.spec.ts:117:3 › campaign journey E twin homes 2BHK + 1BHK ───────
+  2 skipped
+  13 passed (4.8m)
+exit 1

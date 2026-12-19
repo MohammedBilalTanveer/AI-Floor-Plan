@@ -1,0 +1,37 @@
+{
+ "campaign_id": "FTC-2026-12-18",
+ "branch": "main",
+ "sha": "de8359a2ccd9223446654180a725a6082a2c510c",
+ "env": "isolated cloud container (no production service, no network calls by the engine); LLM_PROVIDER=rules, AUTH_STORE=memory, in-memory SQLite",
+ "python": "3.13.18 (local venv; CI uses 3.12)",
+ "os": "Linux 6.18.44 x86_64 (glibc 2.39)",
+ "cpu": "Intel Xeon @ 2.30GHz, 4 vCPU",
+ "ram": "15.7 GB total, 14.8 GB available at campaign start",
+ "node": "v22.23.5",
+ "fixes": {
+  "F-001": {
+   "status": "fixed (services/jobs.py stats_summary)",
+   "test": "app/tests/test_twin_units.py::test_a_twin_of_different_homes_completes_as_a_job"
+  },
+  "B-INTER-P-40x60-E-IND-G+1-L1-PK10-BBP-SB-UNK-VB-2BHK_U-LOUNGE2-basement+lift+carlift": {
+   "status": "fixed in 3aa1910 (F-002: generator keeps car_lift; validator CAR_LIFT_MISALIGNED)",
+   "test": "app/tests/test_campaign_regressions.py"
+  },
+  "B-LP-P-50x40-N-TWN-G+1-L1-PKA-B0-SB-UNK-VB-2BHK_U-LOUNGE2": {
+   "status": "partly fixed in 3aa1910 (F-003 b: explained NO_FEASIBLE_LAYOUT); (a) open",
+   "test": "app/tests/test_campaign_regressions.py"
+  },
+  "B-LP-P-50x40-N-TWN-G+1-L1-PK10-B0-SB-UNK-VB-2BHK_U-LOUNGE2": {
+   "status": "partly fixed in 3aa1910 (F-003 b: explained NO_FEASIBLE_LAYOUT); (a) open",
+   "test": "app/tests/test_campaign_regressions.py"
+  },
+  "B-LP-P-50x40-N-TWN-G+1-L1-PK00-B0-SB-UNK-VB-2BHK_U-LOUNGE2": {
+   "status": "partly fixed in 3aa1910 (F-003 b: explained NO_FEASIBLE_LAYOUT); (a) open",
+   "test": "app/tests/test_campaign_regressions.py"
+  },
+  "Test expectation (engine correct)": {
+   "status": "not an engine defect (campaign brief/expectation)",
+   "test": null
+  }
+ }
+}

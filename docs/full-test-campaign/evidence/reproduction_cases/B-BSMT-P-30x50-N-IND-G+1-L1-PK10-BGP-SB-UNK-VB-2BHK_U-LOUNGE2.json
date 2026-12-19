@@ -1,0 +1,101 @@
+{
+ "case_id": "B-BSMT-P-30x50-N-IND-G+1-L1-PK10-BGP-SB-UNK-VB-2BHK_U-LOUNGE2",
+ "command": "python -m scripts.full_coverage_matrix --case-id B-BSMT-P-30x50-N-IND-G+1-L1-PK10-BGP-SB-UNK-VB-2BHK_U-LOUNGE2",
+ "input": {
+  "project_name": null,
+  "plot": {
+   "width": 30,
+   "length": 50,
+   "unit": "ft",
+   "facing": "north",
+   "road_sides": [
+    "north"
+   ]
+  },
+  "building": {
+   "floors": 2,
+   "house_type": "independent",
+   "parking": true,
+   "parking_required": false,
+   "lift": true,
+   "stair_type": "internal",
+   "basement": true,
+   "basement_level": "ground",
+   "basement_use": "parking"
+  },
+  "floors": [
+   {
+    "level": 0,
+    "rooms": [
+     {
+      "type": "living"
+     },
+     {
+      "type": "dining"
+     },
+     {
+      "type": "kitchen"
+     },
+     {
+      "type": "bedroom",
+      "is_master": true,
+      "attached_bathroom": true
+     },
+     {
+      "type": "bedroom"
+     },
+     {
+      "type": "bathroom"
+     }
+    ]
+   },
+   {
+    "level": 1,
+    "rooms": [
+     {
+      "type": "family_lounge"
+     },
+     {
+      "type": "bedroom",
+      "count": 2,
+      "attached_bathroom": true
+     }
+    ]
+   }
+  ],
+  "preferences": {
+   "vastu_enabled": true,
+   "vastu_profile": "vastu-common",
+   "vastu_strength": "balanced",
+   "vastu_focus": [],
+   "vastu_guidance": []
+  },
+  "confirmed_assumptions": [
+   "provisional_footprint"
+  ]
+ },
+ "expected": "BORDERLINE",
+ "observed": {
+  "status": "PARTIAL",
+  "failure_category": null,
+  "failure_reason": null,
+  "candidates": 2,
+  "solver": {
+   "trees": 9727,
+   "solver_seconds": 15.0,
+   "skipped_timeout": 0,
+   "optimal": 49,
+   "feasible": 2,
+   "infeasible": 374,
+   "valid_floor_layouts": 59,
+   "pruned": 9302,
+   "zone_assignment": 0,
+   "solver_status": "optimal"
+  },
+  "infeasibility": null,
+  "hard_failures": [],
+  "req_findings": [],
+  "runtime_s": 15.421
+ },
+ "root_cause": "API/job handling"
+}

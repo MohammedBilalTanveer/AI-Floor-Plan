@@ -1,0 +1,161 @@
+{
+ "case_id": "A2-DIMX-P-74x31-E-STL-G+2-L1-PK11-B0-SB-UNK-VPP-STILT-EMPTY_2BHK_U-LOUNGE2",
+ "command": "python -m scripts.full_coverage_matrix --case-id A2-DIMX-P-74x31-E-STL-G+2-L1-PK11-B0-SB-UNK-VPP-STILT-EMPTY_2BHK_U-LOUNGE2",
+ "input": {
+  "project_name": null,
+  "plot": {
+   "width": 74,
+   "length": 31,
+   "unit": "ft",
+   "facing": "east",
+   "road_sides": [
+    "east"
+   ]
+  },
+  "building": {
+   "floors": 3,
+   "house_type": "stilt",
+   "parking": true,
+   "parking_required": true,
+   "lift": true,
+   "stair_type": "internal"
+  },
+  "floors": [
+   {
+    "level": 0,
+    "rooms": []
+   },
+   {
+    "level": 1,
+    "rooms": [
+     {
+      "type": "living"
+     },
+     {
+      "type": "dining"
+     },
+     {
+      "type": "kitchen"
+     },
+     {
+      "type": "bedroom",
+      "is_master": true,
+      "attached_bathroom": true
+     },
+     {
+      "type": "bedroom"
+     },
+     {
+      "type": "bathroom"
+     }
+    ]
+   },
+   {
+    "level": 2,
+    "rooms": [
+     {
+      "type": "family_lounge"
+     },
+     {
+      "type": "bedroom",
+      "count": 2,
+      "attached_bathroom": true
+     }
+    ]
+   }
+  ],
+  "preferences": {
+   "vastu_enabled": true,
+   "vastu_profile": "vastu-planwright-priority",
+   "vastu_strength": "balanced",
+   "vastu_focus": [],
+   "vastu_guidance": []
+  },
+  "confirmed_assumptions": [
+   "provisional_footprint"
+  ]
+ },
+ "expected": "PASS",
+ "observed": {
+  "status": "FAIL",
+  "failure_category": "Topology enumeration",
+  "failure_reason": "no plan for a brief expected to fit: Second Floor: on this 74'-0\" \u00d7 31'-0\" footprint, the Bath (Bedroom 1) (3'-11\" clear width at least), the Bedroom 2 (8'-10\u00bd\" clear width at least) and the Lift (fixed where it is) cannot all be met together in any of the 2 best arrangements tried.",
+  "candidates": 0,
+  "solver": {
+   "trees": 19468,
+   "solver_seconds": 36.56,
+   "skipped_timeout": 0,
+   "optimal": 13,
+   "feasible": 0,
+   "infeasible": 1453,
+   "valid_floor_layouts": 22,
+   "pruned": 18002,
+   "zone_assignment": 0,
+   "solver_status": "optimal"
+  },
+  "infeasibility": {
+   "code": "NO_FEASIBLE_LAYOUT",
+   "explained": [
+    "Second Floor: on this 74'-0\" \u00d7 31'-0\" footprint, the Bath (Bedroom 1) (3'-11\" clear width at least), the Bedroom 2 (8'-10\u00bd\" clear width at least) and the Lift (fixed where it is) cannot all be met together in any of the 2 best arrangements "
+   ],
+   "suggestions": [
+    "Second Floor: on this 74'-0\" \u00d7 31'-0\" footprint, the Bath (Bedroom 1) (3'-11\" clear width at least), the Bedroom 2 (8'-10\u00bd\" clear width at least) and the Lift (fixed where it is) cannot all be met together in any of the 2 best arrangements ",
+    "Try without 'Master Bedroom' on First Floor or lower its target size.",
+    "Try without 'Bedroom 1' on Second Floor or lower its target size."
+   ],
+   "per_floor": [
+    {
+     "level": 0,
+     "rooms": 5,
+     "min_room_area_m2": 27.9,
+     "footprint_m2": 213.1,
+     "topologies_tried": 106,
+     "solver": {
+      "OPTIMAL": 10,
+      "INFEASIBLE": 4
+     },
+     "pruned": {
+      "staircase cannot sit in its fixed position": 92
+     }
+    },
+    {
+     "level": 1,
+     "rooms": 10,
+     "min_room_area_m2": 61.0,
+     "footprint_m2": 213.1,
+     "topologies_tried": 16362,
+     "solver": {
+      "INFEASIBLE": 1439,
+      "OPTIMAL": 3
+     },
+     "pruned": {
+      "staircase cannot sit in its fixed position": 13658,
+      "room f1_kit1 missing from topology": 888,
+      "Bedroom 2 has no exterior wall": 354,
+      "Master Bedroom cannot be reached in this arrangement": 12
+     }
+    },
+    {
+     "level": 2,
+     "rooms": 8,
+     "min_room_area_m2": 42.5,
+     "footprint_m2": 213.1,
+     "topologies_tried": 3000,
+     "solver": {
+      "INFEASIBLE": 10
+     },
+     "pruned": {
+      "staircase cannot sit in its fixed position": 2780,
+      "Bedroom 1 has no exterior wall": 132,
+      "Bedroom 2 has no exterior wall": 72,
+      "Bedroom 1 cannot be reached in this arrangement": 3
+     }
+    }
+   ]
+  },
+  "hard_failures": [],
+  "req_findings": [],
+  "runtime_s": 211.497
+ },
+ "root_cause": "Candidate pruning"
+}

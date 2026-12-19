@@ -1,0 +1,185 @@
+{
+ "case_id": "B-BSMT-P-30x50-N-TRI-G+2-L1-PKA-BGS[BSMT-STORE2]-SB-UNK-VB-3BHK_U-LOUNGE2_U-1BED",
+ "command": "python -m scripts.full_coverage_matrix --case-id B-BSMT-P-30x50-N-TRI-G+2-L1-PKA-BGS[BSMT-STORE2]-SB-UNK-VB-3BHK_U-LOUNGE2_U-1BED",
+ "input": {
+  "project_name": null,
+  "plot": {
+   "width": 30,
+   "length": 50,
+   "unit": "ft",
+   "facing": "north",
+   "road_sides": [
+    "north"
+   ]
+  },
+  "building": {
+   "floors": 3,
+   "house_type": "triplex",
+   "parking": null,
+   "parking_required": false,
+   "lift": true,
+   "stair_type": "internal",
+   "basement": true,
+   "basement_level": "ground",
+   "basement_use": "storage"
+  },
+  "floors": [
+   {
+    "level": -1,
+    "rooms": [
+     {
+      "type": "store",
+      "count": 2
+     }
+    ]
+   },
+   {
+    "level": 0,
+    "rooms": [
+     {
+      "type": "living"
+     },
+     {
+      "type": "dining"
+     },
+     {
+      "type": "kitchen"
+     },
+     {
+      "type": "bedroom",
+      "is_master": true,
+      "attached_bathroom": true
+     },
+     {
+      "type": "bedroom",
+      "count": 2
+     },
+     {
+      "type": "bathroom"
+     }
+    ]
+   },
+   {
+    "level": 1,
+    "rooms": [
+     {
+      "type": "family_lounge"
+     },
+     {
+      "type": "bedroom",
+      "count": 2,
+      "attached_bathroom": true
+     }
+    ]
+   },
+   {
+    "level": 2,
+    "rooms": [
+     {
+      "type": "family_lounge"
+     },
+     {
+      "type": "bedroom",
+      "attached_bathroom": true
+     }
+    ]
+   }
+  ],
+  "preferences": {
+   "vastu_enabled": true,
+   "vastu_profile": "vastu-common",
+   "vastu_strength": "balanced",
+   "vastu_focus": [],
+   "vastu_guidance": []
+  },
+  "confirmed_assumptions": [
+   "provisional_footprint"
+  ]
+ },
+ "expected": "PASS",
+ "observed": {
+  "status": "FAIL",
+  "failure_category": "Topology enumeration",
+  "failure_reason": "no plan for a brief expected to fit: Try without 'Store 1' on Ground Floor or lower its target size.",
+  "candidates": 0,
+  "solver": {
+   "trees": 7276,
+   "solver_seconds": 32.83,
+   "skipped_timeout": 0,
+   "optimal": 77,
+   "feasible": 5,
+   "infeasible": 1126,
+   "valid_floor_layouts": 164,
+   "pruned": 6076,
+   "zone_assignment": 0,
+   "solver_status": "optimal"
+  },
+  "infeasibility": {
+   "code": "NO_FEASIBLE_LAYOUT",
+   "explained": [],
+   "suggestions": [
+    "Try without 'Store 1' on Ground Floor or lower its target size.",
+    "Try without 'Master Bedroom' on First Floor or lower its target size.",
+    "Try without 'Bedroom 1' on Second Floor or lower its target size."
+   ],
+   "per_floor": [
+    {
+     "level": 0,
+     "rooms": 7,
+     "min_room_area_m2": 31.9,
+     "footprint_m2": 139.4,
+     "topologies_tried": 814,
+     "solver": {
+      "OPTIMAL": 2
+     },
+     "pruned": {
+      "staircase cannot sit in its fixed position": 360,
+      "room f0_store1 missing from topology": 148,
+      "entrance room is not on the road side": 148,
+      "parking is not on the road side": 148
+     }
+    },
+    {
+     "level": 1,
+     "rooms": 11,
+     "min_room_area_m2": 68.5,
+     "footprint_m2": 139.4,
+     "topologies_tried": 6462,
+     "solver": {
+      "INFEASIBLE": 1126,
+      "OPTIMAL": 75,
+      "FEASIBLE": 5
+     },
+     "pruned": {
+      "staircase cannot sit in its fixed position": 5128,
+      "room f1_kit1 missing from topology": 120,
+      "Master Bedroom cannot be reached in this arrangement": 12,
+      "Open Terrace cannot be reached in this arrangement": 4
+     }
+    },
+    {
+     "level": 2,
+     "rooms": 8,
+     "min_room_area_m2": 42.5,
+     "footprint_m2": 139.4,
+     "topologies_tried": 0,
+     "solver": {},
+     "pruned": {}
+    },
+    {
+     "level": 3,
+     "rooms": 6,
+     "min_room_area_m2": 32.1,
+     "footprint_m2": 139.4,
+     "topologies_tried": 0,
+     "solver": {},
+     "pruned": {}
+    }
+   ]
+  },
+  "hard_failures": [],
+  "req_findings": [],
+  "runtime_s": 103.151
+ },
+ "root_cause": "Candidate pruning"
+}

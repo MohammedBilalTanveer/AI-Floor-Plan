@@ -1,0 +1,28 @@
+........................................................................ [ 21%]
+........................................................................ [ 42%]
+........................................................................ [ 63%]
+........................................................................ [ 84%]
+......................................................                   [100%]
+=============================== warnings summary ===============================
+.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /home/user/ai-floor-plan/backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+app/tests/test_auth.py::test_tampered_and_expired_tokens_rejected
+  /home/user/ai-floor-plan/backend/.venv/lib/python3.13/site-packages/jwt/api_jwt.py:149: InsecureKeyLengthWarning: The HMAC key is 14 bytes long, which is below the minimum recommended length of 32 bytes for SHA256. See RFC 7518 Section 3.2.
+    return self._jws.encode(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+============================= slowest 10 durations =============================
+92.61s call     app/tests/test_multistorey_door.py::test_door_houses_of_a_sized_try_do_not_stand_in_for_the_whole_plot_search
+70.21s call     app/tests/test_multistorey_door.py::test_door_in_preferred_zone_on_three_floors
+67.05s call     app/tests/test_narrow_plots.py::test_a_15_ft_stilt_house_with_a_2bhk_on_every_floor_offers_what_fits
+63.53s setup    app/tests/test_lift_core.py::test_no_open_door_stands_across_the_lift_or_the_stairs
+49.26s call     app/tests/test_stair_first.py::test_stage_never_lowers_the_first_option
+42.30s call     app/tests/test_free_place.py::test_only_one_free_placement_job_per_user_at_a_time
+39.12s setup    app/tests/test_free_place_floors.py::test_a_home_over_three_floors_gets_valid_plans_with_the_stair_stacked
+31.67s call     app/tests/test_multistorey_door.py::test_front_door_off_the_lobby_opens_into_the_entrance_passage_not_a_dead_end
+30.37s call     app/tests/test_multistorey_door.py::test_stilt_house_with_a_lift_has_its_door_on_a_good_north_pada
+30.15s call     app/tests/test_free_place_landing.py::test_a_failed_narrow_job_completes_with_the_freely_placed_plans
+342 passed, 2 warnings in 1312.33s (0:21:52)
+exit 0

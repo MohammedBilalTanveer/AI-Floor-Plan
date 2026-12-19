@@ -1,0 +1,89 @@
+{
+ "case_id": "C-TYPE-P-80x60-E-APT-G+5-U2-L0-PK00-B0-SB-UNK-VB-3BHK-apt-g5-3bhk",
+ "command": "python -m scripts.full_coverage_matrix --case-id C-TYPE-P-80x60-E-APT-G+5-U2-L0-PK00-B0-SB-UNK-VB-3BHK-apt-g5-3bhk",
+ "input": {
+  "project_name": null,
+  "plot": {
+   "width": 80,
+   "length": 60,
+   "unit": "ft",
+   "facing": "east",
+   "road_sides": [
+    "east"
+   ]
+  },
+  "building": {
+   "floors": 6,
+   "house_type": "apartment",
+   "parking": false,
+   "parking_required": false,
+   "lift": false,
+   "stair_type": "internal",
+   "units_per_floor": 2
+  },
+  "floors": [
+   {
+    "level": 0,
+    "rooms": [
+     {
+      "type": "living"
+     },
+     {
+      "type": "dining"
+     },
+     {
+      "type": "kitchen"
+     },
+     {
+      "type": "bedroom",
+      "is_master": true,
+      "attached_bathroom": true
+     },
+     {
+      "type": "bedroom",
+      "count": 2
+     },
+     {
+      "type": "bathroom"
+     }
+    ]
+   }
+  ],
+  "preferences": {
+   "vastu_enabled": true,
+   "vastu_profile": "vastu-common",
+   "vastu_strength": "balanced",
+   "vastu_focus": [],
+   "vastu_guidance": []
+  },
+  "confirmed_assumptions": [
+   "provisional_footprint"
+  ]
+ },
+ "expected": "PASS",
+ "observed": {
+  "status": "PARTIAL",
+  "failure_category": null,
+  "failure_reason": null,
+  "candidates": 2,
+  "solver": {
+   "trees": 690,
+   "solver_seconds": 2.53,
+   "skipped_timeout": 0,
+   "optimal": 0,
+   "feasible": 0,
+   "infeasible": 0,
+   "valid_floor_layouts": 66,
+   "pruned": 0,
+   "zone_assignment": 0,
+   "solver_status": "pruned_only"
+  },
+  "infeasibility": null,
+  "hard_failures": [],
+  "req_findings": [
+   "info:FLATS_LARGER_THAN_ROOMS"
+  ],
+  "runtime_s": 3.524
+ },
+ "root_cause": "API/job handling"
+}

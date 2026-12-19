@@ -1,0 +1,103 @@
+{
+ "case_id": "B-INTER-P-40x60-E-IND-G+1-L1-PK10-BBP-SB-UNK-VB-2BHK_U-LOUNGE2-basement+lift+carlift",
+ "command": "python -m scripts.full_coverage_matrix --case-id B-INTER-P-40x60-E-IND-G+1-L1-PK10-BBP-SB-UNK-VB-2BHK_U-LOUNGE2-basement+lift+carlift",
+ "input": {
+  "project_name": null,
+  "plot": {
+   "width": 40,
+   "length": 60,
+   "unit": "ft",
+   "facing": "east",
+   "road_sides": [
+    "east"
+   ]
+  },
+  "building": {
+   "floors": 2,
+   "house_type": "independent",
+   "parking": true,
+   "parking_required": false,
+   "lift": true,
+   "stair_type": "internal",
+   "basement": true,
+   "basement_level": "below",
+   "basement_use": "parking"
+  },
+  "floors": [
+   {
+    "level": 0,
+    "rooms": [
+     {
+      "type": "living"
+     },
+     {
+      "type": "dining"
+     },
+     {
+      "type": "kitchen"
+     },
+     {
+      "type": "bedroom",
+      "is_master": true,
+      "attached_bathroom": true
+     },
+     {
+      "type": "bedroom"
+     },
+     {
+      "type": "bathroom"
+     }
+    ]
+   },
+   {
+    "level": 1,
+    "rooms": [
+     {
+      "type": "family_lounge"
+     },
+     {
+      "type": "bedroom",
+      "count": 2,
+      "attached_bathroom": true
+     }
+    ]
+   }
+  ],
+  "preferences": {
+   "vastu_enabled": true,
+   "vastu_profile": "vastu-common",
+   "vastu_strength": "balanced",
+   "vastu_focus": [],
+   "vastu_guidance": []
+  },
+  "confirmed_assumptions": [
+   "provisional_footprint"
+  ]
+ },
+ "expected": "PASS",
+ "observed": {
+  "status": "FAIL",
+  "failure_category": "Basement conflict",
+  "failure_reason": "Option A/car_lift_alignment: x=8509.0 y=9372.6 w=5816.6 h=2819.4 vs None",
+  "candidates": 3,
+  "solver": {
+   "trees": 17591,
+   "solver_seconds": 21.66,
+   "skipped_timeout": 0,
+   "optimal": 139,
+   "feasible": 0,
+   "infeasible": 1699,
+   "valid_floor_layouts": 157,
+   "pruned": 15762,
+   "zone_assignment": 0,
+   "solver_status": "optimal"
+  },
+  "infeasibility": null,
+  "hard_failures": [
+   "Option A/car_lift_alignment: x=8509.0 y=9372.6 w=5816.6 h=2819.4 vs None"
+  ],
+  "req_findings": [],
+  "runtime_s": 22.234
+ },
+ "root_cause": "Basement conflict"
+}

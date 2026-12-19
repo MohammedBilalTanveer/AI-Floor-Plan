@@ -1,0 +1,106 @@
+{
+ "case_id": "A2-DIMX-P-71x48-W-APT-G+3-U2-LA-PKA-B0-SB-UNK-VPP-2BHK",
+ "command": "python -m scripts.full_coverage_matrix --case-id A2-DIMX-P-71x48-W-APT-G+3-U2-LA-PKA-B0-SB-UNK-VPP-2BHK",
+ "input": {
+  "project_name": null,
+  "plot": {
+   "width": 71,
+   "length": 48,
+   "unit": "ft",
+   "facing": "west",
+   "road_sides": [
+    "west"
+   ]
+  },
+  "building": {
+   "floors": 4,
+   "house_type": "apartment",
+   "parking": null,
+   "parking_required": false,
+   "lift": null,
+   "stair_type": "internal",
+   "units_per_floor": 2
+  },
+  "floors": [
+   {
+    "level": 0,
+    "rooms": [
+     {
+      "type": "living"
+     },
+     {
+      "type": "dining"
+     },
+     {
+      "type": "kitchen"
+     },
+     {
+      "type": "bedroom",
+      "is_master": true,
+      "attached_bathroom": true
+     },
+     {
+      "type": "bedroom"
+     },
+     {
+      "type": "bathroom"
+     }
+    ]
+   }
+  ],
+  "preferences": {
+   "vastu_enabled": true,
+   "vastu_profile": "vastu-planwright-priority",
+   "vastu_strength": "balanced",
+   "vastu_focus": [],
+   "vastu_guidance": []
+  },
+  "confirmed_assumptions": [
+   "provisional_footprint"
+  ]
+ },
+ "expected": "PASS",
+ "observed": {
+  "status": "FAIL",
+  "failure_category": "Topology enumeration",
+  "failure_reason": "no plan for a brief expected to fit: Choose fewer flats per floor.",
+  "candidates": 0,
+  "solver": {
+   "trees": 980,
+   "solver_seconds": 2.41,
+   "skipped_timeout": 0,
+   "optimal": 0,
+   "feasible": 0,
+   "infeasible": 0,
+   "valid_floor_layouts": 36,
+   "pruned": 0,
+   "zone_assignment": 0,
+   "solver_status": "pruned_only"
+  },
+  "infeasibility": {
+   "code": "NO_FEASIBLE_LAYOUT",
+   "explained": [],
+   "suggestions": [
+    "Choose fewer flats per floor.",
+    "If local rules allow, reduce the setbacks."
+   ],
+   "per_floor": [
+    {
+     "level": 1,
+     "rooms": 6,
+     "min_room_area_m2": 45.1,
+     "footprint_m2": 316.6,
+     "topologies_tried": 980,
+     "solver": {},
+     "pruned": {}
+    }
+   ]
+  },
+  "hard_failures": [],
+  "req_findings": [
+   "info:FLATS_LARGER_THAN_ROOMS"
+  ],
+  "runtime_s": 2.577
+ },
+ "root_cause": "Topology enumeration"
+}

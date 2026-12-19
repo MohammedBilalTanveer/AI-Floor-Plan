@@ -1,0 +1,168 @@
+{
+ "case_id": "A2-DIMX-P-75x23-S-TRI-G+2-L0-PK00-B0-SB-UNK-VPP-3BHK_U-LOUNGE2_U-1BED",
+ "command": "python -m scripts.full_coverage_matrix --case-id A2-DIMX-P-75x23-S-TRI-G+2-L0-PK00-B0-SB-UNK-VPP-3BHK_U-LOUNGE2_U-1BED",
+ "input": {
+  "project_name": null,
+  "plot": {
+   "width": 75,
+   "length": 23,
+   "unit": "ft",
+   "facing": "south",
+   "road_sides": [
+    "south"
+   ]
+  },
+  "building": {
+   "floors": 3,
+   "house_type": "triplex",
+   "parking": false,
+   "parking_required": false,
+   "lift": false,
+   "stair_type": "internal"
+  },
+  "floors": [
+   {
+    "level": 0,
+    "rooms": [
+     {
+      "type": "living"
+     },
+     {
+      "type": "dining"
+     },
+     {
+      "type": "kitchen"
+     },
+     {
+      "type": "bedroom",
+      "is_master": true,
+      "attached_bathroom": true
+     },
+     {
+      "type": "bedroom",
+      "count": 2
+     },
+     {
+      "type": "bathroom"
+     }
+    ]
+   },
+   {
+    "level": 1,
+    "rooms": [
+     {
+      "type": "family_lounge"
+     },
+     {
+      "type": "bedroom",
+      "count": 2,
+      "attached_bathroom": true
+     }
+    ]
+   },
+   {
+    "level": 2,
+    "rooms": [
+     {
+      "type": "family_lounge"
+     },
+     {
+      "type": "bedroom",
+      "attached_bathroom": true
+     }
+    ]
+   }
+  ],
+  "preferences": {
+   "vastu_enabled": true,
+   "vastu_profile": "vastu-planwright-priority",
+   "vastu_strength": "balanced",
+   "vastu_focus": [],
+   "vastu_guidance": []
+  },
+  "confirmed_assumptions": [
+   "provisional_footprint"
+  ]
+ },
+ "expected": "PASS",
+ "observed": {
+  "status": "FAIL",
+  "failure_category": "Topology enumeration",
+  "failure_reason": "no plan for a brief expected to fit: Ground Floor: on this 75'-0\" \u00d7 23'-0\" footprint, the Dining (7'-10\u00bd\" clear width at least), the Entrance Foyer (6'-3\" clear width at least) and the Living Room (9'-10\" clear width at least) cannot all be met together in any of the 5 best arrangements tried.",
+  "candidates": 0,
+  "solver": {
+   "trees": 1000,
+   "solver_seconds": 10.11,
+   "skipped_timeout": 0,
+   "optimal": 0,
+   "feasible": 0,
+   "infeasible": 894,
+   "valid_floor_layouts": 0,
+   "pruned": 106,
+   "zone_assignment": 0,
+   "solver_status": "infeasible"
+  },
+  "infeasibility": {
+   "code": "NO_FEASIBLE_LAYOUT",
+   "explained": [
+    "Ground Floor: on this 75'-0\" \u00d7 23'-0\" footprint, the Dining (7'-10\u00bd\" clear width at least), the Entrance Foyer (6'-3\" clear width at least) and the Living Room (9'-10\" clear width at least) cannot all be met together in any of the 5 best ar"
+   ],
+   "suggestions": [
+    "Ground Floor: on this 75'-0\" \u00d7 23'-0\" footprint, the Dining (7'-10\u00bd\" clear width at least), the Entrance Foyer (6'-3\" clear width at least) and the Living Room (9'-10\" clear width at least) cannot all be met together in any of the 5 best ar",
+    "Try without 'Master Bedroom' on Ground Floor or lower its target size.",
+    "Try without 'Bedroom 1' on First Floor or lower its target size."
+   ],
+   "per_floor": [
+    {
+     "level": 0,
+     "rooms": 9,
+     "min_room_area_m2": 53.1,
+     "footprint_m2": 160.3,
+     "topologies_tried": 107136,
+     "solver": {
+      "INFEASIBLE": 15890,
+      "OPTIMAL": 1,
+      "SKIPPED_TIMEOUT": 171
+     },
+     "pruned": {
+      "staircase cannot sit in its fixed position": 83274,
+      "Bedroom 2 has no exterior wall": 3012,
+      "Bedroom 3 has no exterior wall": 3012,
+      "Master Bedroom has no exterior wall": 1626
+     }
+    },
+    {
+     "level": 1,
+     "rooms": 6,
+     "min_room_area_m2": 32.1,
+     "footprint_m2": 160.3,
+     "topologies_tried": 3596,
+     "solver": {
+      "INFEASIBLE": 733,
+      "OPTIMAL": 44,
+      "SKIPPED_ENOUGH": 33
+     },
+     "pruned": {
+      "staircase cannot sit in its fixed position": 2360,
+      "Bedroom 1 has no exterior wall": 104,
+      "Bedroom 1 cannot be reached in this arrangement": 82,
+      "Family Lounge cannot be reached in this arrangement": 68
+     }
+    },
+    {
+     "level": 2,
+     "rooms": 4,
+     "min_room_area_m2": 22.8,
+     "footprint_m2": 160.3,
+     "topologies_tried": 0,
+     "solver": {},
+     "pruned": {}
+    }
+   ]
+  },
+  "hard_failures": [],
+  "req_findings": [],
+  "runtime_s": 110.921
+ },
+ "root_cause": "Candidate pruning"
+}

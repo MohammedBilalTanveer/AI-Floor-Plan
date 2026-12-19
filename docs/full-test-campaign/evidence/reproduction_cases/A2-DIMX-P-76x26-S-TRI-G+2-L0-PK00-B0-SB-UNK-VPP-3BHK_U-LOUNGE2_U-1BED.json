@@ -1,0 +1,166 @@
+{
+ "case_id": "A2-DIMX-P-76x26-S-TRI-G+2-L0-PK00-B0-SB-UNK-VPP-3BHK_U-LOUNGE2_U-1BED",
+ "command": "python -m scripts.full_coverage_matrix --case-id A2-DIMX-P-76x26-S-TRI-G+2-L0-PK00-B0-SB-UNK-VPP-3BHK_U-LOUNGE2_U-1BED",
+ "input": {
+  "project_name": null,
+  "plot": {
+   "width": 76,
+   "length": 26,
+   "unit": "ft",
+   "facing": "south",
+   "road_sides": [
+    "south"
+   ]
+  },
+  "building": {
+   "floors": 3,
+   "house_type": "triplex",
+   "parking": false,
+   "parking_required": false,
+   "lift": false,
+   "stair_type": "internal"
+  },
+  "floors": [
+   {
+    "level": 0,
+    "rooms": [
+     {
+      "type": "living"
+     },
+     {
+      "type": "dining"
+     },
+     {
+      "type": "kitchen"
+     },
+     {
+      "type": "bedroom",
+      "is_master": true,
+      "attached_bathroom": true
+     },
+     {
+      "type": "bedroom",
+      "count": 2
+     },
+     {
+      "type": "bathroom"
+     }
+    ]
+   },
+   {
+    "level": 1,
+    "rooms": [
+     {
+      "type": "family_lounge"
+     },
+     {
+      "type": "bedroom",
+      "count": 2,
+      "attached_bathroom": true
+     }
+    ]
+   },
+   {
+    "level": 2,
+    "rooms": [
+     {
+      "type": "family_lounge"
+     },
+     {
+      "type": "bedroom",
+      "attached_bathroom": true
+     }
+    ]
+   }
+  ],
+  "preferences": {
+   "vastu_enabled": true,
+   "vastu_profile": "vastu-planwright-priority",
+   "vastu_strength": "balanced",
+   "vastu_focus": [],
+   "vastu_guidance": []
+  },
+  "confirmed_assumptions": [
+   "provisional_footprint"
+  ]
+ },
+ "expected": "PASS",
+ "observed": {
+  "status": "TIMEOUT",
+  "failure_category": "Search budget exhaustion",
+  "failure_reason": "no plan within the 300 s job deadline",
+  "candidates": 0,
+  "solver": {
+   "trees": 123912,
+   "solver_seconds": 84.11,
+   "skipped_timeout": 203,
+   "optimal": 75,
+   "feasible": 0,
+   "infeasible": 17383,
+   "valid_floor_layouts": 136,
+   "pruned": 106170,
+   "zone_assignment": 0,
+   "solver_status": "timeout"
+  },
+  "infeasibility": {
+   "code": "NO_FEASIBLE_LAYOUT",
+   "explained": [],
+   "suggestions": [
+    "Try without 'Master Bedroom' on Ground Floor or lower its target size.",
+    "Try without 'Bedroom 1' on First Floor or lower its target size.",
+    "Try without 'Bedroom 1' on Second Floor or lower its target size."
+   ],
+   "per_floor": [
+    {
+     "level": 0,
+     "rooms": 9,
+     "min_room_area_m2": 63.2,
+     "footprint_m2": 183.6,
+     "topologies_tried": 117498,
+     "solver": {
+      "INFEASIBLE": 16446,
+      "OPTIMAL": 12,
+      "SKIPPED_TIMEOUT": 203
+     },
+     "pruned": {
+      "staircase cannot sit in its fixed position": 92280,
+      "Bedroom 2 has no exterior wall": 3306,
+      "Bedroom 3 has no exterior wall": 3306,
+      "Master Bedroom has no exterior wall": 1788
+     }
+    },
+    {
+     "level": 1,
+     "rooms": 6,
+     "min_room_area_m2": 37.2,
+     "footprint_m2": 183.6,
+     "topologies_tried": 6414,
+     "solver": {
+      "INFEASIBLE": 937,
+      "OPTIMAL": 63,
+      "SKIPPED_ENOUGH": 90
+     },
+     "pruned": {
+      "staircase cannot sit in its fixed position": 4696,
+      "Bedroom 1 has no exterior wall": 160,
+      "Bedroom 2 has no exterior wall": 114,
+      "Bedroom 1 cannot be reached in this arrangement": 112
+     }
+    },
+    {
+     "level": 2,
+     "rooms": 4,
+     "min_room_area_m2": 26.9,
+     "footprint_m2": 183.6,
+     "topologies_tried": 0,
+     "solver": {},
+     "pruned": {}
+    }
+   ]
+  },
+  "hard_failures": [],
+  "req_findings": [],
+  "runtime_s": 255.337
+ },
+ "root_cause": "Solver timeout"
+}

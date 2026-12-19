@@ -1,0 +1,129 @@
+{
+ "case_id": "B-PW-P-80x30-N-STL-G+1-L1-PK11-B0-SB-UNK-V0-STILT-EMPTY_3BHK-r27",
+ "command": "python -m scripts.full_coverage_matrix --case-id B-PW-P-80x30-N-STL-G+1-L1-PK11-B0-SB-UNK-V0-STILT-EMPTY_3BHK-r27",
+ "input": {
+  "project_name": null,
+  "plot": {
+   "width": 80,
+   "length": 30,
+   "unit": "ft",
+   "facing": "north",
+   "road_sides": [
+    "north"
+   ]
+  },
+  "building": {
+   "floors": 2,
+   "house_type": "stilt",
+   "parking": true,
+   "parking_required": true,
+   "lift": true,
+   "stair_type": "internal"
+  },
+  "floors": [
+   {
+    "level": 0,
+    "rooms": []
+   },
+   {
+    "level": 1,
+    "rooms": [
+     {
+      "type": "living"
+     },
+     {
+      "type": "dining"
+     },
+     {
+      "type": "kitchen"
+     },
+     {
+      "type": "bedroom",
+      "is_master": true,
+      "attached_bathroom": true
+     },
+     {
+      "type": "bedroom",
+      "count": 2
+     },
+     {
+      "type": "bathroom"
+     }
+    ]
+   }
+  ],
+  "preferences": {
+   "vastu_enabled": false,
+   "vastu_profile": "vastu-common",
+   "vastu_strength": "balanced",
+   "vastu_focus": [],
+   "vastu_guidance": []
+  },
+  "confirmed_assumptions": [
+   "provisional_footprint"
+  ]
+ },
+ "expected": "PASS",
+ "observed": {
+  "status": "FAIL",
+  "failure_category": "Topology enumeration",
+  "failure_reason": "no plan for a brief expected to fit: First Floor: on this 80'-0\" \u00d7 30'-0\" footprint, the Master Bath (3'-11\" clear width at least), the Master Bedroom (8'-10\u00bd\" clear width at least) and the Staircase (12'-5\u00bd\" long at least) cannot all be met together in any of the 5 best arrangements tried.",
+  "candidates": 0,
+  "solver": {
+   "trees": 9574,
+   "solver_seconds": 23.4,
+   "skipped_timeout": 0,
+   "optimal": 6,
+   "feasible": 0,
+   "infeasible": 976,
+   "valid_floor_layouts": 12,
+   "pruned": 8592,
+   "zone_assignment": 0,
+   "solver_status": "optimal"
+  },
+  "infeasibility": {
+   "code": "NO_FEASIBLE_LAYOUT",
+   "explained": [
+    "First Floor: on this 80'-0\" \u00d7 30'-0\" footprint, the Master Bath (3'-11\" clear width at least), the Master Bedroom (8'-10\u00bd\" clear width at least) and the Staircase (12'-5\u00bd\" long at least) cannot all be met together in any of the 5 best arran"
+   ],
+   "suggestions": [
+    "First Floor: on this 80'-0\" \u00d7 30'-0\" footprint, the Master Bath (3'-11\" clear width at least), the Master Bedroom (8'-10\u00bd\" clear width at least) and the Staircase (12'-5\u00bd\" long at least) cannot all be met together in any of the 5 best arran",
+    "Try without 'Master Bedroom' on First Floor or lower its target size.",
+    "Upper floors must be arranged around the ground-floor staircase; reducing upper-floor rooms or allowing an open terrace can help."
+   ],
+   "per_floor": [
+    {
+     "level": 0,
+     "rooms": 5,
+     "min_room_area_m2": 27.9,
+     "footprint_m2": 223.0,
+     "topologies_tried": 10,
+     "solver": {
+      "OPTIMAL": 6,
+      "INFEASIBLE": 4
+     },
+     "pruned": {}
+    },
+    {
+     "level": 1,
+     "rooms": 11,
+     "min_room_area_m2": 68.5,
+     "footprint_m2": 223.0,
+     "topologies_tried": 9564,
+     "solver": {
+      "INFEASIBLE": 972
+     },
+     "pruned": {
+      "staircase cannot sit in its fixed position": 8376,
+      "Bedroom 2 has no exterior wall": 210,
+      "Passage cannot be reached in this arrangement": 6
+     }
+    }
+   ]
+  },
+  "hard_failures": [],
+  "req_findings": [],
+  "runtime_s": 150.954
+ },
+ "root_cause": "Candidate pruning"
+}

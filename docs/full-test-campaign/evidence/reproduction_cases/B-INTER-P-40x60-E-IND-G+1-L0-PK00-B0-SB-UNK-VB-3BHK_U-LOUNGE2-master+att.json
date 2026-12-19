@@ -1,0 +1,68 @@
+{
+ "case_id": "B-INTER-P-40x60-E-IND-G+1-L0-PK00-B0-SB-UNK-VB-3BHK_U-LOUNGE2-master+att",
+ "command": "python -m scripts.full_coverage_matrix --case-id B-INTER-P-40x60-E-IND-G+1-L0-PK00-B0-SB-UNK-VB-3BHK_U-LOUNGE2-master+att",
+ "input": {
+  "project_name": null,
+  "plot": {
+   "width": 40,
+   "length": 60,
+   "unit": "ft",
+   "facing": "east",
+   "road_sides": [
+    "east"
+   ]
+  },
+  "building": {
+   "floors": 2,
+   "house_type": "independent",
+   "parking": false,
+   "parking_required": false,
+   "lift": false,
+   "stair_type": "internal"
+  },
+  "floors": [
+   {
+    "level": 0,
+    "rooms": [
+     {
+      "type": "living"
+     },
+     {
+      "type": "kitchen"
+     },
+     {
+      "type": "bedroom",
+      "is_master": true,
+      "attached_bathroom": true
+     },
+     {
+      "type": "bathroom"
+     }
+    ]
+   }
+  ],
+  "preferences": {
+   "vastu_enabled": true,
+   "vastu_profile": "vastu-common",
+   "vastu_strength": "balanced",
+   "vastu_focus": [],
+   "vastu_guidance": []
+  },
+  "confirmed_assumptions": [
+   "provisional_footprint"
+  ]
+ },
+ "expected": "PASS",
+ "observed": {
+  "status": "FAIL",
+  "failure_category": "Input normalization error",
+  "failure_reason": "engine answered needs_clarification, expected PASS: Which rooms do you want on the First Floor?",
+  "candidates": 0,
+  "solver": null,
+  "infeasibility": null,
+  "hard_failures": [],
+  "req_findings": [],
+  "runtime_s": 0.0
+ },
+ "root_cause": "Input normalization error"
+}

@@ -1,0 +1,119 @@
+{
+ "case_id": "B-BSMT-P-30x50-N-STL-G+2-L1-PKA-BGS[BSMT-STORE2]-SB-UNK-VB-STILT-EMPTY_2BHK_U-LOUNGE2",
+ "command": "python -m scripts.full_coverage_matrix --case-id B-BSMT-P-30x50-N-STL-G+2-L1-PKA-BGS[BSMT-STORE2]-SB-UNK-VB-STILT-EMPTY_2BHK_U-LOUNGE2",
+ "input": {
+  "project_name": null,
+  "plot": {
+   "width": 30,
+   "length": 50,
+   "unit": "ft",
+   "facing": "north",
+   "road_sides": [
+    "north"
+   ]
+  },
+  "building": {
+   "floors": 3,
+   "house_type": "stilt",
+   "parking": null,
+   "parking_required": false,
+   "lift": true,
+   "stair_type": "internal",
+   "basement": true,
+   "basement_level": "ground",
+   "basement_use": "storage"
+  },
+  "floors": [
+   {
+    "level": -1,
+    "rooms": [
+     {
+      "type": "store",
+      "count": 2
+     }
+    ]
+   },
+   {
+    "level": 0,
+    "rooms": []
+   },
+   {
+    "level": 1,
+    "rooms": [
+     {
+      "type": "living"
+     },
+     {
+      "type": "dining"
+     },
+     {
+      "type": "kitchen"
+     },
+     {
+      "type": "bedroom",
+      "is_master": true,
+      "attached_bathroom": true
+     },
+     {
+      "type": "bedroom"
+     },
+     {
+      "type": "bathroom"
+     }
+    ]
+   },
+   {
+    "level": 2,
+    "rooms": [
+     {
+      "type": "family_lounge"
+     },
+     {
+      "type": "bedroom",
+      "count": 2,
+      "attached_bathroom": true
+     }
+    ]
+   }
+  ],
+  "preferences": {
+   "vastu_enabled": true,
+   "vastu_profile": "vastu-common",
+   "vastu_strength": "balanced",
+   "vastu_focus": [],
+   "vastu_guidance": []
+  },
+  "confirmed_assumptions": [
+   "provisional_footprint"
+  ]
+ },
+ "expected": "PASS",
+ "observed": {
+  "status": "FAIL",
+  "failure_category": "Floor stacking",
+  "failure_reason": "Option A/floor_count: 3 above-ground floors; Option B/floor_count: 3 above-ground floors",
+  "candidates": 2,
+  "solver": {
+   "trees": 18170,
+   "solver_seconds": 34.03,
+   "skipped_timeout": 0,
+   "optimal": 237,
+   "feasible": 2,
+   "infeasible": 991,
+   "valid_floor_layouts": 318,
+   "pruned": 16669,
+   "zone_assignment": 0,
+   "solver_status": "optimal"
+  },
+  "infeasibility": null,
+  "hard_failures": [
+   "Option A/floor_count: 3 above-ground floors",
+   "Option B/floor_count: 3 above-ground floors"
+  ],
+  "req_findings": [
+   "info:PARKING_UNSPECIFIED"
+  ],
+  "runtime_s": 34.599
+ },
+ "root_cause": "Floor stacking"
+}

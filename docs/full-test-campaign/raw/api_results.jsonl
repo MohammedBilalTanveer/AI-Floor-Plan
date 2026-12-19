@@ -1,0 +1,107 @@
+{"check": "auth.signup", "ok": true, "detail": "{\"access_token\":\"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIzNDZmYWQ5NjRkNGQ0ZDg1OTdlYWUyMTkxMTJlYzNmYSIsImlhdCI6MTc5NzYyNzYxNCwibmJmIjoxNzk3NjI3NjE0LCJleHAiOjE3OTc2Mjg1MTQsImlzcyI6InBsYW53cmlnaH", "seconds": null}
+{"check": "health", "ok": true, "detail": "", "seconds": null}
+{"check": "capabilities.rules_provider", "ok": true, "detail": "{'provider': 'rules', 'available': False, 'model': None, 'chain': [], 'fallback': 'rules'}", "seconds": null}
+{"check": "job.independent G.state", "ok": true, "detail": "state completed want completed; None", "seconds": 4.6}
+{"check": "job.independent G.candidates_valid", "ok": true, "detail": "4 candidates", "seconds": null}
+{"check": "export.independent G.svg_every_floor", "ok": true, "detail": "levels [0]", "seconds": null}
+{"check": "export.independent G.pdf", "ok": true, "detail": "200 application/pdf", "seconds": null}
+{"check": "export.independent G.dxf", "ok": true, "detail": "200 application/dxf", "seconds": null}
+{"check": "export.independent G.json", "ok": true, "detail": "200 application/json", "seconds": null}
+{"check": "export.independent G.svg", "ok": true, "detail": "200 image/svg+xml", "seconds": null}
+{"check": "export.independent G.report", "ok": true, "detail": "", "seconds": null}
+{"check": "persist.independent G.project_reload", "ok": true, "detail": "['id', 'name', 'created_at', 'updated_at', 'status', 'requirements']", "seconds": null}
+{"check": "job.independent G+2 lift parking.state", "ok": true, "detail": "state completed want completed; None", "seconds": 24.9}
+{"check": "job.independent G+2 lift parking.candidates_valid", "ok": true, "detail": "4 candidates", "seconds": null}
+{"check": "export.independent G+2 lift parking.svg_every_floor", "ok": true, "detail": "levels [0, 1, 2]", "seconds": null}
+{"check": "export.independent G+2 lift parking.pdf", "ok": true, "detail": "200 application/pdf", "seconds": null}
+{"check": "export.independent G+2 lift parking.dxf", "ok": true, "detail": "200 application/dxf", "seconds": null}
+{"check": "export.independent G+2 lift parking.json", "ok": true, "detail": "200 application/json", "seconds": null}
+{"check": "export.independent G+2 lift parking.svg", "ok": true, "detail": "200 image/svg+xml", "seconds": null}
+{"check": "export.independent G+2 lift parking.report", "ok": true, "detail": "", "seconds": null}
+{"check": "persist.independent G+2 lift parking.project_reload", "ok": true, "detail": "['id', 'name', 'created_at', 'updated_at', 'status', 'requirements']", "seconds": null}
+{"check": "job.duplex.state", "ok": true, "detail": "state completed want completed; None", "seconds": 18.8}
+{"check": "job.duplex.candidates_valid", "ok": true, "detail": "2 candidates", "seconds": null}
+{"check": "export.duplex.svg_every_floor", "ok": true, "detail": "levels [0, 1]", "seconds": null}
+{"check": "export.duplex.pdf", "ok": true, "detail": "200 application/pdf", "seconds": null}
+{"check": "export.duplex.dxf", "ok": true, "detail": "200 application/dxf", "seconds": null}
+{"check": "export.duplex.json", "ok": true, "detail": "200 application/json", "seconds": null}
+{"check": "export.duplex.svg", "ok": true, "detail": "200 image/svg+xml", "seconds": null}
+{"check": "export.duplex.report", "ok": true, "detail": "", "seconds": null}
+{"check": "persist.duplex.project_reload", "ok": true, "detail": "['id', 'name', 'created_at', 'updated_at', 'status', 'requirements']", "seconds": null}
+{"check": "job.triplex.state", "ok": true, "detail": "state completed want completed; None", "seconds": 52.8}
+{"check": "job.triplex.candidates_valid", "ok": true, "detail": "2 candidates", "seconds": null}
+{"check": "export.triplex.svg_every_floor", "ok": true, "detail": "levels [0, 1, 2]", "seconds": null}
+{"check": "export.triplex.pdf", "ok": true, "detail": "200 application/pdf", "seconds": null}
+{"check": "export.triplex.dxf", "ok": true, "detail": "200 application/dxf", "seconds": null}
+{"check": "export.triplex.json", "ok": true, "detail": "200 application/json", "seconds": null}
+{"check": "export.triplex.svg", "ok": true, "detail": "200 image/svg+xml", "seconds": null}
+{"check": "export.triplex.report", "ok": true, "detail": "", "seconds": null}
+{"check": "persist.triplex.project_reload", "ok": true, "detail": "['id', 'name', 'created_at', 'updated_at', 'status', 'requirements']", "seconds": null}
+{"check": "job.stilt G+2 lift.state", "ok": true, "detail": "state completed want completed; None", "seconds": 5.5}
+{"check": "job.stilt G+2 lift.candidates_valid", "ok": true, "detail": "1 candidates", "seconds": null}
+{"check": "export.stilt G+2 lift.svg_every_floor", "ok": true, "detail": "levels [0, 1, 2]", "seconds": null}
+{"check": "export.stilt G+2 lift.pdf", "ok": true, "detail": "200 application/pdf", "seconds": null}
+{"check": "export.stilt G+2 lift.dxf", "ok": true, "detail": "200 application/dxf", "seconds": null}
+{"check": "export.stilt G+2 lift.json", "ok": true, "detail": "200 application/json", "seconds": null}
+{"check": "export.stilt G+2 lift.svg", "ok": true, "detail": "200 image/svg+xml", "seconds": null}
+{"check": "export.stilt G+2 lift.report", "ok": true, "detail": "", "seconds": null}
+{"check": "persist.stilt G+2 lift.project_reload", "ok": true, "detail": "['id', 'name', 'created_at', 'updated_at', 'status', 'requirements']", "seconds": null}
+{"check": "job.flats per floor.state", "ok": true, "detail": "state completed want completed; None", "seconds": 40.8}
+{"check": "job.flats per floor.candidates_valid", "ok": true, "detail": "1 candidates", "seconds": null}
+{"check": "export.flats per floor.svg_every_floor", "ok": true, "detail": "levels [0, 1, 2]", "seconds": null}
+{"check": "export.flats per floor.pdf", "ok": true, "detail": "200 application/pdf", "seconds": null}
+{"check": "export.flats per floor.dxf", "ok": true, "detail": "200 application/dxf", "seconds": null}
+{"check": "export.flats per floor.json", "ok": true, "detail": "200 application/json", "seconds": null}
+{"check": "export.flats per floor.svg", "ok": true, "detail": "200 image/svg+xml", "seconds": null}
+{"check": "export.flats per floor.report", "ok": true, "detail": "", "seconds": null}
+{"check": "persist.flats per floor.project_reload", "ok": true, "detail": "['id', 'name', 'created_at', 'updated_at', 'status', 'requirements']", "seconds": null}
+{"check": "job.twin different homes.state", "ok": true, "detail": "state completed want completed; None", "seconds": 17.5}
+{"check": "job.twin different homes.candidates_valid", "ok": true, "detail": "4 candidates", "seconds": null}
+{"check": "export.twin different homes.svg_every_floor", "ok": true, "detail": "levels [0]", "seconds": null}
+{"check": "export.twin different homes.pdf", "ok": true, "detail": "200 application/pdf", "seconds": null}
+{"check": "export.twin different homes.dxf", "ok": true, "detail": "200 application/dxf", "seconds": null}
+{"check": "export.twin different homes.json", "ok": true, "detail": "200 application/json", "seconds": null}
+{"check": "export.twin different homes.svg", "ok": true, "detail": "200 image/svg+xml", "seconds": null}
+{"check": "export.twin different homes.report", "ok": true, "detail": "", "seconds": null}
+{"check": "persist.twin different homes.project_reload", "ok": true, "detail": "['id', 'name', 'created_at', 'updated_at', 'status', 'requirements']", "seconds": null}
+{"check": "job.apartment G+3 4 flats.state", "ok": true, "detail": "state completed want completed; None", "seconds": 7.5}
+{"check": "job.apartment G+3 4 flats.candidates_valid", "ok": true, "detail": "2 candidates", "seconds": null}
+{"check": "export.apartment G+3 4 flats.svg_every_floor", "ok": true, "detail": "levels [0, 1]", "seconds": null}
+{"check": "export.apartment G+3 4 flats.pdf", "ok": true, "detail": "200 application/pdf", "seconds": null}
+{"check": "export.apartment G+3 4 flats.dxf", "ok": true, "detail": "200 application/dxf", "seconds": null}
+{"check": "export.apartment G+3 4 flats.json", "ok": true, "detail": "200 application/json", "seconds": null}
+{"check": "export.apartment G+3 4 flats.svg", "ok": true, "detail": "200 image/svg+xml", "seconds": null}
+{"check": "export.apartment G+3 4 flats.report", "ok": true, "detail": "", "seconds": null}
+{"check": "persist.apartment G+3 4 flats.project_reload", "ok": true, "detail": "['id', 'name', 'created_at', 'updated_at', 'status', 'requirements']", "seconds": null}
+{"check": "job.basement parking.state", "ok": true, "detail": "state completed want completed; None", "seconds": 45.4}
+{"check": "job.basement parking.candidates_valid", "ok": true, "detail": "3 candidates", "seconds": null}
+{"check": "export.basement parking.svg_every_floor", "ok": true, "detail": "levels [-1, 0, 1]", "seconds": null}
+{"check": "export.basement parking.pdf", "ok": true, "detail": "200 application/pdf", "seconds": null}
+{"check": "export.basement parking.dxf", "ok": true, "detail": "200 application/dxf", "seconds": null}
+{"check": "export.basement parking.json", "ok": true, "detail": "200 application/json", "seconds": null}
+{"check": "export.basement parking.svg", "ok": true, "detail": "200 image/svg+xml", "seconds": null}
+{"check": "export.basement parking.report", "ok": true, "detail": "", "seconds": null}
+{"check": "persist.basement parking.project_reload", "ok": true, "detail": "['id', 'name', 'created_at', 'updated_at', 'status', 'requirements']", "seconds": null}
+{"check": "job.infeasible.state", "ok": true, "detail": "state failed want failed; {'code': 'NO_FEASIBLE_LAYOUT', 'message': 'No layout satisfied every hard constraint.', 'infeasibility': {'code': 'NO_FEASIBLE_LAYOUT', 'message': 'No layout satisfied every hard constraint for this p", "seconds": 20.3}
+{"check": "job.infeasible.explained", "ok": true, "detail": "{'code': 'NO_FEASIBLE_LAYOUT', 'message': 'No layout satisfied every hard constraint.', 'infeasibility': {'code': 'NO_FEASIBLE_LAYOUT', 'message': 'No layout satisfied every hard constraint for this p", "seconds": null}
+{"check": "job.clarification.state", "ok": true, "detail": "state needs_clarification want needs_clarification; None", "seconds": 0.1}
+{"check": "job.idempotency", "ok": true, "detail": "{'job_id': 'df1f70113def43a09c37a3ed755378a7', 'state': 'queued'} {'job_id': 'df1f70113def43a09c37a3ed755378a7', 'state': 'queued'}", "seconds": null}
+{"check": "job.cancel", "ok": true, "detail": "cancel 200, final cancelled", "seconds": null}
+{"check": "persist.edit_new_version", "ok": true, "detail": "{\"plan_id\":\"4f8cd79c111741e58a44ac057525186f\",\"version\":2,\"versions\":[{\"version\":1,\"created_at\":\"2026-12-18T21:00:19.320274+00:00\",\"note\":\"generated\"},{\"version\":2,\"created_at\":\"2026-12-18T21:04:19.51", "seconds": null}
+{"check": "persist.version_retrieval", "ok": true, "detail": "", "seconds": null}
+{"check": "persist.stale_edit_conflict", "ok": true, "detail": "409", "seconds": null}
+{"check": "api.not_found", "ok": true, "detail": "", "seconds": null}
+{"check": "api.invalid_input_422", "ok": true, "detail": "", "seconds": null}
+{"check": "api.generate_bad_body", "ok": true, "detail": "422", "seconds": null}
+{"check": "auth.ownership_plan", "ok": true, "detail": "", "seconds": null}
+{"check": "auth.ownership_job", "ok": true, "detail": "", "seconds": null}
+{"check": "auth.anonymous_rejected", "ok": true, "detail": "", "seconds": null}
+{"check": "ai_vastu.recommend", "ok": true, "detail": "{\"id\":\"93d766699a364a99a40911636028db7d\",\"job_id\":\"dbeab28fd6274efca363bd2fb19fad62\",\"project_id\":\"e767587f48ab486ea276e82d046172aa\",\"status\":\"proposed\",\"provider\":\"rules\",\"model\":null,\"prompt_version", "seconds": null}
+{"check": "ai_vastu.provider_offline", "ok": true, "detail": "rules", "seconds": null}
+{"check": "ai_vastu.accept_guided_job", "ok": true, "detail": "{\"job_id\":\"2cb3f19f291a49db96ff2fdf07a7fbd8\",\"state\":\"queued\",\"recommendation_id\":\"93d766699a364a99a40911636028db7d\"}", "seconds": null}
+{"check": "ai_vastu.guided_job_done", "ok": true, "detail": "completed", "seconds": null}
+{"check": "ai_vastu.compare_record", "ok": true, "detail": "accepted", "seconds": null}
+{"check": "ai_vastu.feedback", "ok": true, "detail": "{\"ok\":true}", "seconds": null}
+{"check": "ai_vastu.reject", "ok": true, "detail": "{'id': 'ab7cfa6e58d0433898c70e82084070c1', 'job_id': 'dbeab28fd6274efca363bd2fb19fad62', 'project_id': 'e767587f48ab486ea276e82d046172aa', 'status': 'rejected', 'provider': 'rules', 'model': None, 'pr", "seconds": null}
+{"check": "ai_vastu.rejected_not_runnable", "ok": true, "detail": "409", "seconds": null}
+{"check": "api.rate_limit", "ok": true, "detail": "codes [202, 202, 429, 429]", "seconds": null}

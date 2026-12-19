@@ -1,0 +1,151 @@
+{
+ "case_id": "A2-DIMX-P-69x23-N-STL-G+2-L1-PK11-B0-SB-UNK-VPP-STILT-EMPTY_2BHK_U-LOUNGE2",
+ "command": "python -m scripts.full_coverage_matrix --case-id A2-DIMX-P-69x23-N-STL-G+2-L1-PK11-B0-SB-UNK-VPP-STILT-EMPTY_2BHK_U-LOUNGE2",
+ "input": {
+  "project_name": null,
+  "plot": {
+   "width": 69,
+   "length": 23,
+   "unit": "ft",
+   "facing": "north",
+   "road_sides": [
+    "north"
+   ]
+  },
+  "building": {
+   "floors": 3,
+   "house_type": "stilt",
+   "parking": true,
+   "parking_required": true,
+   "lift": true,
+   "stair_type": "internal"
+  },
+  "floors": [
+   {
+    "level": 0,
+    "rooms": []
+   },
+   {
+    "level": 1,
+    "rooms": [
+     {
+      "type": "living"
+     },
+     {
+      "type": "dining"
+     },
+     {
+      "type": "kitchen"
+     },
+     {
+      "type": "bedroom",
+      "is_master": true,
+      "attached_bathroom": true
+     },
+     {
+      "type": "bedroom"
+     },
+     {
+      "type": "bathroom"
+     }
+    ]
+   },
+   {
+    "level": 2,
+    "rooms": [
+     {
+      "type": "family_lounge"
+     },
+     {
+      "type": "bedroom",
+      "count": 2,
+      "attached_bathroom": true
+     }
+    ]
+   }
+  ],
+  "preferences": {
+   "vastu_enabled": true,
+   "vastu_profile": "vastu-planwright-priority",
+   "vastu_strength": "balanced",
+   "vastu_focus": [],
+   "vastu_guidance": []
+  },
+  "confirmed_assumptions": [
+   "provisional_footprint"
+  ]
+ },
+ "expected": "PASS",
+ "observed": {
+  "status": "FAIL",
+  "failure_category": "Topology enumeration",
+  "failure_reason": "no plan for a brief expected to fit: First Floor: on this 69'-0\" \u00d7 23'-0\" footprint, the Common Bath (not longer than 3 times its width) and the staircase where the floor below puts it cannot all be met together in any of the 5 best arrangements tried.",
+  "candidates": 0,
+  "solver": {
+   "trees": 14814,
+   "solver_seconds": 33.16,
+   "skipped_timeout": 0,
+   "optimal": 6,
+   "feasible": 0,
+   "infeasible": 950,
+   "valid_floor_layouts": 12,
+   "pruned": 13858,
+   "zone_assignment": 0,
+   "solver_status": "optimal"
+  },
+  "infeasibility": {
+   "code": "NO_FEASIBLE_LAYOUT",
+   "explained": [
+    "First Floor: on this 69'-0\" \u00d7 23'-0\" footprint, the Common Bath (not longer than 3 times its width) and the staircase where the floor below puts it cannot all be met together in any of the 5 best arrangements tried."
+   ],
+   "suggestions": [
+    "First Floor: on this 69'-0\" \u00d7 23'-0\" footprint, the Common Bath (not longer than 3 times its width) and the staircase where the floor below puts it cannot all be met together in any of the 5 best arrangements tried.",
+    "Try without 'Master Bedroom' on First Floor or lower its target size.",
+    "Try without 'Bedroom 1' on Second Floor or lower its target size."
+   ],
+   "per_floor": [
+    {
+     "level": 0,
+     "rooms": 5,
+     "min_room_area_m2": 27.9,
+     "footprint_m2": 147.4,
+     "topologies_tried": 10,
+     "solver": {
+      "OPTIMAL": 6,
+      "INFEASIBLE": 4
+     },
+     "pruned": {}
+    },
+    {
+     "level": 1,
+     "rooms": 10,
+     "min_room_area_m2": 61.0,
+     "footprint_m2": 147.4,
+     "topologies_tried": 14804,
+     "solver": {
+      "INFEASIBLE": 946
+     },
+     "pruned": {
+      "staircase cannot sit in its fixed position": 13632,
+      "Bedroom 2 has no exterior wall": 210,
+      "Master Bedroom cannot be reached in this arrangement": 10,
+      "Passage cannot be reached in this arrangement": 6
+     }
+    },
+    {
+     "level": 2,
+     "rooms": 8,
+     "min_room_area_m2": 42.5,
+     "footprint_m2": 147.4,
+     "topologies_tried": 0,
+     "solver": {},
+     "pruned": {}
+    }
+   ]
+  },
+  "hard_failures": [],
+  "req_findings": [],
+  "runtime_s": 129.597
+ },
+ "root_cause": "Staircase placement"
+}

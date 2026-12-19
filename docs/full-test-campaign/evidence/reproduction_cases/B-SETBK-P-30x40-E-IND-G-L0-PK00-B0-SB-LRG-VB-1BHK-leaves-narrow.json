@@ -1,0 +1,74 @@
+{
+ "case_id": "B-SETBK-P-30x40-E-IND-G-L0-PK00-B0-SB-LRG-VB-1BHK-leaves-narrow",
+ "command": "python -m scripts.full_coverage_matrix --case-id B-SETBK-P-30x40-E-IND-G-L0-PK00-B0-SB-LRG-VB-1BHK-leaves-narrow",
+ "input": {
+  "project_name": null,
+  "plot": {
+   "width": 30,
+   "length": 40,
+   "unit": "ft",
+   "facing": "east",
+   "road_sides": [
+    "east"
+   ],
+   "setbacks": {
+    "front": 10,
+    "rear": 6,
+    "left": 9,
+    "right": 9
+   },
+   "setbacks_known": true
+  },
+  "building": {
+   "floors": 1,
+   "house_type": "independent",
+   "parking": false,
+   "parking_required": false,
+   "lift": false,
+   "stair_type": "internal"
+  },
+  "floors": [
+   {
+    "level": 0,
+    "rooms": [
+     {
+      "type": "living"
+     },
+     {
+      "type": "kitchen"
+     },
+     {
+      "type": "bedroom"
+     },
+     {
+      "type": "bathroom"
+     }
+    ]
+   }
+  ],
+  "preferences": {
+   "vastu_enabled": true,
+   "vastu_profile": "vastu-common",
+   "vastu_strength": "balanced",
+   "vastu_focus": [],
+   "vastu_guidance": []
+  },
+  "confirmed_assumptions": []
+ },
+ "expected": "BORDERLINE",
+ "observed": {
+  "status": "FAIL",
+  "failure_category": "Input normalization error",
+  "failure_reason": "engine answered invalid, expected BORDERLINE: Buildable footprint 12.0 \u00d7 24.0 ft is too small (minimum 13.1 ft per side).",
+  "candidates": 0,
+  "solver": null,
+  "infeasibility": null,
+  "hard_failures": [],
+  "req_findings": [
+   "fail:FOOTPRINT_TOO_SMALL",
+   "warning:PROGRAM_EXCEEDS_FOOTPRINT"
+  ],
+  "runtime_s": 0.0
+ },
+ "root_cause": "Input normalization error"
+}

@@ -1,0 +1,168 @@
+{
+ "case_id": "A2-DIMX-P-68x23-W-TRI-G+2-L0-PK00-B0-SB-UNK-VPP-3BHK_U-LOUNGE2_U-1BED",
+ "command": "python -m scripts.full_coverage_matrix --case-id A2-DIMX-P-68x23-W-TRI-G+2-L0-PK00-B0-SB-UNK-VPP-3BHK_U-LOUNGE2_U-1BED",
+ "input": {
+  "project_name": null,
+  "plot": {
+   "width": 68,
+   "length": 23,
+   "unit": "ft",
+   "facing": "west",
+   "road_sides": [
+    "west"
+   ]
+  },
+  "building": {
+   "floors": 3,
+   "house_type": "triplex",
+   "parking": false,
+   "parking_required": false,
+   "lift": false,
+   "stair_type": "internal"
+  },
+  "floors": [
+   {
+    "level": 0,
+    "rooms": [
+     {
+      "type": "living"
+     },
+     {
+      "type": "dining"
+     },
+     {
+      "type": "kitchen"
+     },
+     {
+      "type": "bedroom",
+      "is_master": true,
+      "attached_bathroom": true
+     },
+     {
+      "type": "bedroom",
+      "count": 2
+     },
+     {
+      "type": "bathroom"
+     }
+    ]
+   },
+   {
+    "level": 1,
+    "rooms": [
+     {
+      "type": "family_lounge"
+     },
+     {
+      "type": "bedroom",
+      "count": 2,
+      "attached_bathroom": true
+     }
+    ]
+   },
+   {
+    "level": 2,
+    "rooms": [
+     {
+      "type": "family_lounge"
+     },
+     {
+      "type": "bedroom",
+      "attached_bathroom": true
+     }
+    ]
+   }
+  ],
+  "preferences": {
+   "vastu_enabled": true,
+   "vastu_profile": "vastu-planwright-priority",
+   "vastu_strength": "balanced",
+   "vastu_focus": [],
+   "vastu_guidance": []
+  },
+  "confirmed_assumptions": [
+   "provisional_footprint"
+  ]
+ },
+ "expected": "PASS",
+ "observed": {
+  "status": "FAIL",
+  "failure_category": "Topology enumeration",
+  "failure_reason": "no plan for a brief expected to fit: Ground Floor: on this 68'-0\" \u00d7 23'-0\" footprint, the Common Bath (3'-11\" clear width at least) and the Bedroom 3 (8'-10\u00bd\" clear width at least) cannot all be met together in any of the 5 best arrangements tried.",
+  "candidates": 0,
+  "solver": {
+   "trees": 1006,
+   "solver_seconds": 9.92,
+   "skipped_timeout": 0,
+   "optimal": 0,
+   "feasible": 0,
+   "infeasible": 936,
+   "valid_floor_layouts": 0,
+   "pruned": 70,
+   "zone_assignment": 0,
+   "solver_status": "infeasible"
+  },
+  "infeasibility": {
+   "code": "NO_FEASIBLE_LAYOUT",
+   "explained": [
+    "Ground Floor: on this 68'-0\" \u00d7 23'-0\" footprint, the Common Bath (3'-11\" clear width at least) and the Bedroom 3 (8'-10\u00bd\" clear width at least) cannot all be met together in any of the 5 best arrangements tried."
+   ],
+   "suggestions": [
+    "Ground Floor: on this 68'-0\" \u00d7 23'-0\" footprint, the Common Bath (3'-11\" clear width at least) and the Bedroom 3 (8'-10\u00bd\" clear width at least) cannot all be met together in any of the 5 best arrangements tried.",
+    "Try without 'Master Bedroom' on Ground Floor or lower its target size.",
+    "Try without 'Bedroom 1' on First Floor or lower its target size."
+   ],
+   "per_floor": [
+    {
+     "level": 0,
+     "rooms": 9,
+     "min_room_area_m2": 61.6,
+     "footprint_m2": 145.3,
+     "topologies_tried": 109982,
+     "solver": {
+      "INFEASIBLE": 15236,
+      "OPTIMAL": 2,
+      "SKIPPED_TIMEOUT": 187
+     },
+     "pruned": {
+      "staircase cannot sit in its fixed position": 89398,
+      "Bedroom 2 has no exterior wall": 2286,
+      "Bedroom 3 has no exterior wall": 2286,
+      "Master Bedroom has no exterior wall": 384
+     }
+    },
+    {
+     "level": 1,
+     "rooms": 6,
+     "min_room_area_m2": 35.6,
+     "footprint_m2": 145.3,
+     "topologies_tried": 6714,
+     "solver": {
+      "INFEASIBLE": 803,
+      "OPTIMAL": 61,
+      "SKIPPED_ENOUGH": 208
+     },
+     "pruned": {
+      "staircase cannot sit in its fixed position": 4888,
+      "Bedroom 1 has no exterior wall": 220,
+      "Bedroom 2 has no exterior wall": 174,
+      "Bedroom 1 cannot be reached in this arrangement": 142
+     }
+    },
+    {
+     "level": 2,
+     "rooms": 4,
+     "min_room_area_m2": 25.3,
+     "footprint_m2": 145.3,
+     "topologies_tried": 0,
+     "solver": {},
+     "pruned": {}
+    }
+   ]
+  },
+  "hard_failures": [],
+  "req_findings": [],
+  "runtime_s": 184.973
+ },
+ "root_cause": "Candidate pruning"
+}
