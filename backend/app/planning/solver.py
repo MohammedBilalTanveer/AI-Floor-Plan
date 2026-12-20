@@ -71,9 +71,12 @@ class SizingResult:
 
 
 def side_insets_mm(tree: Node, rooms: dict[str, RoomInstance], wall: WallSpec,
-                   sides: Mapping[str, str] | None = None) -> dict[str, dict[str, float]]:
+                   sides: Mapping[str, str] | None = None, core_party: bool = False) -> dict[str, dict[str, float]]:
     """Wall material (mm) expected on each side of each leaf cell. ``sides``: kind of each footprint side
-    in the road frame (front/rear/left/right; missing = open). Mirrors walls.build_walls."""
+    in the road frame (front/rear/left/right; missing = open). Mirrors walls.build_walls. ``core_party``: the shared
+    staircase, lift and core lobby stand among shared rooms here but among a home's rooms on the floors above (a storage floor
+    under the home): their inner sides get the party wall those floors give them, so the cell sized here still holds
+    the stairs there (the floors above are pinned to it)."""
     sides = sides or {}
     root_sides = touching(tree)
     nb = neighbours_by_side(tree)
@@ -119,6 +122,8 @@ def side_insets_mm(tree: Node, rooms: dict[str, RoomInstance], wall: WallSpec,
                 out[rid][side] = open_wall / 2 if enclosed_neigh else 0.0
             else:
                 out[rid][side] = open_wall / 2 if open_neigh else wall.interior_mm / 2
+            if core_party and mine == COMMON and rooms[rid].type in ("staircase", "lift", "lobby"):
+                out[rid][side] = max(out[rid][side], wall.party_mm / 2)
     return out
 
 
@@ -141,6 +146,7 @@ def solve_tree(
     zones: dict[str, tuple[int, int, int, int, int]] | None = None,
     stairs_any_way: bool = False,
     explain: bool = False,
+    core_party: bool = False,
 ) -> SizingResult:
     """``explain``: guard each constraint family of each room with a literal assumed true, and on INFEASIBLE report the
     (family, room) pairs that clash in ``core`` (families: min_short, min_long, min_area, aspect, access, caps, pinned).
@@ -148,10 +154,16 @@ def solve_tree(
     ``contain``: rooms that must enclose a rectangle (grid units), e.g. basement parking round a car lift.
     ``zones``: Vastu targets, room -> (x0, y0, x1, y1, cost per grid unit of the room outside that zone)."""
     t0 = time.perf_counter()
+    from app.planning.fitbound import fits  # (fitbound builds on this module's tree helpers)
+
+    if not explain and not fits(tree, rooms, fp_w_units, fp_d_units, grid_mm, wall, sides, stairs_any_way, caps):
+        # the rooms' minimum sizes alone cannot fit this arrangement: the model would be INFEASIBLE. Most trees the
+        # search tries are of that kind, and proving it here costs a fraction of a solve (planning/fitbound.py)
+        return SizingResult("INFEASIBLE", wall_time=time.perf_counter() - t0)
     m = cp_model.CpModel()
     lits: dict[tuple[str, str], cp_model.IntVar] | None = {} if explain else None
     built = _model_tree(m, tree, rooms, access, fp_w_units, fp_d_units, grid_mm, wall, snap_units, fixed, caps, sides,
-                        contain, zones, stairs_any_way, lits)
+                        contain, zones, stairs_any_way, lits, core_party)
     if built is None:
         return SizingResult("PRUNED", wall_time=time.perf_counter() - t0)
     leaf_vars, objective_terms = built
@@ -318,7 +330,7 @@ def _model_tree(m: cp_model.CpModel, tree: Node, rooms: dict[str, RoomInstance],
                 contain: dict[str, tuple[int, int, int, int]] | None = None,
                 zones: dict[str, tuple[int, int, int, int, int]] | None = None,
                 stairs_any_way: bool = False,
-                fam_lits: dict[tuple[str, str], cp_model.IntVar] | None = None):
+                fam_lits: dict[tuple[str, str], cp_model.IntVar] | None = None, core_party: bool = False):
     """Add one floor's sizing model to ``m``. Returns (leaf variables x/y/w/h per room, objective terms),
     or None when the arrangement can never work (a room has no possible door partner, a pinned room is absent).
     ``fam_lits`` (explain mode): filled with one literal per (constraint family, room); the guarded constraints only hold
@@ -407,7 +419,7 @@ def _model_tree(m: cp_model.CpModel, tree: Node, rooms: dict[str, RoomInstance],
     # a stair core's lobby with its staircase right behind it is kept shallow, so the stairs start just inside the door
     lobby_depth = (caps or {}).get(CORE_LOBBY_DEPTH_CAP, (None, None))[1]
     shallow_lobbies = lobbies_before_stairs(tree) if lobby_depth else set()
-    insets = side_insets_mm(tree, rooms, wall, sides)
+    insets = side_insets_mm(tree, rooms, wall, sides, core_party)
     g2 = grid_mm * grid_mm
     objective_terms = []
     for rid, leaf in leaf_nodes.items():

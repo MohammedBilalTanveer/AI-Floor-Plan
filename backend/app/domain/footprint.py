@@ -62,10 +62,16 @@ def unit_of(unit: str | None) -> str:
     return unit or HOME
 
 
+SIDE_PATH_MIN_MM = 900.0  # the narrowest walkway that reaches a side door
+
+
 class Entrance(BaseModel):
     direction: Direction
     role: Literal["main", "secondary"] = "main"
     unit: str = HOME
+    # "side_path": the door is on a side away from the road, reached by a walkway along that side's setback (at least
+    # SIDE_PATH_MIN_MM wide) from the road gate (a Vastu entrance on a south or west plot)
+    via: Literal["road", "side_path"] = "road"
 
 
 class FootprintSpec(BaseModel):

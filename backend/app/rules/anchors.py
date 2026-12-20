@@ -68,9 +68,10 @@ def ranks_by_anchors(prof: dict) -> bool:
 
 def accessible_sides(plan: BuildingPlan) -> list[str]:
     """The sides of the house a main entrance can be reached from: the road sides (a corner plot's side road
-    included). An entrance on any other side would have no way in from outside the plot."""
-    sides = list(dict.fromkeys([plan.plot.road_side, *(plan.plot.road_sides or [])]))
-    return sides
+    included) and a side the plan reaches by a walkway along its setback (an entrance ``via="side_path"``). An entrance
+    on any other side would have no way in from outside the plot."""
+    paths = [e.direction for e in (plan.plot.context.entrances if plan.plot.context else []) if e.via == "side_path"]
+    return list(dict.fromkeys([plan.plot.road_side, *(plan.plot.road_sides or []), *paths]))
 
 
 def target_access(plan: BuildingPlan, frame: Rect, target: str) -> tuple[bool, list[str], list[str]]:
@@ -148,7 +149,11 @@ def entrance_anchor(plan: BuildingPlan, prof: dict, frame: Rect, general: VastuO
     pada_txt = (f" It is in pada {out.pada} of {table['count']} on the {side} side"
                 f"{' (a traditionally good pada)' if out.good_pada else ''}; the pada does not change the zone."
                 if out.pada is not None else "")
-    where = f"The {what} is on the {side} side, in the {ZONE_NAMES[zone]} of the house.{porch}{pada_txt}"
+    path = next((e for e in (plan.plot.context.entrances if plan.plot.context else [])
+                 if e.via == "side_path" and e.direction == side), None)
+    via = (f" It is reached by a walkway along the {side} setback from the {plan.plot.road_side} road."
+           if path is not None else "")
+    where = f"The {what} is on the {side} side, in the {ZONE_NAMES[zone]} of the house.{porch}{via}{pada_txt}"
     if zone == target and out.accessible_from_road:
         out.status, out.exact_target_met = "exact", True
         out.reason = f"{where} Exact {ZONE_NAMES[target]} target met."

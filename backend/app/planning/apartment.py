@@ -155,6 +155,66 @@ def plate(W: int, D: int, grid: float, n: int, lifts: int, stairs: int, core_at:
     return Plate(slots, common, (xc, xc + core_w), yr, p)
 
 
+def side_plate(W: int, D: int, grid: float, lifts: int, stairs: int) -> Plate | str:
+    """Two flats a floor side by side, the core between them (F-011)::
+
+        road
+        +--------+-------------+--------+
+        |        |    lobby    |        |   the lobby runs back from the road; both front doors open off it
+        | Flat 1 +------+------+ Flat 2 |
+        |        | lift | stair|        |   the core's columns behind it, the stairs ending on the rear wall
+        +--------+------+------+--------+
+
+    Each flat is as deep as the building and keeps its road, side and rear walls for windows. On a wide, shallow
+    footprint this gives two well-proportioned flats where a road-side row and a rear row would each be a long strip
+    a few metres deep."""
+    def u(mm: float) -> int:
+        return math.ceil(mm / grid - 1e-9)
+
+    sw, sl, lw = u(STAIR_W_MM), u(STAIR_LEN_MM), u(LIFT_MM)
+    columns = core_columns(lifts, stairs)
+    core_d = max(sum(sl if m.startswith("stair") else lw for m in col) for col in columns)
+    lobby_d = D - core_d
+    if lobby_d < u(LOBBY_W_MM):
+        return (f"the footprint is too shallow for the core between two flats: {D * grid / 1000:.1f} m deep, the core "
+                f"alone {core_d * grid / 1000:.1f} m behind a lobby of at least {LOBBY_W_MM / 1000:.1f} m")
+    core_w = len(columns) * sw
+    fw = (W - core_w) // 2
+    if fw < u(MIN_FLAT_W_MM):
+        return (f"beside the core ({core_w * grid / 1000:.1f} m wide) the two flats would be only "
+                f"{fw * grid / 1000:.1f} m wide")
+    core_w = W - 2 * fw  # the odd grid unit widens the core, so the two flats are alike (mirror images)
+    xc = fw
+    slots = [Slot("Flat 1", "side", (0, 0, fw, D), "open", "party"),
+             Slot("Flat 2", "side", (xc + core_w, 0, fw, D), "party", "open")]
+    # the lobby keeps the id "corr" (the corridor's): on the ground floor the entrance lobby stands in for it
+    common: list[tuple[str, str, str, tuple[int, int, int, int]]] = [
+        ("corr", "lobby", "Lift Lobby" if lifts else "Stair Lobby", (xc, 0, core_w, lobby_d))]
+    lifts_named = lifts > 1
+    # the columns left to right; the first takes the widened core's odd grid units
+    widths = [core_w - sw * (len(columns) - 1)] + [sw] * (len(columns) - 1)
+    xs = [xc + sum(widths[:k]) for k in range(len(columns))]
+    for k, (col, x, w) in enumerate(zip(columns, xs, widths), start=1):
+        cells = [(m, sl if m.startswith("stair") else lw) for m in col]
+        left = core_d - sum(h for _, h in cells)
+        if left:  # a shorter column: the rest, by the lobby, is a services room or a duct
+            if left < u(DUCT_MIN_MM):
+                cells[-1] = (cells[-1][0], cells[-1][1] + left)
+            else:
+                cells.insert(0, (f"svc{k}", left))
+        y = lobby_d
+        for m, h in cells:
+            if m.startswith("svc"):
+                big = h >= u(SERVICES_MIN_MM)
+                common.append((m, "store" if big else "shaft", "Services" if big else "Duct", (x, y, w, h)))
+            else:
+                name = ("Staircase" if m == "stair1" else "Fire Staircase" if m == "stair2"
+                        else f"Lift {m[4:]}" if lifts_named else "Lift")
+                common.append((m, "staircase" if m.startswith("stair") else "lift", name, (x, y, w, h)))
+            y += h
+    return Plate(slots, common, (xc, xc + core_w), lobby_d, 0)
+
+
 def core_columns(lifts: int, stairs: int) -> list[list[str]]:
     """The core's columns beside the lift lobby, each listed from the corridor: lifts first (by the lobby's mouth),
     then the stair. One column for a stair and up to two lifts; otherwise two, the fire stair in the second."""
@@ -219,12 +279,17 @@ class ApartmentPlanner:
         from app.planning.generator import LayoutGenerator  # the house planner plans each distinct flat
 
         gen, frame = self.gen, self.gen.frame
-        corridor = frame.world_direction("rear" if fc.row == "front" else "front")
-        outside = frame.world_direction("front" if fc.row == "front" else "rear")
         g = gen.grid
         wx, wy = (fc.w * g, fc.h * g) if gen.req.road_side in ("south", "north") else (fc.h * g, fc.w * g)
-        sides = {corridor: "corridor", outside: "open",
-                 frame.world_direction("left"): fc.kinds[0], frame.world_direction("right"): fc.kinds[1]}
+        if fc.row == "side":  # (solved open on its left, the core's lobby on its right: the other flat is its mirror)
+            corridor, outside = frame.world_direction("right"), frame.world_direction("front")
+            sides = {corridor: "corridor", outside: "open", frame.world_direction("left"): "open",
+                     frame.world_direction("rear"): "open"}
+        else:
+            corridor = frame.world_direction("rear" if fc.row == "front" else "front")
+            outside = frame.world_direction("front" if fc.row == "front" else "rear")
+            sides = {corridor: "corridor", outside: "open",
+                     frame.world_direction("left"): fc.kinds[0], frame.world_direction("right"): fc.kinds[1]}
         ctx = FootprintSpec(sides={d: k for d, k in sides.items() if k != "open"},  # type: ignore[misc]
                             entrances=[Entrance(direction=corridor)])
         end = time.monotonic() + seconds
@@ -372,6 +437,8 @@ class ApartmentPlanner:
         b = n - (n + 1) // 2
         positions = sorted({b // 2, b - b // 2})  # core in the middle of the rear row, or its mirror image
         plates = [plate(gen.W, gen.D, gen.grid, n, spec.lifts, spec.stairs, p) for p in positions]
+        if n == 2:  # two flats: side by side around the core as well as one behind the other (F-011)
+            plates.append(side_plate(gen.W, gen.D, gen.grid, spec.lifts, spec.stairs))
         good = [p for p in plates if isinstance(p, Plate)]
         if not good:
             return GenerationOutcome([], self._infeasible(str(plates[0]), {}), self._stats(0, 0, 0), [])
@@ -385,14 +452,25 @@ class ApartmentPlanner:
                     classes[key] = FlatClass(s.row, kinds, s.cell[2], s.cell[3])
                 else:
                     classes[key].w = min(classes[key].w, s.cell[2])
-        for i, fc in enumerate(classes.values()):
+        def keys(pl: Plate) -> set[tuple]:
+            return {(s.row, _canonical(s.kinds)[0]) for s in pl.slots}
+
+        failed: dict[str, FlatClass] = {}
+        for i, (key, fc) in enumerate(classes.items()):
             gen._check()
+            if not any(key in keys(pl) for pl in good):  # every layout using this flat has already failed
+                continue
             gen.progress("generating_candidates", {"flat": i + 1, "flats": len(classes)})
             left = max(0.0, gen.deadline - time.monotonic())
             self._solve_class(fc, SUB_SHARE * left / (len(classes) - i))
             if not fc.plans:
-                return GenerationOutcome([], self._infeasible(None, {fc.row: fc}), self._stats(len(classes), len(good), 0),
-                                         fc.dropped)
+                # only the layouts that need this flat fail; another (two flats side by side) may still work
+                failed.setdefault(fc.row, fc)
+                good = [pl for pl in good if key not in keys(pl)]
+        if not good:
+            fc = next(iter(failed.values()))
+            return GenerationOutcome([], self._infeasible(None, failed), self._stats(len(classes), 0, 0), fc.dropped)
+        classes = {k: fc for k, fc in classes.items() if fc.plans}
 
         plot = gen.plot.model_copy(update={"context": FootprintSpec(entrances=[Entrance(direction=gen.req.road_side,
                                                                                          unit=COMMON)])})
@@ -404,11 +482,12 @@ class ApartmentPlanner:
         for pl in good:
             for i in range(depth):
                 gen._check()
-                choice = {k: fc.plans[min(i, len(fc.plans) - 1)] for k, fc in classes.items()}
+                choice = {k: fc.plans[min(i, len(fc.plans) - 1)] for k, fc in classes.items() if k in keys(pl)}
                 ground, req_g = self._ground(pl, storeys, plot)
                 typical, req_t = self._typical(pl, choice, classes, storeys, plot)
-                info = GeneratorInfo(version=GENERATOR_VERSION, family=f"apartment-core{pl.core_at}",
-                                     tree_signatures={0: f"apartment-core{pl.core_at}",
+                fam = "apartment-side" if pl.slots[0].row == "side" else f"apartment-core{pl.core_at}"
+                info = GeneratorInfo(version=GENERATOR_VERSION, family=fam,
+                                     tree_signatures={0: fam,
                                                       1: "|".join(f"{k[0]}-{'-'.join(k[1])}:{p.generator.tree_signatures.get(0, '')}"
                                                                   for k, p in sorted(choice.items()))},
                                      solver={0: {"status": "TEMPLATE"}, 1: {"status": "FLATS", "flats_solved": len(classes)}})
@@ -463,7 +542,8 @@ class ApartmentPlanner:
             fc = next(iter(failed.values()))
             walls = 1 + fc.kinds.count("open")
             where = "end" if "open" in fc.kinds else "middle"
-            message = (f"The {where} flats of the {'road-side' if fc.row == 'front' else 'rear'} row are "
+            row = {"front": "the road-side row", "rear": "the rear row", "side": "the side-by-side pair"}[fc.row]
+            message = (f"The {where} flats of {row} are "
                        f"{format_length_with_unit(fc.w * gen.grid, gen.unit)} wide and "
                        f"{format_length_with_unit(fc.h * gen.grid, gen.unit)} deep, with {walls} outside "
                        f"wall{'s' if walls > 1 else ''} for windows: the rooms asked for "

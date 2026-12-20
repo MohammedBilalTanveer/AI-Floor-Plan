@@ -225,7 +225,7 @@ class GeneratorInfo(BaseModel):
 
 class ApartmentFlat(BaseModel):
     unit: str  # "Flat 1"
-    row: Literal["front", "rear"]  # on the road side of the corridor, or behind it
+    row: Literal["front", "rear", "side"]  # road side of the corridor, behind it, or beside the core (two a floor)
     carpet_m2: float  # the flat's rooms, clear of walls
     bedrooms: int
 

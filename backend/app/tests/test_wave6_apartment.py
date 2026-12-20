@@ -193,3 +193,35 @@ def test_a_building_whose_flats_cannot_be_planned_says_which_flats_and_why():
     assert not out.candidates
     msg = out.infeasibility["message"]
     assert "middle flats of the rear row" in msg and "outside wall" in msg
+
+
+@pytest.mark.parametrize("lifts,stairs", [(0, 1), (1, 1)])
+def test_two_flats_side_by_side_tile_the_floor_round_a_central_core(lifts, stairs):
+    """F-011: two flats a floor on a wide plot whose rows were too shallow get a second plate: the flats side by side,
+    each with the full depth and an outside wall on three sides, and the core between them behind its lobby."""
+    from app.planning.apartment import side_plate
+
+    pl = side_plate(2400, 1300, 10.0, lifts, stairs)  # 24 x 13 m
+    assert not isinstance(pl, str), pl
+    cells = [s.cell for s in pl.slots] + [c[3] for c in pl.common]
+    boxes = [box(x, y, x + w, y + h) for x, y, w, h in cells]
+    assert abs(unary_union(boxes).area - 2400 * 1300) < 1 and all(a.intersection(b).area == 0 for a, b in combinations(boxes, 2))
+    assert [s.row for s in pl.slots] == ["side", "side"]
+    assert all(s.cell[1] == 0 and s.cell[3] == 1300 for s in pl.slots)  # (both the full depth, on the road)
+    lobby = next(c[3] for c in pl.common if c[0] == "corr")
+    assert lobby[1] == 0  # the core's lobby is entered from the road side
+    for s in pl.slots:  # each flat's front door opens off the lobby
+        sx, sy, sw, sh = s.cell
+        assert (sx + sw == lobby[0] or lobby[0] + lobby[2] == sx) and min(sy + sh, lobby[1] + lobby[3]) - max(sy, lobby[1]) >= 100
+    assert sum(t == "lift" for _, t, _, _ in pl.common) == lifts
+    assert sum(t == "staircase" for _, t, _, _ in pl.common) == stairs
+    assert isinstance(side_plate(900, 1300, 10.0, lifts, stairs), str)  # 9 m: two flats and a core cannot fit
+
+
+def test_a_wide_shallow_two_flat_building_is_planned_side_by_side():
+    """F-011: 78 x 41 ft, two flats a floor: the front and rear rows were each too shallow, and the building had no plan."""
+    out = generate(apartment(width=78, length=41, facing="west", floors=4, flats=2))
+    assert out.candidates, out.infeasibility
+    c = out.candidates[0]
+    assert c.validation.valid
+    assert c.plan.apartment is not None and {f.row for f in c.plan.apartment.flats} == {"side"}

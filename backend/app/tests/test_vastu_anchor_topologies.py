@@ -108,16 +108,20 @@ def test_category_e_a_detailed_profile_records_the_anchor_trade_off():
         assert not any(r.startswith(ANCHOR_MODE_PREFIX) for r in lead.ranking)
 
 
-def test_the_anchor_family_is_for_a_single_storey_only():
-    """F-013: on several storeys the anchor-led ground floors led the stacking and cost exact anchors on wide plots."""
-    from app.planning.generator import FloorStats
+def test_the_anchor_family_runs_on_several_storeys_within_its_time_share():
+    """F-013 follow-up: multi-storey ground floors get anchor-first trees too (stacked only after the usual ones, in
+    LayoutGenerator._attempt), until the job's shared anchor clock spends its share."""
+    from app.planning.generator import ANCHOR_TIME_SHARE, FloorStats
 
     v = validate_requirements(RequirementsInput.model_validate(_brief(29, 30, "north")))
     gen = LayoutGenerator(v.normalized, settings())
     rooms = list(v.normalized.floors[0].rooms)
 
     def make_job(variant, count=True):
-        return variant, rooms, None
+        return variant, rooms + variant.extra_rooms, None  # (as LayoutGenerator.solve_floor builds it)
 
     assert gen._anchor_jobs(0, rooms, 1, False, make_job, FloorStats(0))
+    assert gen._anchor_jobs(0, rooms, 2, False, make_job, FloorStats(0))
+    gen._anchor_clock[0] = ANCHOR_TIME_SHARE * gen.s.generation_timeout_seconds
     assert gen._anchor_jobs(0, rooms, 2, False, make_job, FloorStats(0)) == []
+    assert gen._anchor_jobs(0, rooms, 1, False, make_job, FloorStats(0))  # (one storey: no share to spend)

@@ -1,6 +1,6 @@
 # Bug register – Vastu and generation upgrade
 
-Branch `vastu-generation-upgrade` (local, not pushed). Every entry was reproduced on this machine with
+Branch `vastu-generation-upgrade` (merged into `main` at `234d74b`); follow-up fixes on branch `product-fixes-2`. Every entry was reproduced on this machine with
 `backend/scripts/upgrade_probe.py` (campaign inputs, rules provider, in-memory auth, no production services).
 Evidence files are in `evidence/`.
 
@@ -9,16 +9,20 @@ Evidence files are in `evidence/`.
 | F-001 | High | Fixed earlier (`1dd6f15`), regression test kept | Twin job with different homes saved plans but was marked failed (job stats key). |
 | F-002 | High | Fixed earlier (`3aa1910`), regression test kept | Car lift missing on the ground floor after a strip-passage merge. |
 | F-003 | High | **Fixed in this upgrade** | Identical twin, 50×40 ft north, G+1 + lift: no plan (`HABITABLE_NO_WINDOW`). |
-| F-004 | Medium | **Partly fixed (17 of 25)** | False `NO_FEASIBLE_LAYOUT` on wide, shallow multi-storey plots. |
+| F-004 | Medium | **Fixed** (product-fixes-2) | False `NO_FEASIBLE_LAYOUT` on wide, shallow multi-storey plots: 23 of 25 by F-014, the last two by F-015. |
 | F-005 | Medium | **Fixed (recorded)** | Category-E: a legacy profile selected a 0-anchor plan while a 2-anchor option was shown. |
 | F-006 | Medium | **Fixed** | API default Vastu profile differed from the web form (`vastu-common` vs `vastu-planwright-priority`). |
 | F-007 | Low | **Fixed** | Twin entrance graded once for the building, not per home. |
 | F-008 | Medium | **Fixed** | Seed-preview "seed only" runs were joined by the new anchor-first arrangements. |
 | F-009 | Security hygiene | **Fixed in files; history not rewritten** | A JWT-shaped token from the local in-memory test server was stored in the campaign evidence and workbook. |
 | F-010 | Low | **Fixed** | `scenario_matrix` failed when `backend/docs/` did not exist. |
-| F-011 | Medium | **Open (diagnosed)** | Apartments with two flats per floor on 64–80 × 40–48 ft G+3: no plan. |
-| F-012 | Low | Open | South- and west-road twins meet few anchors (e.g. 50×40 ft south: 1 of 6). |
-| F-013 | Medium | **Fixed (scope reduced)** | The anchor-aware layouts cost exact anchors and 2–3× runtime on multi-storey wide plots. |
+| F-011 | Medium | **Fixed** (product-fixes-2) | Apartments with two flats per floor on 64–80 × 40–48 ft G+3: no plan. |
+| F-012 | Low | **Improved** (product-fixes-2) | South- and west-road twins met few anchors (50×44 ft south: Vastu 43.6 → 63.3). |
+| F-013 | Medium | **Fixed; multi-storey family restored** (product-fixes-2) | The anchor-aware layouts cost exact anchors and 2–3× runtime on multi-storey wide plots. |
+| F-014 | Medium | **Fixed** (product-fixes-2) | Most solver calls went to layouts whose rooms could never fit; multi-storey jobs ran 33–60% longer than needed. |
+| F-015 | Low | **Fixed** (product-fixes-2) | 60×40 ft flats G+2 with an 8 ft front setback and the 30×50 ft storage-floor triplex found no plan. |
+| F-016 | Feature | **Added** (product-fixes-2) | South/west roads: a north-east main door reached by a walkway along the east (or north) setback. |
+| F-017 | Low | **Measured; open** | Multi-storey kitchens are exact in the south-east less often than single-storey ones (64% against 96% on the priority profile). |
 
 ## F-003 – identical twin with a lift (fixed)
 
@@ -178,3 +182,193 @@ Test: `test_vastu_anchor_topologies.py::test_the_anchor_family_is_for_a_single_s
 **Still open:** a multi-storey version needs the anchor ground floors to be tried *after* the usual ones have stacked,
 or to carry their staircase position into the upper-floor search. That would recover gains like the 56×21 case's.
 Evidence: `evidence/f004_before_f013.jsonl` (with the family) against `evidence/f004_final.jsonl` (without).
+
+
+---
+
+# Follow-up fixes (branch `product-fixes-2`)
+
+Measured with `backend/scripts/upgrade_probe.py` on the campaign inputs (rules provider, in-memory auth, no production
+services), 2 cases in parallel. Evidence: `evidence/product-fixes-2/` (`*_before.jsonl` from `main@234d74b`,
+`*_after.jsonl` from this branch).
+
+## F-014 – most solves were spent on layouts that could never fit (fixed)
+
+**Measured:** on `A2-DIMX-P-61x23-N-TRI-G+2-…` the solver ran 14,505 times in one job. 12,916 of those trees (89%) were
+rejected by a size test built from the rooms' own minimums, and they took 32.5 s of the 39.3 s spent solving.
+
+**Fix:** `backend/app/planning/fitbound.py`, called at the start of `solver.solve_tree` (not in its explain mode). It is
+a lower bound on the space a slicing tree needs:
+
+- each room's minimum short and long side, minimum area and aspect limit;
+- the wall material the solver adds round each cell (`side_insets_mm`);
+- the stair-core orientation rules;
+- the solve's own caps (growth, circulation area, the core-lobby depth).
+
+Rooms side by side share one band depth (or column width); that shared extent is tried in a few ranges, after a cheap
+single-range pass. A tree it rejects is one the solver would find INFEASIBLE, so it cannot lose a plan; it is not a
+search limit or a timeout.
+
+**Soundness (measured):** every solve of 41 cases (single-storey, multi-storey, stilt, flats, apartments, twins) was
+also run with the check switched off. Over 243,031 solver calls, the check never rejected a tree the solver sized
+(26 cases and 171,315 calls on the first version, before the shared-extent ranges; 15 cases and 71,716 calls on the
+final one).
+Tests: `app/tests/test_fitbound.py` (a real generation must never have a sized tree the check rejects).
+
+**Effect:** identical plans where a plan was found before, much less time:
+
+| Set | Before | After |
+|---|---|---|
+| 30 multi-storey Vastu cases (`ms30_*`) | 809 s | 461 s; 29 identical, 39×40 west better (Vastu 23.1 → 45.4, 1 → 2 exact) |
+| 25 F-004 cases (`f004_*`) | 4,158 s, 17 planned | 2,636 s, 23 planned; every case that planned before kept its score |
+| 46 multi-floor, twin and apartment cases (`multi46_*`) | 837 s | 797 s; no case worse, 3 twins better |
+
+## F-004 – remaining wide, shallow cases (fixed: 23 of 25 here, the last two in F-015)
+
+With the solve time no longer spent on impossible trees, the existing searches reach further within the same deadline.
+Newly planned (all valid): 73×23 independent G+1, 75×23 and 76×26 triplex, 68×23 triplex, 75×27 and 73×28 stilt
+G+2. No limit or timeout was raised.
+
+## F-015 – the two cases without a plan (fixed)
+
+Two generic causes, one per case. Both fixes add plans only where none were found before.
+
+**1. A footprint too shallow for the stair core run front to back.** `B-PW-P-60x40-W-FPF-G+2-…-SB-FR-…`: separate flats
+on three floors, an 8 ft front setback, so the footprint is 54 × 30 ft (9.1 m deep). Every arrangement had the shared
+core as a lobby with a whole flight run back behind it (1.5 + 3.8 m); with a passage and a bedroom row behind them that
+needs 9.8 m. The second floor's 3BHK was never sized, and the time limit ran out before the arrangements tried last.
+
+- `topology._core_too_deep()` spots such a footprint (lobby + flight + passage + bedroom + walls deeper than it).
+- `topology._turned_first()` then follows each arrangement with the same rooms and the core turned across the road
+  (lobby beside the flight, so the core is one flight deep): `LayoutVariant.turned_core`.
+- They are solved outside the early stop and kept on a floor only where the usual arrangements found nothing. A floor
+  pinned to a staircase that runs back from the road skips them. A house stacked only on turned cores still lets the
+  fallbacks and the relaxed-circulation pass look for a usual one, and the final ranking chooses.
+
+**2. A stair core sized among thin walls, pinned among thick ones.** `B-BSMT-P-30x50-N-TRI-G+2-…-BGS[BSMT-STORE2]-…`:
+the ground storage floor is all shared rooms, so its staircase was sized with half an inner wall on each side
+(57.5 mm). On the floors above, pinned to the same cells, the home's rooms meet the shared core with a party wall
+(115 mm each side): the flight came out 3.79 m against the 3.80 m minimum, one 25 mm grid step short, and all 1,126
+first-floor arrangements were INFEASIBLE.
+
+- `solver.side_insets_mm(…, core_party=True)` gives the shared staircase, lift and core lobby the party-wall allowance
+  on their inner sides.
+- `LayoutGenerator._core_party()` asks for it on a floor of shared rooms only, under a floor where a home meets the core.
+  It is a retry in `_run_house` (`_core_margin`), taken when nothing stacked, before any optional room is dropped.
+
+| Case | Before | After |
+|---|---|---|
+| 60×40 west flats G+2, 8 ft front setback | no plan (120 s) | 1 valid plan, 18 s |
+| 30×50 north storage-floor triplex G+2 | no plan (66 s) | 2 valid plans, Vastu 78.7, kitchen and master bedroom exact, 28 s |
+| 30×50 north storage-floor duplex G+1 (control) | 83.2 | 83.2 |
+| 67×28 west flats G+1 (control: shallow, planned before) | 30.1 | 30.1 (12 → 25 s) |
+
+**No other plan changed:** on the 76 multi-floor, twin and apartment benchmark cases every result is identical; total
+time 1,258 s → 1,296 s (+3%). Evidence: `evidence/product-fixes-2/f015_after.jsonl`, `bench76_after_f015.jsonl`.
+Tests: `test_stair_core_fits.py` (both causes, and both buildings planned and valid; their briefs are
+`scripts/scenarios/regression_60x40_west_flats_shallow.json` and `regression_30x50_storage_triplex.json`).
+
+## F-016 – walkway to a north-east main door on a south or west road (added)
+
+A south or west road cannot reach the north-east: a door on the road is at best a compromise there. A walkway along the
+east setback (south road) or the north setback (west road) can lead to a main door in the north-east.
+
+- `LayoutGenerator._side_path_entry()` / `_with_side_path()`: with Vastu on and an anchor-ranked profile, for one home
+  (not a twin, an apartment or a stilt or parking ground floor), the house is also planned as if the walkway side were
+  the road, then put back on the real road. It is validated and graded again there; the door counts as reachable only
+  because the plan records the walkway (`Entrance.via = "side_path"`). Both sets of plans go to the final ranking.
+- It runs where that setback is already at least 3 ft; with **"Walkway to a north-east door"** on (preferences step,
+  `preferences.side_path_entrance`), a 1 m walkway is kept even with no setback, and the house gets narrower.
+- The 2D plan, PDF and DXF draw the walkway and its centre line from the road to the door.
+
+| 35×45 ft, 3.5 ft side setbacks | Before | After |
+|---|---|---|
+| South road, single storey | entrance infeasible | Vastu 92–94, all three anchors exact |
+| West road, single storey | entrance infeasible | Vastu 98.8, all three exact |
+| South road, G+1 | Vastu 49, 1 exact | Vastu 55.6, 2 exact (entrance and kitchen) |
+| West road, G+1 | 2 exact | the road plan still ranks first (2 exact) |
+| South road, no setback, walkway asked for | entrance infeasible | Vastu 98.4, 3 exact |
+
+Tests: `test_side_path_entrance.py` (4), `frontend/src/tests/sidePathEntrance.test.tsx` (3).
+
+## F-017 – multi-storey kitchens in the south-east (measured; open)
+
+**Campaign (all multi-storey cases, priority profile):** kitchen exact 69%, against 96% on single-storey plots. The
+`vastu-common` profile (the API default before F-006) is lower still (31% multi-storey, 65% single). The misses cluster on
+south and west roads, where the south-east is on or near the road side. The engine's own reason names what holds it:
+the living room (61 south-road cases), the staircase (41), the car parking (33).
+
+**Re-measured on the current code** (60 random multi-storey priority cases, twins and apartments aside, 72 kitchens):
+exact 64%, compromise 10%, not met 26%, the same as the campaign on those cases. Two changes were tried and **not kept**:
+
+| Trial | Kitchens exact | Other effect |
+|---|---|---|
+| Upper floors chosen by their anchor misses first (then score and wall alignment) | 64% (unchanged) | 5 cases lost Vastu score, 2 gained; +5% time |
+| Kitchen and master bedroom pulled to their zones while sizing, at every strength | 64% (unchanged) | 4 worse, 6 better, +22% time |
+
+**Why (measured):** the kitchen is not missed by ranking or sizing. The floors found simply have no south-east
+kitchen to choose from. Example: `A2-DIMX-P-74x49-W-FPF-G+1-…`. The plot is far larger than the rooms, so the house is
+sized to them (14.0 × 10.4 m), and the 52×39, 67×56, 74×49 and 79×36 west plots all give the same building (Vastu 32.8).
+Its ground floor yields 2 layouts (kitchen exact in one); the first floor, pinned or leading, yields 4, none with
+the kitchen exact. A roomier sized house (2.2× or 2.6×) does not help (18.9 and 30.4).
+
+**Next step (not done):** an anchor-first arrangement family for upper floors and pinned floors (today only free ground
+floors have one, `anchor_family.py`), built round the staircase cell, so a floor whose kitchen fits the south-east is
+among the layouts at all. Evidence: `evidence/product-fixes-2/kitchen60_*.json*`.
+
+## F-011 – apartments with two flats per floor (fixed)
+
+`planning/apartment.py`: a second plate for two flats a floor, `side_plate()`. The two flats stand side by side, each
+the full depth with an outside wall on three sides; between them is the core, its lobby on the road side and the stairs
+(and lift) behind it. A flat class that cannot be planned now drops only the plates that need it, so the building fails
+only when no plate is left. The workspace shows such a flat as "beside the core".
+
+**Result:** all 14 campaign apartment cases that had no plan now plan, and every plan is valid (5.7–16.7 s).
+Tests: `test_wave6_apartment.py::test_two_flats_side_by_side_tile_the_floor_round_a_central_core`,
+`::test_a_wide_shallow_two_flat_building_is_planned_side_by_side`.
+
+## F-012 – south/west twins (improved)
+
+**Measured on `A2-DIMX-P-50x44-S-TWN-G-…`:** each half already got anchor-first layouts (7 of 16 sized), but identical
+twins were only ever Home A and its mirror image or repeated copy:
+
+- the mirror put Home B's south-east kitchen in its south-west corner;
+- the copy put B's windowed rooms against the party wall, so the kitchen-exact half had no valid copy.
+
+**Fix:** `LayoutGenerator._twin_own_frame()`. With an anchor-first Vastu profile, Home B is also planned on its own half
+(party wall on its other side, ranked in its own Vastu frame) and paired with Home A's best plans. These pairs join the
+mirrored and repeated ones, and the final ranking chooses.
+
+| Case | Vastu before → after | Anchors per home |
+|---|---|---|
+| 50×44 ft south | 43.6 → 63.3 | before: both kitchens missed; after: none missed (one exact, one compromise each) |
+| 66×22 ft north | 80.9 → 85.2 | 6 exact, unchanged |
+| 75×28 ft west | 67.3 → 71.7 | 4 exact, unchanged |
+| 42×34 ft north | 86.1 → 89.5 | 6 exact, unchanged |
+
+Cost: Home B's own search adds time to some twins (75×28 west 6.4 s → 14.2 s, 65×40 east 6.4 s → 14.5 s; no score lost).
+Test: `test_anchor_priority.py::test_a_south_road_twin_plans_each_home_in_its_own_vastu_frame`. South and west road
+entrances remain infeasible for the north-east target, as before; that is a property of the plot.
+
+## F-013 – multi-storey anchor family (restored, bounded)
+
+- **Restored:** the anchor-first family runs on multi-storey ground floors again. Their layouts are stacked only
+  **after** the usual ones, at most 6 staircase positions, and they never block the caps-relaxed retry.
+- **Bounded:** a time share of 8% of the job's limit is shared by every generator of one job (`ANCHOR_TIME_SHARE`,
+  `anchor_clock`). Only trees that pass `fitbound` are ranked.
+
+**Result:** on the 30 multi-storey cases one improved (39×40 west, 1 → 2 exact anchors) and none got worse; the cases that regressed under F-013 (61×23,
+68×26) keep their baseline; 56×21 keeps its gain (2 → 3 exact).
+
+**Why it rarely adds anchors (measured):** on 72×41 ft east G+1 every ranked anchor tree is INFEASIBLE. The road-side
+band must hold the parking, the stair core and the south-east kitchen together. The solver's clash core is the
+staircase's long side, the lobby, the parking's long side and the kitchen's size cap, plus door access. On 47×44 west the
+family produces 44 valid ground floors, but the west road already rules out the entrance target and the other two
+anchors were exact. This is the arrangement's geometry, not the search budget.
+Test: `test_vastu_anchor_topologies.py::test_the_anchor_family_runs_on_several_storeys_within_its_time_share`.
+
+## Not changed, by design
+
+The stilt parking's columns, infill walls and gate are drawn in the 3D view only. `viewer3d/structure.ts` calls them a
+concept visualisation with indicative sizes, not a structural design; the 2D plan, PDF and DXF are the drawings a
+builder works from, so they keep the parking open rather than show a guessed structure.

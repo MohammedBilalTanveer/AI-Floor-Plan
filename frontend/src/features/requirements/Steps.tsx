@@ -321,6 +321,11 @@ function RoomOptionsGuide() {
 // Preferences
 export function PreferencesStep({ req, patch }: { req: RequirementsInput; patch: Patch }) {
   const p = req.preferences;
+  // a south or west road only: the north-east can be reached by a walkway along the east (or north) side
+  const roads = [req.plot.facing, ...(req.plot.road_sides ?? [])];
+  const sidePath = p.vastu_profile.startsWith("vastu-planwright-priority") && !roads.some((r) => r === "north" || r === "east")
+    && ["independent", "duplex", "triplex", "flats_per_floor"].includes(req.building.house_type ?? "independent")
+    ? (req.plot.facing === "south" ? "east" : req.plot.facing === "west" ? "north" : null) : null;
   const lvl = (k: "ventilation_priority" | "circulation_priority" | "privacy_priority", label: string, desc: string, info: string) => (
     <Field label={label} hint={desc} info={info}>
       <Segmented ariaLabel={label} size="sm" value={p[k]} onChange={(v) => patch((d) => { d.preferences[k] = v; }, [`preferences.${k}`])}
@@ -364,6 +369,13 @@ export function PreferencesStep({ req, patch }: { req: RequirementsInput; patch:
               </div>
             </Field>
             </div>
+            {sidePath && (
+              <div className="sm:col-span-2">
+                <Toggle label={`Walkway to a north-east door (${sidePath} side)`} checked={!!p.side_path_entrance}
+                  description={`The road is on the ${req.plot.facing} only, so a door on it cannot be in the north-east. A walkway along the ${sidePath} side leads to a main door in the north-east instead. Where the ${sidePath} setback is already 3 ft or wider this is tried anyway; turn it on to keep a 3'-3" walkway (the house gets narrower).`}
+                  onChange={(v) => patch((d) => { d.preferences.side_path_entrance = v; }, ["preferences.side_path_entrance"])} />
+              </div>
+            )}
           </div>
         )}
       </div>

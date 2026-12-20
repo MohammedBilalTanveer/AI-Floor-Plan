@@ -79,6 +79,8 @@ export interface RequirementsInput {
     vastu_strength: "low" | "balanced" | "high";
     /** the Vastu placements that matter most to the user (their rules count double) */
     vastu_focus?: VastuFocus[];
+    /** a south or west road: keep a walkway along the east (or north) side so the main door can stand in the north-east */
+    side_path_entrance?: boolean;
     ventilation_priority: Level3;
     circulation_priority: Level3;
     privacy_priority: Level3;
@@ -219,7 +221,7 @@ export interface FloorPlan {
 export interface ApartmentSummary {
   storeys: number; typical_floors: number; flats_per_floor: number; total_flats: number; lifts: number; stairs: number;
   plate_m2: number; common_m2: number; total_carpet_m2: number; efficiency: number;
-  flats: { unit: string; row: "front" | "rear"; carpet_m2: number; bedrooms: number }[];
+  flats: { unit: string; row: "front" | "rear" | "side"; carpet_m2: number; bedrooms: number }[];
 }
 
 export interface BuildingPlan {

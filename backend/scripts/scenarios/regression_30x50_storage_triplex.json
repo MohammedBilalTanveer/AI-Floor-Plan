@@ -1,0 +1,95 @@
+{
+ "project_name": null,
+ "plot": {
+  "width": 30,
+  "length": 50,
+  "unit": "ft",
+  "facing": "north",
+  "road_sides": [
+   "north"
+  ]
+ },
+ "building": {
+  "floors": 3,
+  "house_type": "triplex",
+  "parking": null,
+  "parking_required": false,
+  "lift": true,
+  "stair_type": "internal",
+  "basement": true,
+  "basement_level": "ground",
+  "basement_use": "storage"
+ },
+ "floors": [
+  {
+   "level": -1,
+   "rooms": [
+    {
+     "type": "store",
+     "count": 2
+    }
+   ]
+  },
+  {
+   "level": 0,
+   "rooms": [
+    {
+     "type": "living"
+    },
+    {
+     "type": "dining"
+    },
+    {
+     "type": "kitchen"
+    },
+    {
+     "type": "bedroom",
+     "is_master": true,
+     "attached_bathroom": true
+    },
+    {
+     "type": "bedroom",
+     "count": 2
+    },
+    {
+     "type": "bathroom"
+    }
+   ]
+  },
+  {
+   "level": 1,
+   "rooms": [
+    {
+     "type": "family_lounge"
+    },
+    {
+     "type": "bedroom",
+     "count": 2,
+     "attached_bathroom": true
+    }
+   ]
+  },
+  {
+   "level": 2,
+   "rooms": [
+    {
+     "type": "family_lounge"
+    },
+    {
+     "type": "bedroom",
+     "attached_bathroom": true
+    }
+   ]
+  }
+ ],
+ "preferences": {
+  "vastu_enabled": true,
+  "vastu_profile": "vastu-common",
+  "vastu_strength": "balanced",
+  "vastu_focus": [],
+  "vastu_guidance": []
+ },
+ "confirmed_assumptions": [
+  "provisional_footprint"
+ ]
+}
