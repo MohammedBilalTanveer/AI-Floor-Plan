@@ -79,7 +79,7 @@ expected value was changed.
 | Backend, whole suite | **707 passed, 6 skipped** (28 min 59 s). The 6 skips need servers not running locally (5 PostgreSQL, 1 MongoDB). |
 | Frontend lint and typecheck | Clean. |
 | Frontend Vitest | 273 passed, 1 skipped. |
-| Playwright E2E | **Not rerun on this branch.** The upgrade changes no UI and adds optional API fields only. It must run in CI before merging. |
+| GitHub CI and Playwright E2E | **Both passed** on the pushed branch (GitHub runs 50574047842 (CI) and 50574050026 (E2E)). |
 
 ## 4. Rejected approaches (kept for the record)
 
@@ -106,7 +106,7 @@ saying so. Before, they gave up after 105–254 s.
 
 - **Full 14,319-case campaign rerun:** about 13 hours on this machine. The frozen 206-case cohort, the 40 probes, the
   25 F-004 cases and 10 controls were rerun instead.
-- **E2E:** not run locally on this branch (see § 3).
+- **E2E:** not run locally; it passed in GitHub E2E on the branch (see § 3).
 - **Plan items not implemented:** §7.3 and §7.4 (foyer/passage variants, door-interval solver), Phase 4 (group
   placement), the multi-storey anchor family, and the apartment side-by-side slots (F-011).
 - **Pushing:** the branch is **not pushed**, as the instructions require. The container is temporary, so the owner

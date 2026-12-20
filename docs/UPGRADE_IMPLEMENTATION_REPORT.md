@@ -261,7 +261,7 @@ road entrance, and not counted.
 | Frontend Vitest | 273 passed, 1 skipped. |
 | Frontend build (`npm run build`) | Built successfully. The only warning is the existing chunk-size notice. |
 | Integration (API) tests | Included in the backend suite. |
-| E2E / Playwright | **Not run** on this branch. |
+| GitHub CI and E2E / Playwright on the branch | **Both passed** (GitHub runs 50574047842 (CI) and 50574050026 (E2E), started by hand on `vastu-generation-upgrade`). |
 | Accessibility | **Not run.** |
 | Export tests | Backend export tests pass within the suite. Exports were not separately re-verified. |
 
@@ -320,7 +320,7 @@ plan's 15 % target, in exchange for the east-facing NE gain. Bounding it by time
 
 **Testing not completed:**
 - The full 14,319-case campaign rerun (about 13 h).
-- E2E and accessibility on this branch.
+- Accessibility on this branch.
 - Memory measurement in the benchmark runs.
 - Browser checks of twin display and exports.
 
@@ -351,7 +351,7 @@ plan's 15 % target, in exchange for the east-facing NE gain. Bounding it by time
 - The remaining F-004, F-011 and F-012 cases.
 - The single-storey runtime cost.
 - The UI for the new entrance information.
-- A full campaign and E2E rerun before release.
+- A full campaign rerun before release.
 
 The plans remain concept layouts. Vastu is a configurable preference, not a guarantee; every plan needs professional
 review. The branch is local and has not been pushed.

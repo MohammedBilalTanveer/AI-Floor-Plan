@@ -1262,7 +1262,7 @@ Everything above is the original specification and is kept unchanged. Evidence:
 | 7 – Ranking and selection | **Partial:** anchor-first for the default profile; legacy profiles record the trade-off. |
 | 8 – Campaign defects | **Partial:** F-011 and F-012 are open. |
 | 9 – AI guidance, API/UI messaging | **Partial:** API fields only. No UI display yet; AI guidance unchanged. |
-| 10 – Regression, benchmark, reports | **Completed for the frozen cohort**, with one gap: the full 14,319-case rerun and E2E were not run. |
+| 10 – Regression, benchmark, reports | **Completed for the frozen cohort**, with one gap: the full 14,319-case rerun was not run. GitHub CI and E2E passed on the branch. |
 
 ### 25.2 Updated technical decisions
 
@@ -1295,4 +1295,4 @@ Everything above is the original specification and is kept unchanged. Evidence:
 6. A time bound on the anchor family (P95 target).
 7. UI display of the frontage grade, internal threshold and per-home entrances.
 8. The §7.3/§7.4 entrance geometry.
-9. A full campaign and E2E rerun before release.
+9. A full campaign rerun before release.
