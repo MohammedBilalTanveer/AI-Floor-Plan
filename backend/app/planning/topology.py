@@ -86,6 +86,9 @@ class LayoutVariant:
     # a circulation alternative of the tree before it (planning/circulation.py): tried on top of the search, outside
     # its cap and early stop, so it can only add options
     alternative: bool = False
+    # the stair core turned across the road on a shallow footprint (``_turned_first``): kept on a floor only where none
+    # of the usual arrangements has a layout, so it adds plans where there were none and never replaces one
+    turned_core: bool = False
 
 
 @dataclass(frozen=True)
@@ -1424,7 +1427,8 @@ def _with_circulation_alternatives(chosen: list[LayoutVariant], rooms: list[Room
             if sig in seen:
                 continue
             seen.add(sig)
-            out.append(LayoutVariant(tree, v.family, [r for r in v.extra_rooms if r.id != dropped], alternative=True))
+            out.append(LayoutVariant(tree, v.family, [r for r in v.extra_rooms if r.id != dropped], alternative=True,
+                                     turned_core=v.turned_core))
     return out
 
 
@@ -1478,20 +1482,21 @@ def _core_too_deep(rooms: list[RoomInstance], fp_d_mm: float, wall: WallSpec) ->
 
 
 def _turned_first(chosen: list[LayoutVariant], rooms: list[RoomInstance]) -> list[LayoutVariant]:
-    """On a footprint too shallow for the usual stair core, each arrangement's turned core (``_cores_beside``) is tried
-    right before the arrangement itself, which then mostly cannot fit."""
+    """On a footprint too shallow for the usual stair core, each arrangement is followed right away by its turned core
+    (``_cores_beside``) instead of after everything else, where the time limit would never reach them. They are tried
+    outside the early stop and kept only where the usual arrangements found nothing (``turned_core``)."""
     out: list[LayoutVariant] = []
     seen = {canonical_signature(v.tree) for v in chosen}
     core = stair_lobby(rooms)
     stair = next(r for r in rooms if r.type == "staircase")
     for v in chosen:
+        out.append(v)
         for lobby_first in (True, False):
             t = _turn_core(v.tree, core.id, stair.id, lobby_first)  # type: ignore[union-attr]
             sig = canonical_signature(t)
             if sig not in seen:
                 seen.add(sig)
-                out.append(LayoutVariant(t, v.family, v.extra_rooms, v.alternative))
-        out.append(v)
+                out.append(LayoutVariant(t, v.family, v.extra_rooms, alternative=True, turned_core=True))
     return out
 
 

@@ -657,11 +657,13 @@ class LayoutGenerator:
         # circulation caps apply on the first try; if a floor cannot be planned within them, the search is
         # repeated without caps and the plan carries a CIRCULATION_OVERSIZED warning instead of failing
         self._door_cands: list[Candidate] = []  # the houses built on a door arrangement (see _is_door)
+        self._turned_cands: list[Candidate] = []  # houses with a floor whose stair core is turned (topology._turned_first)
         self.strict_caps = True
         self._rank_cache: dict[tuple, float] = {}  # pre-ranking of trees, kept across stair positions
         self.explored: dict[int, list[Explored]] = {}  # every valid floor layout found (compact: for the trace)
         self._ground_ok = False  # the ground floor had layouts (so a relaxed retry of the upper floors can help)
         self._ground_cache: dict[tuple, list[FloorCandidate]] = {}
+        self._core_margin = False  # the retry sizing a shared floor's stair core for the walls upstairs (_run_house)
 
     # ------------------------------------------------------------------ helpers
     def _check(self) -> None:
@@ -952,6 +954,9 @@ class LayoutGenerator:
                    self.req.preferences.vastu_profile), n_floors=n_floors,
             zone_diagnostics=st.zone_diagnostics, zone_family=self.req.preferences.vastu_strength == "high" and n_floors == 1,
             **({"car_lift": True} if self.req.basement_parking and level == 0 else {}))
+        if fixed and any(v.turned_core for v in variants) and not self._stair_runs_along(rooms, fixed):
+            # (a staircase pinned front to back, as below: the usual core holds it; the turned one never could)
+            variants = [v for v in variants if not v.turned_core]
         if self.cuts:
             variants = self._wing_variants(level, rooms, explicit) + self._shaped(variants)
             fixed = {**(fixed or {}), **self.cut_pins}
@@ -1017,8 +1022,9 @@ class LayoutGenerator:
             return run_one(job)
 
         # a floor of shared rooms only (a storage floor) under floors where a home's rooms meet the shared stair core:
-        # its staircase and lift are sized for the party walls they get up there, where they are pinned to this cell
-        core_party = not fixed and n_floors > 1 and self._core_party(rooms)
+        # on the retry (``_core_margin``, ``_run_house``) its staircase, lift and lobby are sized for the party walls
+        # they get up there, where they are pinned to this cell
+        core_party = self._core_margin and not fixed and n_floors > 1 and self._core_party(rooms)
 
         def run_one(job):
             v, all_rooms, access = job
@@ -1090,6 +1096,8 @@ class LayoutGenerator:
             nxt: bool | str = "loose" if ground_room_caps is True and self._growth_cap() else False
             return self.solve_floor(level, rooms, n_floors, fixed, enough, ground_room_caps=nxt, contain=contain,
                                     ground_core=ground_core, beside_lobby=beside_lobby)
+        if any(c.variant.turned_core for c in out) and not all(c.variant.turned_core for c in out):
+            out = [c for c in out if not c.variant.turned_core]  # (the turned stair cores only where nothing else fits)
         # (a staircase that is oversized is dropped where a normal one exists; the door arrangements come on top, so
         # they neither decide that for the usual ones nor are kept when oversized)
         usual = [c for c in out if c.variant.family not in DOOR_FAMILIES]
@@ -1102,6 +1110,12 @@ class LayoutGenerator:
             out = usual + door
         out.sort(key=lambda c: (-c.score, c.objective, signature(c.variant.tree), c.mirrored))
         return out
+
+    def _stair_runs_along(self, rooms: list[RoomInstance], fixed: dict[str, tuple[int, int, int, int]]) -> bool:
+        """The staircase pinned on this floor is too shallow, front to rear, for its flights to run back from the road
+        (so they run along it)."""
+        stair = next((r for r in rooms if r.type == "staircase" and r.id in fixed), None)
+        return stair is not None and fixed[stair.id][3] * self.grid < stair.spec.min_long_mm
 
     def _core_party(self, rooms: list[RoomInstance]) -> bool:
         """``rooms`` (one floor) are all shared, round a shared staircase with its own lobby, and another floor puts a
@@ -1711,6 +1725,7 @@ class LayoutGenerator:
         alt = sub.run()
         self.free_reports += sub.free_reports
         self._door_cands += sub._door_cands  # (so _is_door still knows them here)
+        self._turned_cands += sub._turned_cands
         for c in alt.candidates:
             c.plan.requirements_fingerprint = self.fingerprint
         return alt
@@ -1727,14 +1742,23 @@ class LayoutGenerator:
                 candidates = select_final(self._door_guard(candidates + held), self.s.max_candidates) if candidates else held
                 held = []
             if (self.strict_caps and self._ground_ok
-                    and all(self._is_door(c) for c in candidates)):
-                # (the door arrangements come on top of the usual ones: they never stand in for them)
+                    and all(self._is_door(c) or any(c is t for t in self._turned_cands) for c in candidates)):
+                # (the door arrangements come on top of the usual ones: they never stand in for them; nor do the houses
+                # with a stair core turned on a shallow floor, which the relaxed pass may still plan the usual way)
                 held = candidates
                 self.strict_caps = False  # same program again, allowing a larger lobby / wider passage
                 self.progress("generating_candidates", {"retry": "relaxed circulation"})
                 continue
             if candidates or attempt >= 3:
                 break
+            if not self._core_margin and any(self._core_party(rs) for lvl, rs in floors_req.items() if lvl >= 0):
+                # nothing stacked on the shared floor's stair core: the core sized there among thin inner walls can
+                # come out a grid step short upstairs, where a home's rooms give it party walls. Once more with the
+                # core sized for those walls, before any optional room is dropped (F-015)
+                self._core_margin = True
+                self._ground_cache.clear()
+                self.progress("generating_candidates", {"retry": "stair core sized for the floors above"})
+                continue
             optional = sorted(
                 [r for rs in floors_req.values() for r in rs if not r.spec.required],
                 key=lambda r: ({"low": 0, "medium": 1, "high": 2}[r.spec.priority], -r.spec.target_area_m2))
@@ -1895,10 +1919,16 @@ class LayoutGenerator:
                     if strict:
                         b = self._house_breaks(chain)
                         best = b if best is None else min(best, b)
-            if not combos and not home_led and not self.free_place and time.monotonic() < self.deadline:
-                combos = self._upper_led(floors_req, n_floors, want)
-            if not combos and not self.free_place and time.monotonic() < self.deadline:
-                combos = self._joint(floors_req, n_floors, want, ground)
+            def usual() -> bool:
+                # houses whose floors all keep the usual stair core: a house stacked only by turning the core across
+                # the road on a shallow floor (topology._turned_first) still lets the fallbacks look for one, which
+                # were measured to keep more of the Vastu placements
+                return any(not any(f.variant.turned_core for f in c) for c in combos)
+
+            if not usual() and not home_led and not self.free_place and time.monotonic() < self.deadline:
+                combos += self._upper_led(floors_req, n_floors, want)
+            if not usual() and not self.free_place and time.monotonic() < self.deadline:
+                combos += self._joint(floors_req, n_floors, want, ground)
             if (not self.free_place and self._stair_first_ok(floors_req, below, home_led) and self._stair_unplaced(combos)
                     and time.monotonic() < self.deadline):
                 combos += self._stair_first(floors_req, n_floors, stack)
@@ -1959,6 +1989,8 @@ class LayoutGenerator:
             cand = assemble_candidate(*built, prefs, dropped)
             if any(fc.variant.family in DOOR_FAMILIES for fc in chain):
                 self._door_cands.append(cand)
+            if any(fc.variant.turned_core for fc in chain):
+                self._turned_cands.append(cand)
             out.append(cand)
         self.progress("scoring", {"valid": len(out)})
         return select_final(self._door_guard(out), self.s.max_candidates)
