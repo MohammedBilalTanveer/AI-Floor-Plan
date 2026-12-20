@@ -385,7 +385,7 @@ function AreaStatement({ a, unit }: { a: ApartmentSummary; unit: Unit }) {
           {a.flats.map((f) => (
             <tr key={f.unit} className="border-t border-line">
               <td className="py-1">{f.unit} · {f.bedrooms} bed</td>
-              <td>{f.row === "front" ? "road side" : "rear"}</td>
+              <td>{f.row === "front" ? "road side" : f.row === "side" ? "beside the core" : "rear"}</td>
               <td className="text-right tabular-nums">{formatArea(f.carpet_m2, unit)}</td>
             </tr>
           ))}

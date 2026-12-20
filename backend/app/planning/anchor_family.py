@@ -47,6 +47,17 @@ def _forms(g, topo) -> list[Node]:
     if g.kind == "bed":
         b, t = Leaf(g.ids[0]), Leaf(g.ids[1])
         return [split("v", [b, t]), split("v", [t, b]), split("u", [b, t]), split("u", [t, b])]
+    if g.kind == "lobbycore":
+        # a multi-storey ground floor's stair core: the lobby in front with the stairs behind it (as the planner draws
+        # it), or the lobby beside the stairs, the flights running along the road. In a band half the plot deep the
+        # stairs often cannot run front to back, so without the side forms every anchor tree was infeasible (F-013)
+        stair, lobby = Leaf(g.ids[0]), Leaf(g.ids[-1])
+        if len(g.ids) == 3:  # [staircase, lift, lobby]: the lift in front of the lobby, by the foot of the stairs
+            lift = Leaf(g.ids[1])
+            beside = [split("u", [split("v", [lift, lobby]), stair]), split("u", [stair, split("v", [lift, lobby])])]
+        else:
+            beside = [split("u", [lobby, stair]), split("u", [stair, lobby])]
+        return beside + [topo._group_node(g, False)]  # (ties keep this order: the shallow forms are solved first)
     return [topo._group_node(g, False)]
 
 

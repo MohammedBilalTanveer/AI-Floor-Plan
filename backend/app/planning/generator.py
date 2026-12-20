@@ -31,7 +31,8 @@ from app.domain.orientation import LocalFrame, zone_area_shares_in
 from app.domain.plan import BuildingPlan, FloorPlan, GeneratorInfo, PlotGeometry
 from app.domain.units import (floor_units, format_area, format_length, format_length_with_unit, snap_step_units,
                               solver_grid_mm)
-from app.planning.anchor_family import AnchorCounter, anchor_variants, rank_anchor_variants
+from app.planning.fitbound import fits
+from app.planning.anchor_family import ANCHOR_FAMILY, AnchorCounter, anchor_variants, rank_anchor_variants
 from app.planning.around_core import around_core
 from app.planning.assemble import build_floor, stair_min_long_mm
 from app.planning.free_place import free_place_unsupported
@@ -89,6 +90,12 @@ GENERATOR_VERSION = "1.2.0"
 STAIR_VASTU_BONUS = {"low": 4.0, "balanced": 8.0, "high": 14.0}
 # distinct ground-floor staircase positions to try for multi-storey houses (each costs one upper-floor search)
 MAX_STAIR_POSITIONS = 40
+# On several storeys the anchor-first ground floors (planning/anchor_family.py) are stacked only after the usual walk,
+# as extra options: at most this many, each with its own staircase position, and only while this share of the time
+# budget is still left. They can add houses, never take the usual ones' places or their time (F-013).
+ANCHOR_STACKS = 6
+ANCHOR_TIME_SHARE = 0.08  # of the generation time limit, for anchor-first trees per job on several storeys
+ANCHOR_STACK_RESERVE = 0.35
 DOOR_TOTAL_SLACK = 1.0  # points of overall score a door arrangement may give up against the best usual one
 DOOR_STACKS = 8  # houses built on the ground floors of the stair-row-with-entry-lobby arrangements, on top of the usual ones
 # stair-first search (multi-storey houses, strict Vastu): staircase cells tried, the share of the remaining time the stage
@@ -538,7 +545,8 @@ class LayoutGenerator:
     def __init__(self, req: NormalizedRequirements, settings: Settings,
                  cancel: Callable[[], bool] | None = None,
                  progress: Callable[[str, dict], None] | None = None,
-                 context: FootprintSpec | None = None, fallbacks: bool = True, free_place: bool = False) -> None:
+                 context: FootprintSpec | None = None, fallbacks: bool = True, free_place: bool = False,
+                 anchor_clock: list[float] | None = None) -> None:
         # the plans answer the request as it was asked, whatever the planner adapts below
         self.fingerprint = req.fingerprint()
         if context is None:
@@ -549,6 +557,9 @@ class LayoutGenerator:
         # the retries (house sized to its rooms, compact stair, compact rooms ...) run once, from the first generator:
         # a retry's own search never starts the chain again (that repeated work and multiplied the time)
         self._fallbacks = fallbacks
+        # seconds spent solving anchor-first ground floors (planning/anchor_family.py), shared by every generator of one
+        # job (its retries, halves and flats), so they get anchor trees until the shared budget is spent
+        self._anchor_clock = anchor_clock if anchor_clock is not None else [0.0]
         # opt-in "free placement" mode: the ground floor comes only from the coarse CP-SAT proposer (planning/free_place.py),
         # upper floors from the usual search round the pinned stair, and none of the fallback chains runs. Off by default:
         # every default code path below is unchanged.
@@ -984,15 +995,25 @@ class LayoutGenerator:
             return v, all_rooms, access
 
         jobs = [j for j in (make_job(v) for v in variants) if j is not None]
+        caps = self._caps(level, ground_room_caps)
         if only is None and not fixed and not self.cuts:
-            jobs = self._anchor_jobs(level, rooms, n_floors, explicit, make_job, st) + jobs
+            jobs = self._anchor_jobs(level, rooms, n_floors, explicit, make_job, st, caps) + jobs
 
         found = [0]
-        caps = self._caps(level, ground_room_caps)
 
         zoner = self._zoner(level, n_floors, explicit)
 
         def run(job):
+            v = job[0]
+            if v.alternative and v.family == ANCHOR_FAMILY:
+                t = time.perf_counter()
+                try:
+                    return run_one(job)
+                finally:
+                    self._anchor_clock[0] += time.perf_counter() - t
+            return run_one(job)
+
+        def run_one(job):
             v, all_rooms, access = job
             if self.cancel() or time.monotonic() > self.deadline:
                 return job, None
@@ -1052,8 +1073,9 @@ class LayoutGenerator:
         if not out and jobs:
             st.top_jobs = [(j, fixed, caps, contain, self.local_sides if level >= 0 else self.below_sides)
                            for j in jobs[:EXPLAIN_TREES]]
-        if (not any(c.variant.family not in DOOR_FAMILIES for c in out)  # (the door arrangements come on top: they never
-                and ground_room_caps and caps != self._caps(level, False) and not self.cancel()  # stop the retry)
+        if (not any(c.variant.family not in DOOR_FAMILIES and c.variant.family != ANCHOR_FAMILY for c in out)
+                # (the door and anchor-first arrangements come on top: they never stop the retry, F-013)
+                and ground_room_caps and caps != self._caps(level, False) and not self.cancel()
                 and time.monotonic() < self.deadline):
             # no ground floor keeps its bathrooms and passages within bounds: the rooms allowed to grow further, then
             # planned as before, without those caps
@@ -1074,17 +1096,27 @@ class LayoutGenerator:
         return out
 
     def _anchor_jobs(self, level: int, rooms: list[RoomInstance], n_floors: int, explicit: bool, make_job,
-                     st: FloorStats) -> list:
+                     st: FloorStats, caps=None) -> list:
+        t = time.perf_counter()
+        try:
+            return self._anchor_jobs_timed(level, rooms, n_floors, explicit, make_job, st, caps)
+        finally:  # building and checking the trees counts towards the job's anchor budget as solving them does
+            self._anchor_clock[0] += time.perf_counter() - t
+
+    def _anchor_jobs_timed(self, level: int, rooms: list[RoomInstance], n_floors: int, explicit: bool, make_job,
+                           st: FloorStats, caps=None) -> list:
         """Anchor-first arrangements of a ground floor (planning/anchor_family.py): built around the NE entrance, SE
         kitchen and SW master bedroom, filtered by the same structural and access checks, the most promising solved
         first. They come on top of the usual search (``alternative``: never counted towards its early stop), so they
-        can only add plans. Only with Vastu on and a profile that ranks by the anchors, for one home on one storey.
+        can only add plans. Only with Vastu on and a profile that ranks by the anchors, for one home on the floor.
 
-        Not yet for a building of several storeys: there the anchor-led ground floors lead the stacking, and on wide,
-        shallow plots the upper floors then failed to stack around their staircase. The fallbacks that followed cost
-        2-3x the time and twice ended with fewer exact anchors than without the family (BUG_REGISTER.md, F-013)."""
+        On several storeys ``_attempt`` stacks them only after the usual ground floors, a few and within a time reserve:
+        when they led the walk, their upper floors failed to stack on wide, shallow plots and the fallbacks that followed
+        cost 2-3x the time and fewer exact anchors (BUG_REGISTER.md, F-013)."""
         prefs = self.req.preferences
-        if (level != 0 or n_floors != 1 or not prefs.vastu_enabled or self.floor_use.get(level, "home") != "home"
+        if n_floors > 1 and self._anchor_clock[0] >= ANCHOR_TIME_SHARE * self.s.generation_timeout_seconds:
+            return []  # several storeys: this job's anchor budget is spent (each retry solves its own trees)
+        if (level != 0 or not prefs.vastu_enabled or self.floor_use.get(level, "home") != "home"
                 or self.entry_side != "front" or self.free_place):
             return []
         if not ranks_by_anchors(load_profile(prefs.vastu_profile)):
@@ -1100,7 +1132,10 @@ class LayoutGenerator:
         workable = []
         for v in variants:
             j = make_job(v, count=False)
-            if j is not None:
+            # (and only trees the rooms' minimum sizes can fit: the ranking below prefers the ones that put the most
+            # rooms on the road side, which on a multi-storey ground floor beside the stair core were all impossible)
+            if j is not None and fits(v.tree, {x.id: x for x in j[1]}, self.W, self.D, self.grid, self.wall,
+                                      self.local_sides, caps=caps):
                 workable.append(v)
         if not workable:
             return []
@@ -1443,7 +1478,7 @@ class LayoutGenerator:
         if rect is not None:
             self.progress("generating_candidates", {"retry": "rectangular house"})
             alt = LayoutGenerator(rect, self.s, self.cancel, self.progress,  # (with its own retries)
-                                  context=self._passed_context()).run()
+                                  anchor_clock=self._anchor_clock, context=self._passed_context()).run()
             if alt.candidates:
                 for c in alt.candidates:
                     c.plan.requirements_fingerprint = self.fingerprint
@@ -1481,7 +1516,7 @@ class LayoutGenerator:
         closed = closed_kitchen(self.req) if self._fallbacks else None
         if closed is not None and not self.cancel():
             self.progress("generating_candidates", {"retry": "kitchen as a room of its own"})
-            alt = LayoutGenerator(closed, self.s, self.cancel, self.progress, context=self._passed_context()).run()
+            alt = LayoutGenerator(closed, self.s, self.cancel, self.progress, anchor_clock=self._anchor_clock, context=self._passed_context()).run()
             if alt.candidates:
                 for c in alt.candidates:
                     c.plan.requirements_fingerprint = self.fingerprint
@@ -1554,7 +1589,7 @@ class LayoutGenerator:
             return None
         self.progress("generating_candidates", {"retry": "wider search for a shallow footprint"})
         s = self.s.model_copy(update={"max_layout_trees": trees, "generation_timeout_seconds": left})
-        alt = LayoutGenerator(self.req, s, self.cancel, self.progress, context=self._passed_context()).run()
+        alt = LayoutGenerator(self.req, s, self.cancel, self.progress, anchor_clock=self._anchor_clock, context=self._passed_context()).run()
         if not alt.candidates:
             return None
         self.wide_search_used = True
@@ -1572,7 +1607,7 @@ class LayoutGenerator:
         """One retry of the chain: its own search only (never the chain again), with ``share`` of the time limit."""
         s = self.s if share >= 1.0 else self.s.model_copy(
             update={"generation_timeout_seconds": self.s.generation_timeout_seconds * share})
-        sub = LayoutGenerator(req, s, self.cancel, self.progress, context=self._passed_context(), fallbacks=False,
+        sub = LayoutGenerator(req, s, self.cancel, self.progress, anchor_clock=self._anchor_clock, context=self._passed_context(), fallbacks=False,
                               free_place=self.free_place)
         alt = sub.run()
         self.free_reports += sub.free_reports
@@ -1648,6 +1683,14 @@ class LayoutGenerator:
         if door_ground:
             ground = [g for g in ground if g.variant.family not in DOOR_FAMILIES]
             if not ground:  # none of the usual ones: the search goes on as it always did (caps relaxed, rooms dropped)
+                return []
+        # the anchor-first arrangements likewise come on top of the usual ones on several storeys (stacked after them,
+        # below). They never stand in for them: with none of the usual ones the search goes on as it always did, since
+        # houses stacked on anchor floors alone were measured to keep fewer anchors than the compact retries (F-013)
+        anchor_ground = [g for g in ground if g.variant.family == ANCHOR_FAMILY] if n_floors > 1 else []
+        if anchor_ground:
+            ground = [g for g in ground if g.variant.family != ANCHOR_FAMILY]
+            if not ground:
                 return []
         self._ground_ok = True
         assumptions = [a.message for a in self.req.assumptions] + dropped
@@ -1766,6 +1809,21 @@ class LayoutGenerator:
                 chain = stack(g)
                 if chain:
                     combos.append(chain)
+            anchor_cells: set[tuple] = set()
+            for g in sorted(anchor_ground, key=lambda g: (g.anchor_key or (3, 0.0), -g.score)):
+                if (len(anchor_cells) >= ANCHOR_STACKS
+                        or self._anchor_clock[0] >= ANCHOR_TIME_SHARE * self.s.generation_timeout_seconds
+                        or self.deadline - time.monotonic() < ANCHOR_STACK_RESERVE * self.s.generation_timeout_seconds):
+                    break
+                cell = self._core(g)
+                if cell in anchor_cells:
+                    continue
+                anchor_cells.add(cell)
+                t = time.perf_counter()
+                chain = stack(g)
+                self._anchor_clock[0] += time.perf_counter() - t
+                if chain:
+                    combos.append(chain)
         if self._strict_vastu() and combos:
             # the best layouts on how they work alone (stairs near the door, little passage), whatever Vastu says
             built = {id(c[0]) for c in combos}
@@ -1877,7 +1935,7 @@ class LayoutGenerator:
             "setbacks_mm": {**sb, "right": self.req.frontage_mm - sb["left"] - half_mm}})
         ctx = FootprintSpec(sides={self.frame.world_direction("right"): "party"},
                             entrances=[Entrance(direction=self.req.road_side)])
-        half = LayoutGenerator(half_req, self.s, self.cancel, self.progress, context=ctx).run()
+        half = LayoutGenerator(half_req, self.s, self.cancel, self.progress, anchor_clock=self._anchor_clock, context=ctx).run()
         if not half.candidates:
             if half.infeasibility is not None:  # each home only has half the plot: say so, it is the first thing to change
                 tip = (f"Each home of a twin house gets half the plot ({format_length(half_mm, self.unit)} wide, with no "
@@ -1941,7 +1999,9 @@ class LayoutGenerator:
                     continue
                 vastu = evaluate_vastu(plan, prefs.vastu_enabled, prefs.vastu_profile, prefs.vastu_strength)
                 out.append(assemble_candidate(plan, report, vastu, prefs, half.dropped_rooms, [TWIN_NOTES[mode]]))
-        stats = {**half.stats, "twin": {"half_options": len(half.candidates), "valid": len(out)}}
+        own = self._twin_own_frame(half, half_mm, sb, plot) if prefs.vastu_enabled else []
+        out += own
+        stats = {**half.stats, "twin": {"half_options": len(half.candidates), "valid": len(out), "own_frame": len(own)}}
         infeasible = None
         if not out:
             # (F-003) one home planned on its half, but no pair of homes passed the whole building's checks: say so,
@@ -1956,6 +2016,35 @@ class LayoutGenerator:
                                 "A wider plot gives each home more outside wall for windows."],
                 "explained": [], "per_floor": []}
         return GenerationOutcome(select_final(out, self.s.max_candidates), infeasible, stats, half.dropped_rooms)
+
+    def _twin_own_frame(self, half: GenerationOutcome, half_mm: float, sb: dict, plot: PlotGeometry) -> list[Candidate]:
+        """Identical twins with an anchor-first Vastu profile: Home B also planned on its own half, against the party
+        wall on its other side and ranked in its own Vastu frame, then paired with Home A's best plans (F-012). A mirror
+        image puts B's south-east kitchen in its south-west corner, and a repeated copy puts the rooms that need windows
+        against the party wall, so on south and west roads neither gave B its anchors. The pairs join the mirrored and
+        repeated ones; the final ranking chooses."""
+        prefs = self.req.preferences
+        if not half.candidates or not ranks_by_anchors(load_profile(prefs.vastu_profile)) or self.cancel():
+            return []
+        left_mm = sb["left"] + half_mm
+        req = self.req.model_copy(update={
+            "house_type": "independent", "side_entrances": [],
+            "setbacks_mm": {**sb, "left": left_mm, "right": self.req.frontage_mm - left_mm - half_mm}})
+        ctx = FootprintSpec(sides={self.frame.world_direction("left"): "party"},
+                            entrances=[Entrance(direction=self.req.road_side)])
+        budget = self.deadline - time.monotonic()
+        if budget < MIN_TWIN_RUN_S:
+            return []
+        s = self.s.model_copy(update={"generation_timeout_seconds": budget})
+        self.progress("generating_candidates", {"home": "B"})
+        hb = LayoutGenerator(req, s, self.cancel, self.progress, anchor_clock=self._anchor_clock, context=ctx).run()
+        note = "Each home planned in its own Vastu frame; one party wall between them"
+        out = []
+        for ca, cb in itertools.product(half.candidates[:TWIN_PAIR_K], hb.candidates[:TWIN_PAIR_K]):
+            cand = self._twin_pair(ca, cb, plot, note, half.dropped_rooms, hb.dropped_rooms)
+            if cand is not None:
+                out.append(cand)
+        return out
 
     def _twin_widths(self) -> list[int]:
         """Home A's frontage options (grid units): the share asked for; otherwise one in proportion to what each home's
@@ -2007,7 +2096,7 @@ class LayoutGenerator:
                 budget = max(MIN_TWIN_RUN_S, (self.deadline - time.monotonic()) / max(1, pending))
                 s = self.s.model_copy(update={"generation_timeout_seconds": budget})
                 self.progress("generating_candidates", {"home": uid.upper()})
-                runs[key] = LayoutGenerator(req, s, self.cancel, self.progress, context=ctx).run()
+                runs[key] = LayoutGenerator(req, s, self.cancel, self.progress, anchor_clock=self._anchor_clock, context=ctx).run()
             return runs[key]
 
         plot = self.plot.model_copy(update={

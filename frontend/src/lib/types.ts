@@ -219,7 +219,7 @@ export interface FloorPlan {
 export interface ApartmentSummary {
   storeys: number; typical_floors: number; flats_per_floor: number; total_flats: number; lifts: number; stairs: number;
   plate_m2: number; common_m2: number; total_carpet_m2: number; efficiency: number;
-  flats: { unit: string; row: "front" | "rear"; carpet_m2: number; bedrooms: number }[];
+  flats: { unit: string; row: "front" | "rear" | "side"; carpet_m2: number; bedrooms: number }[];
 }
 
 export interface BuildingPlan {

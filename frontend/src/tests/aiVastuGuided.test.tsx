@@ -79,6 +79,23 @@ describe("AI-guided Vastu placement", () => {
     expect(screen.getByText(/inferred/)).toBeInTheDocument();
   });
 
+  it("shows a south-road entrance's frontage grade, its inner threshold and each home's own entrance", () => {
+    const a: AnchorSummary = {
+      label: "best_feasible", met: 2, total: 4, feasible: 3, ranking_active: true, conflicts: [],
+      items: [
+        { anchor: "main_entrance", label: "Home A entrance", target: "NE", actual: "S", status: "infeasible", unit: "A",
+          frontage_fallback: "frontage_preferred", internal_threshold_zone: "C", internal_threshold_into: "Dining" },
+        { anchor: "main_entrance", label: "Home B entrance", target: "NE", actual: "S", status: "infeasible", unit: "B",
+          frontage_fallback: "frontage_poor" },
+        { anchor: "kitchen", label: "Kitchen", target: "SE", actual: "SE", status: "exact" },
+      ],
+    };
+    render(<AnchorStrip anchors={a} />);
+    expect(screen.getByText(/Home A entrance: North-east → South \(not reachable\) · best road-side position \(good pada\)/)).toBeInTheDocument();
+    expect(screen.getByText(/Home B entrance: .* road-side position in an avoided zone/)).toBeInTheDocument();
+    expect(screen.getByText(/Home A entrance: inner threshold into Dining in the Centre\. .*not the main entrance/)).toBeInTheDocument();
+  });
+
   it("compares recommended against actual and takes a rating", async () => {
     vi.mocked(api.vastuRecommendation).mockResolvedValue({
       ...REC, status: "accepted", guided_job_id: "j2", guided_job_state: "completed",

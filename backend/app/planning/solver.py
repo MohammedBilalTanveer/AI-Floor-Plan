@@ -148,6 +148,12 @@ def solve_tree(
     ``contain``: rooms that must enclose a rectangle (grid units), e.g. basement parking round a car lift.
     ``zones``: Vastu targets, room -> (x0, y0, x1, y1, cost per grid unit of the room outside that zone)."""
     t0 = time.perf_counter()
+    from app.planning.fitbound import fits  # (fitbound builds on this module's tree helpers)
+
+    if not explain and not fits(tree, rooms, fp_w_units, fp_d_units, grid_mm, wall, sides, stairs_any_way, caps):
+        # the rooms' minimum sizes alone cannot fit this arrangement: the model would be INFEASIBLE. Most trees the
+        # search tries are of that kind, and proving it here costs a fraction of a solve (planning/fitbound.py)
+        return SizingResult("INFEASIBLE", wall_time=time.perf_counter() - t0)
     m = cp_model.CpModel()
     lits: dict[tuple[str, str], cp_model.IntVar] | None = {} if explain else None
     built = _model_tree(m, tree, rooms, access, fp_w_units, fp_d_units, grid_mm, wall, snap_units, fixed, caps, sides,

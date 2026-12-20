@@ -22,6 +22,12 @@ const STATUS_TEXT: Record<AnchorItem["status"], string> = {
   exact: "exact", compromise: "compromise", not_met: "not met", infeasible: "not reachable", not_evaluated: "not graded",
 };
 const pretty = (t: string) => t.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
+/** How good an entrance's door is on the road side it must use, when the north-east cannot be reached from the road. */
+export const FRONTAGE_TEXT: Record<NonNullable<AnchorItem["frontage_fallback"]>, string> = {
+  frontage_preferred: "best road-side position (good pada)",
+  frontage_acceptable: "acceptable road-side position",
+  frontage_poor: "road-side position in an avoided zone",
+};
 
 /** The three critical anchors of an option, each with its target and where it actually is. */
 export function AnchorStrip({ anchors }: { anchors: AnchorSummary }) {
@@ -37,10 +43,17 @@ export function AnchorStrip({ anchors }: { anchors: AnchorSummary }) {
               {a.label}: {ZONE_LABEL[a.target] ?? a.target}
               {a.actual && a.actual !== a.target ? ` → ${ZONE_LABEL[a.actual] ?? a.actual}` : ""} ({STATUS_TEXT[a.status]})
               {a.inferred ? " · inferred" : ""}
+              {a.frontage_fallback ? ` · ${FRONTAGE_TEXT[a.frontage_fallback]}` : ""}
             </Badge>
           </li>
         ))}
       </ul>
+      {anchors.items.filter((a) => a.internal_threshold_zone).map((a) => (
+        <p key={`threshold-${a.label}`} className="mt-1 text-2xs text-muted">
+          {a.unit ? `${a.label}: inner` : "Inner"} threshold into {a.internal_threshold_into ?? "the home"} in the{" "}
+          {ZONE_LABEL[a.internal_threshold_zone!] ?? a.internal_threshold_zone}. Shown for information; it is not the main entrance.
+        </p>
+      ))}
       {anchors.conflicts.length > 0 && <p className="mt-1 text-2xs text-muted">{anchors.conflicts[0]}</p>}
     </div>
   );

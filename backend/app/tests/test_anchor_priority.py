@@ -194,3 +194,25 @@ def test_compact_fallback_preserves_explicit_minimum_width():
     bedroom = next(r for r in compact.floors[0].rooms if r.type == "bedroom")
     assert bedroom.spec.min_short_mm == pytest.approx(3657.6)
     assert bedroom.spec.min_long_mm >= bedroom.spec.min_short_mm
+
+
+def test_a_south_road_twin_plans_each_home_in_its_own_vastu_frame():
+    """F-012: identical twins were the first home and its mirror image or repeated copy. On a south road the mirror put
+    Home B's kitchen in its south-west corner and the copy put B's windowed rooms against the party wall, so neither home
+    kept its kitchen anchor. Home B is now also planned on its own half; its anchors are measured in its own frame."""
+    inp = make_input(plot={"width": 50, "length": 44, "unit": "ft", "facing": "south", "road_sides": ["south"]},
+                     building={"house_type": "twin", "floors": 1},
+                     preferences={"vastu_enabled": True, "vastu_profile": PRIORITY},
+                     floors=[{"level": 0, "rooms": [{"type": "living"}, {"type": "dining"}, {"type": "kitchen"},
+                                                    {"type": "bedroom", "is_master": True, "attached_bathroom": True},
+                                                    {"type": "bedroom"}, {"type": "bathroom"}]}])
+    out = generate(inp)
+    assert out.stats["twin"]["own_frame"] > 0
+    best = out.candidates[0]
+    assert best.validation.valid and best.plan.generator.family.startswith("twin-units:")
+    by_home = {}
+    for a in best.vastu.anchors.rooms:
+        by_home.setdefault(a.unit, []).append(a.status)
+    assert set(by_home) == {"a", "b"}
+    assert all("not_met" not in statuses for statuses in by_home.values())  # (each home's kitchen and master in place
+    # or a near compromise; before, both homes' kitchens missed)
