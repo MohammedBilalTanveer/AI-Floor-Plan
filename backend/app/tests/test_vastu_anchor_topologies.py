@@ -118,7 +118,7 @@ def test_the_anchor_family_runs_on_several_storeys_within_its_time_share():
     rooms = list(v.normalized.floors[0].rooms)
 
     def make_job(variant, count=True):
-        return variant, rooms, None
+        return variant, rooms + variant.extra_rooms, None  # (as LayoutGenerator.solve_floor builds it)
 
     assert gen._anchor_jobs(0, rooms, 1, False, make_job, FloorStats(0))
     assert gen._anchor_jobs(0, rooms, 2, False, make_job, FloorStats(0))
