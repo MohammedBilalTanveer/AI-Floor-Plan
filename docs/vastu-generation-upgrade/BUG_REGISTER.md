@@ -217,7 +217,7 @@ Tests: `app/tests/test_fitbound.py` (a real generation must never have a sized t
 
 | Set | Before | After |
 |---|---|---|
-| 30 multi-storey Vastu cases (`ms30_*`) | 809 s | 538 s, every score and anchor identical |
+| 30 multi-storey Vastu cases (`ms30_*`) | 809 s | 461 s; 29 identical, 39×40 west better (Vastu 23.1 → 45.4, 1 → 2 exact) |
 | 25 F-004 cases (`f004_*`) | 4,158 s, 17 planned | 2,636 s, 23 planned; every case that planned before kept its score |
 | 46 multi-floor, twin and apartment cases (`multi46_*`) | 837 s | 797 s; no case worse, 3 twins better |
 
@@ -280,7 +280,7 @@ entrances remain infeasible for the north-east target, as before; that is a prop
 - **Bounded:** a time share of 8% of the job's limit is shared by every generator of one job (`ANCHOR_TIME_SHARE`,
   `anchor_clock`). Only trees that pass `fitbound` are ranked.
 
-**Result:** on the 30 multi-storey cases no score or anchor changed, and the cases that regressed under F-013 (61×23,
+**Result:** on the 30 multi-storey cases one improved (39×40 west, 1 → 2 exact anchors) and none got worse; the cases that regressed under F-013 (61×23,
 68×26) keep their baseline; 56×21 keeps its gain (2 → 3 exact).
 
 **Why it rarely adds anchors (measured):** on 72×41 ft east G+1 every ranked anchor tree is INFEASIBLE. The road-side
