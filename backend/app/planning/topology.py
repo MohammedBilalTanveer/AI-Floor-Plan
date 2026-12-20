@@ -64,7 +64,6 @@ BASEMENT_DOOR_FAMILY = "core-base"  # a basement laid out under the door arrange
 DOOR_FAMILIES = frozenset({CORE_DOOR_FAMILY, BASEMENT_DOOR_FAMILY})
 DOOR_MAX = 16  # lobby-door arrangements (the stair row with the entry lobby beside it) tried on top of the usual ones
 LATE_MAX = 24  # narrow-house lift-core arrangements tried after the usual ones
-BESIDE_MAX = 24  # arrangements retried with the stair core's lobby beside its staircase, after everything else
 NARROW_HOUSE_MM = 9150.0  # a house this wide (30 ft) or narrower may need them: wider ones keep the usual search
 
 
@@ -1449,26 +1448,6 @@ def _turn_core(n: Node, lobby_id: str, stair_id: str, lobby_first: bool) -> Node
     return split(n.axis, kids)
 
 
-def _cores_beside(chosen: list[LayoutVariant], rooms: list[RoomInstance]) -> list[LayoutVariant]:
-    """The chosen arrangements again with the stair core turned (``_turn_core``), lobby on either side. A shallow
-    footprint cannot hold a lobby, a flight run front to back and the rooms behind them, while the same core turned
-    across the road leaves the depth to the home; tried after everything else, so they only add plans."""
-    core = stair_lobby(rooms)
-    stair = next((r for r in rooms if r.type == "staircase"), None)
-    if core is None or stair is None or any(r.type == "lift" for r in rooms):
-        return []
-    seen = {canonical_signature(v.tree) for v in chosen}
-    out: list[LayoutVariant] = []
-    for v in chosen:
-        for lobby_first in (True, False):
-            t = _turn_core(v.tree, core.id, stair.id, lobby_first)
-            sig = canonical_signature(t)
-            if sig not in seen:
-                seen.add(sig)
-                out.append(LayoutVariant(t, v.family, v.extra_rooms, alternative=True))
-    return out
-
-
 def _core_too_deep(rooms: list[RoomInstance], fp_d_mm: float, wall: WallSpec) -> bool:
     """A footprint too shallow for the stair core run front to back: its lobby, a whole flight behind it, a passage and
     a bedroom (the shallowest row a home puts behind them) do not fit between the front and rear walls."""
@@ -1482,9 +1461,10 @@ def _core_too_deep(rooms: list[RoomInstance], fp_d_mm: float, wall: WallSpec) ->
 
 
 def _turned_first(chosen: list[LayoutVariant], rooms: list[RoomInstance]) -> list[LayoutVariant]:
-    """On a footprint too shallow for the usual stair core, each arrangement is followed right away by its turned core
-    (``_cores_beside``) instead of after everything else, where the time limit would never reach them. They are tried
-    outside the early stop and kept only where the usual arrangements found nothing (``turned_core``)."""
+    """On a footprint too shallow for the usual stair core (the generator's last retry, ``turn_cores``), each
+    arrangement is followed right away by its turned core (``_turn_core``), early enough for the time limit to reach
+    them. They are tried outside the early stop and kept only where the usual arrangements found nothing
+    (``turned_core``)."""
     out: list[LayoutVariant] = []
     seen = {canonical_signature(v.tree) for v in chosen}
     core = stair_lobby(rooms)
@@ -1509,7 +1489,7 @@ def enumerate_layouts(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_
                       rank: Callable[[LayoutVariant], float] | None = None, vastu: bool = False,
                       use: str = "home", seeds: tuple[str, str, str] | None = None,
                       n_floors: int = 1, zone_family: bool = False, car_lift: bool = False,
-                      zone_diagnostics: list | None = None) -> list[LayoutVariant]:
+                      zone_diagnostics: list | None = None, turn_cores: bool = False) -> list[LayoutVariant]:
     """Candidate topologies. ``include_mirrors`` adds mirrored trees as separate variants (needed when a
     room is pinned, so solutions cannot be mirrored after solving). ``rank`` (higher = try first) orders
     the arrangements inside each family *before* families are interleaved and the list is capped, so the
@@ -1571,7 +1551,7 @@ def enumerate_layouts(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_
             items.sort(key=lambda v: -rank(v))
         return [LayoutVariant(v.tree, v.family, v.extra_rooms, alternative=True) for v in items[:most]]
 
-    shallow = _core_too_deep(rooms, fp_d_mm, wall)
+    shallow = turn_cores and _core_too_deep(rooms, fp_d_mm, wall)
 
     def with_foyers(chosen: list[LayoutVariant]) -> list[LayoutVariant]:
         if shallow:
@@ -1579,8 +1559,7 @@ def enumerate_layouts(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_
         return (extras(seeded, chosen, SEED_MAX) + extras(foyers, chosen, FOYER_MAX) + extras(door, chosen, DOOR_MAX) + extras(grid, chosen, GRID_MAX)
                 + extras(zoned, chosen, ZONE_ASSIGN_MAX) + chosen + extras(late, chosen, LATE_MAX)
                 + extras(narrow, chosen, NARROW_MAX) + extras(porch, chosen, PORCH_MAX)
-                + extras(rear_core, chosen, 8 * REAR_CORE_BODIES + 16)
-                + _cores_beside(chosen, rooms)[:BESIDE_MAX])
+                + extras(rear_core, chosen, 8 * REAR_CORE_BODIES + 16))
 
     if rank is None:  # unchanged order: interleave first, then each tree followed by its mirror
         base = interleave(families)

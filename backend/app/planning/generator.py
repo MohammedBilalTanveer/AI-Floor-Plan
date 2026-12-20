@@ -70,6 +70,7 @@ from app.planning.topology import (
     _groups,
     rooms_type,
     side_entry,
+    _core_too_deep,
     stair_lobby,
     structural_check,
 )
@@ -664,6 +665,7 @@ class LayoutGenerator:
         self._ground_ok = False  # the ground floor had layouts (so a relaxed retry of the upper floors can help)
         self._ground_cache: dict[tuple, list[FloorCandidate]] = {}
         self._core_margin = False  # the retry sizing a shared floor's stair core for the walls upstairs (_run_house)
+        self._turn_cores = False  # the last retry, with the stair core also turned on a shallow floor (_turned_search)
 
     # ------------------------------------------------------------------ helpers
     def _check(self) -> None:
@@ -953,6 +955,7 @@ class LayoutGenerator:
             seeds=(self.frame.world_direction("front"), self.frame.world_direction("left"),
                    self.req.preferences.vastu_profile), n_floors=n_floors,
             zone_diagnostics=st.zone_diagnostics, zone_family=self.req.preferences.vastu_strength == "high" and n_floors == 1,
+            turn_cores=self._turn_cores,
             **({"car_lift": True} if self.req.basement_parking and level == 0 else {}))
         if fixed and any(v.turned_core for v in variants) and not self._stair_runs_along(rooms, fixed):
             # (a staircase pinned front to back, as below: the usual core holds it; the turned one never could)
@@ -1637,6 +1640,9 @@ class LayoutGenerator:
         wide = self._wide_search()
         if wide is not None:
             return wide
+        turned = self._turned_search()
+        if turned is not None:
+            return turned
         if furthest is not out and out.infeasibility is not None and furthest.infeasibility is not None:
             # the search details of the attempt that got furthest (the first attempt may have failed on a floor a
             # retry then planned, e.g. a stilt floor that fits with a compact staircase), and where it stopped
@@ -1709,6 +1715,32 @@ class LayoutGenerator:
         for c in alt.candidates:
             c.plan.requirements_fingerprint = self.fingerprint
         alt.stats = {**alt.stats, "wide_search": True}
+        return alt
+
+    def _turned_search(self) -> GenerationOutcome | None:
+        """F-015: the last try when nothing else found a plan, on a footprint too shallow for the shared stair core run
+        front to back (topology._core_too_deep): the search again with each arrangement also tried with the core turned
+        across the road (topology._turned_first), in the time left. Last, so it only ever adds plans where there were
+        none and never stands in for a plan the usual search (or one of its retries) finds."""
+        if not self._fallbacks or self.free_place or self.cancel() or self._turn_cores:
+            return None
+        if not any(_core_too_deep(list(f.rooms), self.dfp, self.wall) for f in self.req.floors if f.level >= 0):
+            return None
+        hard = self.s.job_deadline_at
+        left = (hard - time.monotonic()) if hard else self.s.generation_timeout_seconds
+        if left < MIN_WIDE_SEARCH_S:
+            return None
+        self.progress("generating_candidates", {"retry": "stair core turned across a shallow floor"})
+        s = self.s.model_copy(update={"generation_timeout_seconds": left})
+        sub = LayoutGenerator(self.req, s, self.cancel, self.progress, anchor_clock=self._anchor_clock,
+                              context=self._passed_context(), fallbacks=False)
+        sub._turn_cores = True
+        alt = sub.run()
+        if not alt.candidates:
+            return None
+        for c in alt.candidates:
+            c.plan.requirements_fingerprint = self.fingerprint
+        alt.stats = {**alt.stats, "turned_core": True}
         return alt
 
     def _wide_shallow_storeys(self) -> bool:

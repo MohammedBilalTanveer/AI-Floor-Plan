@@ -239,11 +239,14 @@ core as a lobby with a whole flight run back behind it (1.5 + 3.8 m); with a pas
 needs 9.8 m. The second floor's 3BHK was never sized, and the time limit ran out before the arrangements tried last.
 
 - `topology._core_too_deep()` spots such a footprint (lobby + flight + passage + bedroom + walls deeper than it).
-- `topology._turned_first()` then follows each arrangement with the same rooms and the core turned across the road
-  (lobby beside the flight, so the core is one flight deep): `LayoutVariant.turned_core`.
-- They are solved outside the early stop and kept on a floor only where the usual arrangements found nothing. A floor
-  pinned to a staircase that runs back from the road skips them. A house stacked only on turned cores still lets the
-  fallbacks and the relaxed-circulation pass look for a usual one, and the final ranking chooses.
+- `LayoutGenerator._turned_search()` is the **last** retry, run only when every other search (the retries and the
+  wider search for shallow storeys) found nothing. It searches again with each arrangement followed by the same rooms
+  with the core turned across the road (lobby beside the flight, one flight deep): `topology._turned_first()`,
+  `LayoutVariant.turned_core`. Within it, turned layouts are kept on a floor only where the usual ones found nothing,
+  and a floor pinned to a staircase that runs back from the road does not try them.
+- A first version tried them inside the usual search. The full test suite caught two side effects: a stilt house lost
+  its lobby-door ground floor, and the 63×23 ft flats were planned by the compact-rooms retry (1 plan, 34 s) instead of
+  the wider search (2 plans, 10 s). Hence the last-retry design; both tests pass unchanged.
 
 **2. A stair core sized among thin walls, pinned among thick ones.** `B-BSMT-P-30x50-N-TRI-G+2-…-BGS[BSMT-STORE2]-…`:
 the ground storage floor is all shared rooms, so its staircase was sized with half an inner wall on each side
@@ -258,13 +261,13 @@ first-floor arrangements were INFEASIBLE.
 
 | Case | Before | After |
 |---|---|---|
-| 60×40 west flats G+2, 8 ft front setback | no plan (120 s) | 1 valid plan, 18 s |
+| 60×40 west flats G+2, 8 ft front setback | no plan | 1 valid plan, 44 s (the last retry) |
 | 30×50 north storage-floor triplex G+2 | no plan (66 s) | 2 valid plans, Vastu 78.7, kitchen and master bedroom exact, 28 s |
 | 30×50 north storage-floor duplex G+1 (control) | 83.2 | 83.2 |
-| 67×28 west flats G+1 (control: shallow, planned before) | 30.1 | 30.1 (12 → 25 s) |
+| 67×28 west flats G+1 (control: shallow, planned before) | 30.1 | 30.1 (same time, 12 s) |
 
 **No other plan changed:** on the 76 multi-floor, twin and apartment benchmark cases every result is identical; total
-time 1,258 s → 1,296 s (+3%). Evidence: `evidence/product-fixes-2/f015_after.jsonl`, `bench76_after_f015.jsonl`.
+time 1,258 s → 1,306 s (+4%, measured while the test suite ran alongside). Evidence: `evidence/product-fixes-2/f015_after.jsonl`, `bench76_after_f015.jsonl`.
 Tests: `test_stair_core_fits.py` (both causes, and both buildings planned and valid; their briefs are
 `scripts/scenarios/regression_60x40_west_flats_shallow.json` and `regression_30x50_storage_triplex.json`).
 
@@ -289,7 +292,9 @@ east setback (south road) or the north setback (west road) can lead to a main do
 | West road, G+1 | 2 exact | the road plan still ranks first (2 exact) |
 | South road, no setback, walkway asked for | entrance infeasible | Vastu 98.4, 3 exact |
 
-Tests: `test_side_path_entrance.py` (4), `frontend/src/tests/sidePathEntrance.test.tsx` (3).
+Tests: `test_side_path_entrance.py` (4), `frontend/src/tests/sidePathEntrance.test.tsx` (3). `test_explain.py`'s
+ceiling-note job now uses the legacy `vastu-common` profile on its west plot: the note is only added when the plan shown
+breaks a strict rule, and with the default profile that plot now gets its north-east door and breaks none.
 
 ## F-017 – multi-storey kitchens in the south-east (measured; open)
 
