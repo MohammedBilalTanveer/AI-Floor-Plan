@@ -1016,6 +1016,10 @@ class LayoutGenerator:
                     self._anchor_clock[0] += time.perf_counter() - t
             return run_one(job)
 
+        # a floor of shared rooms only (a storage floor) under floors where a home's rooms meet the shared stair core:
+        # its staircase and lift are sized for the party walls they get up there, where they are pinned to this cell
+        core_party = not fixed and n_floors > 1 and self._core_party(rooms)
+
         def run_one(job):
             v, all_rooms, access = job
             if self.cancel() or time.monotonic() > self.deadline:
@@ -1029,7 +1033,8 @@ class LayoutGenerator:
                 snap = None if fixed else self.snap
                 kw = kwargs if not zones else {**kwargs, "deterministic_time": kwargs["deterministic_time"] * PULL_TIME_SHARE,
                                                "max_time": kwargs["max_time"] * PULL_TIME_SHARE}
-                kw = {**kw, "stairs_any_way": v.family in (STILT_PORCH, REAR_CORE) or beside_lobby
+                kw = {**kw, "core_party": core_party,
+                      "stairs_any_way": v.family in (STILT_PORCH, REAR_CORE) or beside_lobby
                       or (v.family == CORE_DOOR_FAMILY and self.floor_use.get(level) == "parking")
                       or (v.family == BASEMENT_DOOR_FAMILY and level < 0 and self.req.basement_parking)}
                 r = solve_tree(v.tree, rooms_map, access, self.W, self.D, self.grid, self.wall, snap_units=snap,
@@ -1097,6 +1102,14 @@ class LayoutGenerator:
             out = usual + door
         out.sort(key=lambda c: (-c.score, c.objective, signature(c.variant.tree), c.mirrored))
         return out
+
+    def _core_party(self, rooms: list[RoomInstance]) -> bool:
+        """``rooms`` (one floor) are all shared, round a shared staircase with its own lobby, and another floor puts a
+        home's rooms round that staircase (solver.side_insets_mm, ``core_party``)."""
+        if stair_lobby(rooms) is None or any(unit_of(r.unit) != COMMON for r in rooms):
+            return False
+        return any(stair_lobby(list(f.rooms)) is not None and any(unit_of(r.unit) != COMMON for r in f.rooms)
+                   for f in self.req.floors)
 
     def _anchor_jobs(self, level: int, rooms: list[RoomInstance], n_floors: int, explicit: bool, make_job,
                      st: FloorStats, caps=None) -> list:
