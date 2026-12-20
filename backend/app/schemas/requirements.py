@@ -125,6 +125,10 @@ class Preferences(BaseModel):
     vastu_focus: list[VastuFocus] = Field(default_factory=list, max_length=6)
     # zones from an accepted AI-guided Vastu strategy (services/vastu_recommendations.py); empty for ordinary plans
     vastu_guidance: list[ZoneGuidance] = Field(default_factory=list, max_length=9)
+    # a south or west road (the north-east has no road): keep a walkway along the east (south road) or north (west road)
+    # side so the main door can stand in the north-east. Where that side's setback is already wide enough it is tried
+    # anyway; this asks for the walkway to be kept even where it narrows the house (by SIDE_PATH_RESERVE_MM)
+    side_path_entrance: bool = False
     ventilation_priority: Level3 = "medium"
     circulation_priority: Level3 = "medium"
     privacy_priority: Level3 = "medium"

@@ -187,6 +187,7 @@ def build_drawing(plan: BuildingPlan, floor: FloorPlan, opts: DrawOptions | None
         a, b, tp, rot = (-road_off, 0), (-road_off, H), (-road_off - base * 1.4, H / 2), 90.0
     P.append(LineP("ANNOTATION", a, b, "road"))
     P.append(TextP("ANNOTATION", tp, f"ROAD ({rs.upper()})", base * 0.9, "road_text", rotation=rot))
+    _walkway_prims(P, plan, floor, base)
 
     # ---------------------------------------------------------------- rooms
     if opts.room_fills:
@@ -775,3 +776,29 @@ def counter_box(r, footprint: Rect) -> tuple[Rect, str] | None:
     from app.planning.counter import place_counter
 
     return place_counter(r, footprint)  # plans saved before the worktop was stored
+
+
+def _walkway_prims(P: list, plan: BuildingPlan, floor: FloorPlan, base: float) -> None:
+    """A main door on a side away from the road, reached by a walkway along that side's setback (a north-east entrance
+    on a south or west plot): the walkway's centre line from the road to the door, dashed, and its name."""
+    plot = plan.plot
+    main = next((e for e in (plot.context.entrances if plot.context else []) if e.role == "main"), None)
+    if floor.level != 0 or main is None or main.via != "side_path":
+        return
+    door = next((o for o in floor.openings if o.kind == "main_door"), None)
+    if door is None:
+        return
+    fp, (dx, dy) = plot.footprint, door.center
+    W, H = plot.width_x_mm, plot.depth_y_mm
+    # the strip between the house and the plot's edge on that side, from the road's edge to the door
+    if main.direction in ("east", "west"):
+        x = (fp.x1 + W) / 2 if main.direction == "east" else fp.x / 2
+        y0 = 0.0 if plot.road_side == "south" else H
+        a, b, rot = (x, y0), (x, dy), 90.0
+    else:
+        y = (fp.y1 + H) / 2 if main.direction == "north" else fp.y / 2
+        x0 = 0.0 if plot.road_side == "west" else W
+        a, b, rot = (x0, y), (dx, y), 0.0
+    P.append(LineP("ANNOTATION", a, b, "swing"))
+    mid = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+    P.append(TextP("ANNOTATION", mid, "WALKWAY", base * 0.7, "road_text", rotation=rot))

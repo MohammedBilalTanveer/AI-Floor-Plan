@@ -26,7 +26,7 @@ from app.core.logging import get_logger
 from app.domain.catalog import BASEMENT_PARKING_ID, BATH_CAP_M2, CAR_LIFT_MM, CATALOG, PASSAGE_MAX_WIDTH_MM, lobby_cap_m2
 from app.domain.findings import Candidate, ValidationReport
 from app.domain.geometry import Rect
-from app.domain.footprint import COMMON, HOME, VERTICAL_TYPES, Entrance, FootprintSpec, unit_of
+from app.domain.footprint import COMMON, HOME, SIDE_PATH_MIN_MM, VERTICAL_TYPES, Entrance, FootprintSpec, unit_of
 from app.domain.orientation import LocalFrame, zone_area_shares_in
 from app.domain.plan import BuildingPlan, FloorPlan, GeneratorInfo, PlotGeometry
 from app.domain.units import (floor_units, format_area, format_length, format_length_with_unit, snap_step_units,
@@ -164,6 +164,9 @@ TWIN_NOTES = {
     "repeated": "Repeated twins: both homes are laid out the same way round",
 }
 TWIN_PAIR_K = 3  # twins with different homes: each home's best plans, every one tried beside each of the other's
+SIDE_PATH_FOR = {"south": "east", "west": "north"}  # the road -> the side whose walkway reaches the north-east
+SIDE_PATH_RESERVE_MM = 1000.0  # the walkway kept when the user asks for one where the setback is narrower
+MIN_SIDE_PATH_S = 10.0  # the least time left for the side-path plans to be tried
 MIN_TWIN_RUN_S = 8.0  # ... and the least time one home's search gets, the job's time shared between them
 BASEMENT_ROOM_CAP = 2.0  # x the room's usual target area
 MAX_JOINT_PAIRS = 60
@@ -1413,6 +1416,9 @@ class LayoutGenerator:
     # ------------------------------------------------------------------ main
     def run(self) -> GenerationOutcome:
         out = self._run()
+        side = self._side_path_entry()
+        if side is not None:
+            out = self._with_side_path(out, *side)
         if (not out.candidates and self._fallbacks and not self.free_place and out.infeasibility is not None
                 and not out.infeasibility.get("explained")):
             # nothing plans, even after the retries: what clashes in the brief as asked, said first (only now, so a brief
@@ -1429,6 +1435,86 @@ class LayoutGenerator:
                     merged.insert(0, STILT_HOMES_SUGGESTION)
                 out.infeasibility["suggestions"] = merged
         return out
+
+    def _side_path_entry(self) -> tuple[NormalizedRequirements, str] | None:
+        """A south or west road leaves the north-east without a road, so the north-east entrance target was
+        unreachable. A walkway along the east side (south road) or the north side (west road), from the road gate to a
+        door at that side's north-east end, reaches it. Tried when that side's setback is wide enough for the walkway,
+        or (``side_path_entrance``) with the setback widened to SIDE_PATH_RESERVE_MM. Not for a ground floor with
+        parking (a car cannot use the walkway) or an open stilt floor. (requirements, the side) or None."""
+        prefs = self.req.preferences
+        if (not self._own_context or not self._fallbacks or self.free_place or self.cuts or not prefs.vastu_enabled
+                or self.req.house_type == "twin" or self.req.apartment is not None or self.req.plot_outline_mm
+                or self.floor_use.get(0, "home") == "parking"
+                or any(r.type == "parking" for f in self.req.floors if f.level == 0 for r in f.rooms)
+                or not ranks_by_anchors(load_profile(prefs.vastu_profile))):
+            return None
+        roads = {self.req.road_side, *self.req.road_sides}
+        if roads & {"north", "east"} or self.req.road_side not in SIDE_PATH_FOR:
+            return None
+        side = SIDE_PATH_FOR[self.req.road_side]
+        local = next(s for s in ("left", "right") if self.frame.world_direction(s) == side)
+        sb = dict(self.req.setbacks_mm or {"front": 0.0, "rear": 0.0, "left": 0.0, "right": 0.0})
+        if sb[local] < SIDE_PATH_MIN_MM:
+            if not prefs.side_path_entrance:
+                return None
+            if self.req.frontage_mm - sb["left"] - sb["right"] - (SIDE_PATH_RESERVE_MM - sb[local]) < MIN_TWIN_HOME_WIDTH_MM:
+                return None  # (the walkway would leave too narrow a house)
+            sb[local] = SIDE_PATH_RESERVE_MM
+        return self.req.model_copy(update={"setbacks_mm": sb}), side
+
+    def _with_side_path(self, out: GenerationOutcome, req: NormalizedRequirements, side: str) -> GenerationOutcome:
+        """The house planned with its main door on ``side``, reached by the side walkway: planned as if the walkway
+        were the road (so every arrangement family, the anchor-first ones included, places the door), then put back on
+        the real road, re-validated and re-graded. Both sets of plans are ranked together; the anchor-first ranking
+        puts an exact north-east entrance first, and a plan that does not keep its promises is dropped."""
+        left = self.deadline - time.monotonic()
+        if left < MIN_SIDE_PATH_S or self.cancel():
+            return out
+        true_frame = LocalFrame(req.road_side, req.frontage_mm, req.depth_mm)
+        turned = LocalFrame(side, req.depth_mm if req.road_side in ("south", "north") else req.frontage_mm,  # type: ignore[arg-type]
+                            req.frontage_mm if req.road_side in ("south", "north") else req.depth_mm)
+        # (frontage runs along the walkway side: the plot's extent that way; the setbacks follow their world sides)
+        by_world = {true_frame.world_direction(k): v for k, v in (req.setbacks_mm or {}).items()}  # type: ignore[arg-type]
+        sb = {k: by_world.get(turned.world_direction(k), 0.0) for k in ("front", "rear", "left", "right")} \
+            if req.setbacks_mm else None
+        rreq = req.model_copy(update={"road_side": side, "facing": side, "road_sides": [side], "side_entrances": [],
+                                      "frontage_mm": turned.F, "depth_mm": turned.D, "setbacks_mm": sb})
+        s = self.s.model_copy(update={"generation_timeout_seconds": left})
+        self.progress("generating_candidates", {"retry": f"main door on the {side} side, by a side walkway"})
+        try:
+            alt = LayoutGenerator(rreq, s, self.cancel, self.progress, anchor_clock=self._anchor_clock).run()
+            kept = [c for c in (self._on_real_road(c, side, req) for c in alt.candidates) if c is not None]
+        except Exception:  # noqa: BLE001 - the road-side plans stand without it
+            log.exception("side-path entrance alternative failed")
+            return out
+        if not kept:
+            return out
+        stats = {**out.stats, "side_path": {"side": side, "plans": len(kept)}}
+        if not out.candidates:
+            return GenerationOutcome(select_final(kept, self.s.max_candidates), None, stats, alt.dropped_rooms)
+        return GenerationOutcome(select_final(out.candidates + kept, self.s.max_candidates), None, stats,
+                                 out.dropped_rooms)
+
+    def _on_real_road(self, c: Candidate, side: str, req: NormalizedRequirements) -> Candidate | None:
+        """A plan made as if the road were on ``side``, put back on the plot as it is: the real road, its setbacks
+        and frontage, and the main door recorded as reached by the side walkway. Validated and graded afresh; None
+        when it no longer passes."""
+        prefs = req.preferences
+        ctx = FootprintSpec(entrances=[Entrance(direction=side, unit=e.unit, via="side_path")  # type: ignore[arg-type]
+                                       for e in (c.plan.plot.context or FootprintSpec.default(side)).entrances[:1]])
+        plot = c.plan.plot.model_copy(update={
+            "road_side": req.road_side, "facing": req.facing, "road_sides": list(req.road_sides),
+            "frontage_mm": req.frontage_mm, "depth_mm": req.depth_mm, "context": ctx,
+            "setbacks_mm": req.setbacks_mm})
+        plan = c.plan.model_copy(update={"plot": plot, "requirements_fingerprint": self.fingerprint})
+        report = validate_plan(plan, plan.required_rooms)
+        if not report.valid:
+            return None
+        vastu = evaluate_vastu(plan, prefs.vastu_enabled, prefs.vastu_profile, prefs.vastu_strength)
+        note = (f"Main door on the {side} side, reached by a walkway along the {side} setback from the "
+                f"{req.road_side} road.")
+        return assemble_candidate(plan, report, vastu, prefs, [], [note])
 
     def _run(self) -> GenerationOutcome:
         if self.free_place:

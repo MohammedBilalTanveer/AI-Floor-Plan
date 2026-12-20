@@ -79,6 +79,8 @@ export interface RequirementsInput {
     vastu_strength: "low" | "balanced" | "high";
     /** the Vastu placements that matter most to the user (their rules count double) */
     vastu_focus?: VastuFocus[];
+    /** a south or west road: keep a walkway along the east (or north) side so the main door can stand in the north-east */
+    side_path_entrance?: boolean;
     ventilation_priority: Level3;
     circulation_priority: Level3;
     privacy_priority: Level3;
