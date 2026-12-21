@@ -81,6 +81,9 @@ def expectation(case: dict) -> tuple[str, str]:
     ht, st = case["house_type"], case["storeys"]
     w_mm, d_mm = case["width"] * FT_MM, case["depth"] * FT_MM
     sb = case["setbacks"]
+    psb = ((case.get("input") or {}).get("plot") or {}).get("setbacks")
+    if isinstance(psb, dict):  # a patched brief: what the engine reads, not the named preset
+        sb = (psb.get("front", 0), psb.get("rear", 0), psb.get("left", 0), psb.get("right", 0))
     if sb is not None:
         fw, fd = w_mm - (sb[2] + sb[3]) * FT_MM, d_mm - (sb[0] + sb[1]) * FT_MM
     else:
@@ -108,8 +111,15 @@ def expectation(case: dict) -> tuple[str, str]:
         return "EXPECTED_INVALID", "houses up to G+5 (UNSUPPORTED_FEATURE)"
     if ht in ("stilt", "flats_per_floor") and st < 2:
         return "EXPECTED_INVALID", f"{ht} needs at least two floors"
-    if ht == "twin" and fw / 2 < 5000:
-        return "EXPECTED_INVALID", "each twin home would be < 5.0 m wide (FOOTPRINT_TOO_SMALL)"
+    if ht == "twin":
+        # each home's own share of the frontage (services/requirements.py MIN_TWIN_HOME_WIDTH_MM)
+        units = (case.get("input") or {}).get("units") or []
+        given = [u.get("share_pct") for u in units if u.get("share_pct") is not None]
+        if len(given) == 1 and len(units) == 2:
+            given.append(100 - given[0])
+        narrowest = fw * min(given) / 100 if given else fw / 2
+        if narrowest < 5000:
+            return "EXPECTED_INVALID", "a twin home would be < 5.0 m wide (TWIN_HOME_TOO_NARROW)"
     g0 = next((rooms for lvl, rooms in fl if lvl == 0), [])
     if ht == "stilt" and any(r["type"] not in ("store", "bathroom", "parking", "staircase") for r in g0):
         return "EXPECTED_INVALID", "habitable room requested on the open stilt floor (INPUT_CONFLICT)"
