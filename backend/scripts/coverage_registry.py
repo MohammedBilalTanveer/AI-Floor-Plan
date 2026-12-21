@@ -153,7 +153,9 @@ def interactions_suite() -> list[dict]:
     a(make_case("B", "INTER", 40, 60, "independent", ["3BHK", "U-LOUNGE2"], tag="master+att",
                 patch={"floors": [{"level": 0, "rooms": [{"type": "living"}, {"type": "kitchen"},
                                                          {"type": "bedroom", "is_master": True, "attached_bathroom": True},
-                                                         {"type": "bathroom"}]}]}))
+                                                         {"type": "bathroom"}]},
+                                       {"level": 1, "rooms": [{"type": "bedroom"}, {"type": "bedroom"},
+                                                              {"type": "bathroom"}, {"type": "family_lounge"}]}]}))
     a(make_case("B", "INTER", 40, 60, "duplex", ["2BHK-DH", "U-LOUNGE2"], vastu="VB", tag="dh+upper"))
     a(make_case("B", "INTER", 40, 60, "independent", ["2BHK-OPENK"], vastu="VH", tag="openk+anchor"))
     a(make_case("B", "INTER", 40, 60, "independent", ["3BHK"], facing="south", road_sides=["south", "west", "north"],

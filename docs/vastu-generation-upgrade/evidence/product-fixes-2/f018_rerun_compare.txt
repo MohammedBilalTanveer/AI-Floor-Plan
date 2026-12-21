@@ -1,0 +1,8 @@
+2298 {('PARTIAL', 'PARTIAL'): 532, ('PASS', 'PASS'): 1617, ('PARTIAL', 'PASS'): 4, ('EXPECTED_INFEASIBLE', 'EXPECTED_INFEASIBLE'): 144, ('PARTIAL', 'TIMEOUT'): 1}
+vastu v2->fix mean d 0.2 better5 21 worse5 2 better 24 worse 6
+old/v2/fix means [79.54, 88.63, 88.84]
+vs old: drops>=5 v2 26 fix 13
+runtime p50 6.02 -> 9.387 p95 8.688 -> 13.613 total h 3.54 5.73
+main_entrance 96.0 -> 96.0
+kitchen 89.1 -> 89.3
+master_bedroom 90.0 -> 90.5

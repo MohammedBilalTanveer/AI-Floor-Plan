@@ -23,6 +23,10 @@ Evidence files are in `evidence/`.
 | F-015 | Low | **Fixed** (product-fixes-2) | 60×40 ft flats G+2 with an 8 ft front setback and the 30×50 ft storage-floor triplex found no plan. |
 | F-016 | Feature | **Added** (product-fixes-2) | South/west roads: a north-east main door reached by a walkway along the east (or north) setback. |
 | F-017 | Low | **Measured; open** | Multi-storey kitchens are exact in the south-east less often than single-storey ones (64% against 96% on the priority profile). |
+| F-018 | Medium | **Fixed** (product-fixes-2) | Anchor-first layouts that missed an anchor stopped the usual retries; on flats they crowded out apartment layouts (e.g. 20×40 N Vastu 70.4 → 92.9). |
+| F-019 | Low | **Fixed** (product-fixes-2) | A single-storey house with basement parking under a car lift (30×50 ft north) found no plan. |
+| F-020 | Medium | **Fixed** (product-fixes-2) | Twins of two different homes, G+1 (60×50 ft west): no plan; each home got a common stair lobby and its ground floor used the whole time limit. |
+| F-021 | Low | **Measured; open** | 7 wide, shallow plots (23–28 ft deep) with stilt parking and a lift, or a triplex, still find no plan. |
 
 ## F-003 – identical twin with a lift (fixed)
 
@@ -239,11 +243,14 @@ core as a lobby with a whole flight run back behind it (1.5 + 3.8 m); with a pas
 needs 9.8 m. The second floor's 3BHK was never sized, and the time limit ran out before the arrangements tried last.
 
 - `topology._core_too_deep()` spots such a footprint (lobby + flight + passage + bedroom + walls deeper than it).
-- `topology._turned_first()` then follows each arrangement with the same rooms and the core turned across the road
-  (lobby beside the flight, so the core is one flight deep): `LayoutVariant.turned_core`.
-- They are solved outside the early stop and kept on a floor only where the usual arrangements found nothing. A floor
-  pinned to a staircase that runs back from the road skips them. A house stacked only on turned cores still lets the
-  fallbacks and the relaxed-circulation pass look for a usual one, and the final ranking chooses.
+- `LayoutGenerator._turned_search()` is the **last** retry, run only when every other search (the retries and the
+  wider search for shallow storeys) found nothing. It searches again with each arrangement followed by the same rooms
+  with the core turned across the road (lobby beside the flight, one flight deep): `topology._turned_first()`,
+  `LayoutVariant.turned_core`. Within it, turned layouts are kept on a floor only where the usual ones found nothing,
+  and a floor pinned to a staircase that runs back from the road does not try them.
+- A first version tried them inside the usual search. The full test suite caught two side effects: a stilt house lost
+  its lobby-door ground floor, and the 63×23 ft flats were planned by the compact-rooms retry (1 plan, 34 s) instead of
+  the wider search (2 plans, 10 s). Hence the last-retry design; both tests pass unchanged.
 
 **2. A stair core sized among thin walls, pinned among thick ones.** `B-BSMT-P-30x50-N-TRI-G+2-…-BGS[BSMT-STORE2]-…`:
 the ground storage floor is all shared rooms, so its staircase was sized with half an inner wall on each side
@@ -258,13 +265,13 @@ first-floor arrangements were INFEASIBLE.
 
 | Case | Before | After |
 |---|---|---|
-| 60×40 west flats G+2, 8 ft front setback | no plan (120 s) | 1 valid plan, 18 s |
+| 60×40 west flats G+2, 8 ft front setback | no plan | 1 valid plan, 44 s (the last retry) |
 | 30×50 north storage-floor triplex G+2 | no plan (66 s) | 2 valid plans, Vastu 78.7, kitchen and master bedroom exact, 28 s |
 | 30×50 north storage-floor duplex G+1 (control) | 83.2 | 83.2 |
-| 67×28 west flats G+1 (control: shallow, planned before) | 30.1 | 30.1 (12 → 25 s) |
+| 67×28 west flats G+1 (control: shallow, planned before) | 30.1 | 30.1 (same time, 12 s) |
 
 **No other plan changed:** on the 76 multi-floor, twin and apartment benchmark cases every result is identical; total
-time 1,258 s → 1,296 s (+3%). Evidence: `evidence/product-fixes-2/f015_after.jsonl`, `bench76_after_f015.jsonl`.
+time 1,258 s → 1,306 s (+4%, measured while the test suite ran alongside). Evidence: `evidence/product-fixes-2/f015_after.jsonl`, `bench76_after_f015.jsonl`.
 Tests: `test_stair_core_fits.py` (both causes, and both buildings planned and valid; their briefs are
 `scripts/scenarios/regression_60x40_west_flats_shallow.json` and `regression_30x50_storage_triplex.json`).
 
@@ -289,7 +296,9 @@ east setback (south road) or the north setback (west road) can lead to a main do
 | West road, G+1 | 2 exact | the road plan still ranks first (2 exact) |
 | South road, no setback, walkway asked for | entrance infeasible | Vastu 98.4, 3 exact |
 
-Tests: `test_side_path_entrance.py` (4), `frontend/src/tests/sidePathEntrance.test.tsx` (3).
+Tests: `test_side_path_entrance.py` (4), `frontend/src/tests/sidePathEntrance.test.tsx` (3). `test_explain.py`'s
+ceiling-note job now uses the legacy `vastu-common` profile on its west plot: the note is only added when the plan shown
+breaks a strict rule, and with the default profile that plot now gets its north-east door and breaks none.
 
 ## F-017 – multi-storey kitchens in the south-east (measured; open)
 
@@ -315,6 +324,12 @@ the kitchen exact. A roomier sized house (2.2× or 2.6×) does not help (18.9 an
 **Next step (not done):** an anchor-first arrangement family for upper floors and pinned floors (today only free ground
 floors have one, `anchor_family.py`), built round the staircase cell, so a floor whose kitchen fits the south-east is
 among the layouts at all. Evidence: `evidence/product-fixes-2/kitchen60_*.json*`.
+
+**Third trial (after campaign v2, not kept):** upper-floor layouts cut round the pinned staircase were allowed for flat
+floors too, with the stair-core lobby placed in a front/back or left/right strip. On the same 60 cases kitchens were exact
+61.1% against 62.5% before, the mean Vastu score fell 54.7 → 53.8, 3 cases got worse (one 41.4 → no anchors met) and 1
+better. Evidence: `kitchen60_after_f018.jsonl`, `kitchen60_trial_core_lobby.jsonl`. F-017 stays open; the anchor-first
+upper-floor family above is still the recommended next step.
 
 ## F-011 – apartments with two flats per floor (fixed)
 
@@ -366,6 +381,62 @@ staircase's long side, the lobby, the parking's long side and the kitchen's size
 family produces 44 valid ground floors, but the west road already rules out the entrance target and the other two
 anchors were exact. This is the arrangement's geometry, not the search budget.
 Test: `test_vastu_anchor_topologies.py::test_the_anchor_family_runs_on_several_storeys_within_its_time_share`.
+
+## F-018 – anchor-only results stopped the retries (fixed)
+
+**Measured (campaign v2, 67 cases at least 5 Vastu points below the first campaign):** when every layout found was an
+anchor-first one (`ANCHOR_FAMILY`) that still missed an anchor, `_run` returned them and the usual fallbacks (caps
+relaxed, other families) never ran. On 20×40 ft north the usual search, once allowed to run, finds a plan with no
+anchor missed. On apartment flats (a corridor on one side) the anchor-first arrangements took the time the flat
+layouts needed.
+
+**Fix (`generator.py`):** such results are held back (`_anchor_only`, `_without_candidates`); the fallback chain runs,
+and both sets go to the final ranking together (`_with_anchored`), so nothing found is discarded. Flats with a corridor
+side no longer get the anchor-first family (`_anchor_jobs_timed`).
+
+**Rerun of the 2,298 affected campaign cases:** 4 PARTIAL → PASS; mean Vastu +0.2; 21 better by 5+ points, 2 worse
+(both identical on the unchanged engine on this machine, i.e. timing). Drops of 5+ against the first campaign: 26 → 13.
+Kitchen exact 89.1 → 89.3%, master bedroom 90.0 → 90.5%. Examples: 20×40 N 70.4 → 92.9; 72×24 N duplex 30.4 → 57.6.
+Evidence: `evidence/product-fixes-2/f018_rerun_*`. Tests: `test_anchor_held.py` (3).
+
+## F-019 – single-storey house with basement parking (fixed)
+
+`A1-…-30x50-N-IND-G-…-B1` found no plan: no basement arrangement put the staircase touching only a side wall behind the
+car-lift bay, which is where it must stand to align with the ground floor. **Fix (`topology.py`):**
+`_basement_under_car_family()` – the car bay (with the lift) and the other bays across the front, and behind them three
+arrangements of stair, lobby and an extra parking strip. It joins the basement's stilt families. **Result:** no plan →
+4 valid candidates in about 5 s; other basement cases in the rerun gained 5–31 Vastu points, none lost a plan.
+Test: `test_campaign_v2_gaps.py::test_a_single_storey_house_gets_its_parking_basement_under_the_car_lift`.
+
+## F-020 – twins of two different homes (fixed)
+
+**Measured on 60×50 ft west G+1:** each home was validated as an independent house with several floors, so it got the
+separate-entry stair-core lobby meant for flats on each floor; and the ground solve used each home's whole time share,
+so its upper floor was never tried.
+
+**Fix:**
+- `requirements.py`: a home of a twin keeps its inside staircase (no common lobby), via a context flag set while
+  validating each home.
+- `generator.py`: the ground floor of a multi-storey building may use at most half of the time left once it has usual
+  layouts (`GROUND_TIME_SHARE = 0.5`); the batches it skips are counted as `SKIPPED_TIME_SHARE`.
+
+**Result:** 60×50 W: no plan → 2 valid plans (about 85–90 s). 40×60 E twin 65 s → 50 s (Vastu 70.6 → 73.8); 50×40 N
+153 s → 82 s (80.0 → 78.3); 35×50 S still correctly reported as not fitting. Tests: `test_campaign_v2_gaps.py` (2).
+
+**Rerun of 230 stratified cases (twins, basements, slow multi-storey) against campaign v2:** 2 FAIL → PARTIAL, PASS and
+PARTIAL otherwise unchanged; mean Vastu +0.59 (13 better by 5+, 5 worse); master bedroom exact 67.3 → 71.0%, entrance
+24.8 → 23.0%, kitchen 58.3 → 57.3%. Three cases timed out: each was rerun alone on this machine (slower than the campaign
+host) with the unchanged engine and gave the same result (75×22 E G+1 and 76×26 S triplex time out on both at 300 s;
+56×22 S triplex 292 s on both). The rerun's runtimes (p50 29 → 40 s) were taken with 2 workers on a busier, slower machine and are not a
+like-for-like comparison. Evidence: `evidence/product-fixes-2/f019_f020_rerun_*`.
+
+## F-021 – remaining wide, shallow stilt + lift and triplex cases (measured; open)
+
+Seven cases still have no plan (e.g. 80×24 ft triplex, 73×28 ft stilt + lift). Measured: the pinned stilt core leaves
+about 1.7 m behind the staircase on a 7.6 m-deep floor; two parking lanes plus a passage need more than 7.6 m; a
+full-length passage breaks the passage proportion limit. With the staircase left free and only the lift pinned the upper floor
+plans, so the next step is to plan the upper floor first and fit the stilt floor to its core. Two attempts (a
+core-block arrangement and a lane-aware cut round the core) gave no plan and were reverted.
 
 ## Not changed, by design
 

@@ -6,6 +6,7 @@ generator's own bookkeeping, so a plan that the generator believes is fine but i
 """
 from __future__ import annotations
 
+import re
 from collections import defaultdict, deque
 
 from app.domain.footprint import COMMON, unit_of
@@ -138,7 +139,7 @@ def check_candidate(cand, norm, case: dict) -> list[tuple[str, bool, str]]:
     if lifts:
         pos = defaultdict(set)
         for lv, r in lifts:
-            pos[r.id.split("_", 1)[-1]].add((round(r.rect.x), round(r.rect.y), round(r.rect.w), round(r.rect.h)))
+            pos[re.sub(r"(^|_)f-?\d+_", r"\1", r.id)].add((round(r.rect.x), round(r.rect.y), round(r.rect.w), round(r.rect.h)))
         add("lift_alignment", all(len(v) == 1 for v in pos.values()), f"{dict((k, len(v)) for k, v in pos.items())}")
         nodoor = [f"{f.level}:{r.id}" for f in plan.floors for r in f.rooms if r.type == "lift"
                   and not any(r.id in o.rooms for o in f.openings if o.kind in ("door", "opening"))]
@@ -178,9 +179,11 @@ def check_candidate(cand, norm, case: dict) -> list[tuple[str, bool, str]]:
         need = 2 if twin_like(plan) else 1
         add("main_door", len(doors) >= need, f"{len(doors)} main doors")
         bad_side = []
+        # a door reached by a recorded side walkway (preferences.side_path_entrance, F-016) faces that walkway
+        walk = [e.direction for e in (plan.plot.context.entrances if plan.plot.context else []) if e.via == "side_path"]
         for d in doors:
             wall = next((w for w in g.walls if w.id == d.wall_id), None)
-            ok_side = wall is not None and (wall.exterior_direction in ([plan.plot.road_side] + list(plan.plot.road_sides))
+            ok_side = wall is not None and (wall.exterior_direction in ([plan.plot.road_side] + list(plan.plot.road_sides) + walk)
                                             or porch_side(g, plan, wall) == plan.plot.road_side)
             if not ok_side:
                 bad_side.append(f"{d.id}@{getattr(wall, 'exterior_direction', None)}")
