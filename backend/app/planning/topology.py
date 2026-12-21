@@ -890,6 +890,39 @@ def _basement_row_family(rooms: list[RoomInstance], wall: WallSpec) -> list[Layo
     return out
 
 
+def _basement_under_car_family(rooms: list[RoomInstance], wall: WallSpec) -> list[LayoutVariant]:
+    """A parking basement under a house whose ground floor keeps its staircase inside the home, right behind the
+    car-lift parking (a single-storey house: no stair core with a lobby of its own). The basement's stairs stand
+    under the ground floor's, so they touch one side wall only, with the car bays in front of them: the cars across
+    the road front (the lift's bay and the other one beside it), the staircase behind the lift's bay, and behind or
+    beside it the basement's hall and an open area, so a car can still drive from the front bays to the rear one.
+        +----------------------+          +----------------------+
+        |  hall  |  open area  |          |   hall / open area   |
+        | stairs |             |          | stairs |    hall     |
+        | car (lift) | parking |          | car (lift) | parking |
+        +----------------------+          +----------------------+
+    (mirroring puts the lift's bay in the other front corner)."""
+    parkings = [r for r in rooms if r.type == "parking"]
+    lobby = next((r for r in rooms if r.type == "lobby"), None)
+    core = next((g for g in _groups(rooms, set(), wall) if rooms_type(rooms, g.ids[0]) == "staircase"), None)
+    if len(parkings) < 2 or lobby is None or core is None or core.kind == "lobbycore":
+        return []
+    used = set(core.ids) | {r.id for r in parkings} | {lobby.id}
+    if any(r.id not in used for r in rooms):
+        return []  # (stores, a theatre: the usual stilt-like arrangements place them)
+    car, other = Leaf(parkings[0].id), [Leaf(r.id) for r in parkings[1:]]
+    front = split("u", [car] + other)
+    S, L = _group_node(core, False), Leaf(lobby.id)
+    open_area = auto_room(parkings[0].level, "parking", "Parking (behind core)", parkings[0].unit)
+    O = Leaf(open_area.id)
+    out = []
+    for rear in (split("u", [split("v", [S, L]), O]),  # the hall behind the stairs, the open area beside them
+                 split("u", [split("v", [S, O]), L]),  # the open area behind the stairs, the hall beside them
+                 split("v", [split("u", [S, L]), O])):  # the hall beside the stairs, the open area behind both
+        out.append(LayoutVariant(split("v", [front, rear]), "stilt", [open_area]))
+    return out
+
+
 STILT_PORCH = "stilt-porch"  # a narrow stilt floor: the car in front, the core behind it entered from the parking
 PORCH_MAX = 48  # car-porch arrangements tried on a narrow plot, after the usual ones
 # only this narrow a footprint (about 23 ft) is entered from its car porch: a wider one has the room for the car
@@ -1499,7 +1532,7 @@ def enumerate_layouts(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_
         if use == "parking" else _enumerate(rooms, level, fp_w_mm, fp_d_mm, wall, vastu, seeds)
     if level < 0 and use != "parking" and any(r.type == "parking" for r in rooms):
         # basement parking: laid out like a stilt floor (the stair core in a column, the cars beside it)
-        families = {"stilt": _stilt_family(rooms, wall), BASEMENT_DOOR_FAMILY: _basement_row_family(rooms, wall), **families}
+        families = {"stilt": _stilt_family(rooms, wall) + _basement_under_car_family(rooms, wall), BASEMENT_DOOR_FAMILY: _basement_row_family(rooms, wall), **families}
 
     def interleave(fams: dict[str, list[LayoutVariant]]) -> list[LayoutVariant]:
         # interleave families so a cap keeps diversity

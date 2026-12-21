@@ -119,6 +119,7 @@ MAX_GRID_UNITS = 600
 # stop searching ground-floor arrangements once this many valid layouts exist
 GROUND_ENOUGH_SINGLE = 48
 GROUND_ENOUGH_MULTI = 120
+GROUND_TIME_SHARE = 0.5  # the most of the time left a ground floor of several storeys takes once it has layouts
 # floors fitted around a staircase chosen by another floor (upper-led fallback) need only a few layouts each
 PINNED_ENOUGH = 12
 # upper floors solved around a ground-floor staircase: enough good layouts to pick the best-aligned one
@@ -1067,6 +1068,12 @@ class LayoutGenerator:
         # Early stop is checked between fixed-size batches, never mid-batch, so which arrangements are solved
         # does not depend on thread timing or the number of workers: same request, same plans, on any server.
         batches = [jobs[i:i + SOLVE_BATCH] for i in range(0, len(jobs), SOLVE_BATCH)]
+        # the ground floor of several storeys leaves the floors above their turn: once it has layouts of its own (not only
+        # the door or anchor-first ones, which never stand alone, F-013), it stops at half the time left. Only a tight
+        # budget (one home of a twin pair, a search late in its job) ever reaches this: with the usual time it has its
+        # GROUND_ENOUGH_MULTI layouts long before, so the same request still gives the same plans
+        ground_stop = (time.monotonic() + GROUND_TIME_SHARE * max(0.0, self.deadline - time.monotonic())
+                       if level == 0 and n_floors > 1 and not fixed and enough is not None else None)
         with ThreadPoolExecutor(max_workers=max(1, self.s.generation_workers)) as pool:
             for bi, batch in enumerate(batches):
                 # On a single-floor priority brief, spend up to two more batches looking for a
@@ -1077,6 +1084,10 @@ class LayoutGenerator:
                                   and time.monotonic() < self.deadline)
                 if enough is not None and found[0] >= enough and not keep_searching:
                     st.solver["SKIPPED_ENOUGH"] += sum(len(b) for b in batches[bi:])
+                    break
+                if (ground_stop is not None and time.monotonic() > ground_stop
+                        and any(c.variant.family not in DOOR_FAMILIES and c.variant.family != ANCHOR_FAMILY for c in out)):
+                    st.solver["SKIPPED_TIME_SHARE"] += sum(len(b) for b in batches[bi:])
                     break
                 results = list(pool.map(run, batch))
                 self._accept(results, level, n_floors, fixed, st, out, found)
@@ -1155,6 +1166,11 @@ class LayoutGenerator:
         if not ranks_by_anchors(load_profile(prefs.vastu_profile)):
             return []
         if len({unit_of(r.unit) for r in rooms} - {COMMON}) > 1:
+            return []
+        if "corridor" in self.context.sides.values():
+            # one flat of an apartment building (planning/apartment.py): the flat is solved once and mirrored for the
+            # other end of the corridor, so corners chosen for its anchors are the wrong ones in the mirror; the
+            # building is graded flat by flat after placing them, and the anchor-first flats crowded out better ones
             return []
         seeds = (self.frame.world_direction("front"), self.frame.world_direction("left"), prefs.vastu_profile)
         variants = anchor_variants(rooms, level, self.wfp, self.wall, seeds)
@@ -1587,8 +1603,39 @@ class LayoutGenerator:
         for c in out.candidates:
             c.trace = explain(c, self.explored)
         out = self._with_held(out, held)
+        anchored: list[Candidate] = []
+        if self._anchor_only(out.candidates) and self._fallbacks and not self.free_place:
+            # only anchor-first houses, and they miss an anchor: like the door arrangements they come on top of the
+            # usual ones, never in their place, so the retries below still run (on narrow plots the compact room sizes
+            # often find every anchor exact, with larger bedrooms) and the best of both is kept
+            anchored, out = out.candidates, self._without_candidates(out)
         if out.candidates or not self._fallbacks or self.free_place:
             return out
+        return self._with_anchored(self._fallback_chain(out), anchored)
+
+    def _anchor_only(self, cands: list[Candidate]) -> bool:
+        """Every house is built on an anchor-first ground floor (planning/anchor_family.py) and each misses a critical
+        anchor it could meet (a compromise or not met): the usual arrangements found nothing at these sizes."""
+        return bool(cands) and all(c.plan.generator.family == ANCHOR_FAMILY for c in cands) and all(
+            c.vastu.anchors is not None and c.vastu.anchors.violations > 0 for c in cands)  # (an unreachable one is no miss)
+
+    def _without_candidates(self, out: GenerationOutcome) -> GenerationOutcome:
+        """``out`` as the usual arrangements left it: no house, with the report of why (for the retries' wording)."""
+        floors_req = {f.level: list(f.rooms) for f in self.req.floors}
+        return dataclasses.replace(out, candidates=[], infeasibility=self._infeasibility(floors_req))
+
+    def _with_anchored(self, out: GenerationOutcome, anchored: list[Candidate]) -> GenerationOutcome:
+        """The held anchor-first houses beside what the retries planned; ranked together (select_final), alone when
+        nothing else planned."""
+        if not anchored:
+            return out
+        if not out.candidates:
+            return dataclasses.replace(out, candidates=anchored, infeasibility=None)
+        return dataclasses.replace(out, candidates=select_final(out.candidates + anchored, self.s.max_candidates))
+
+    def _fallback_chain(self, out: GenerationOutcome) -> GenerationOutcome:
+        """The retries after the whole plot's own search planned nothing (``out``): a rectangular house, a compact or
+        inside staircase, compact room sizes, a closed kitchen, the wide and the turned-core searches."""
         # an irregular plot whose shape no arrangement could follow: the house in the largest rectangle, as before
         rect = rect_footprint(self.req)
         if rect is not None:

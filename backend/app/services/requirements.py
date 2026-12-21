@@ -8,6 +8,7 @@ dimensions, unit, orientation or per-floor rooms always produce a question.
 from __future__ import annotations
 
 from collections import Counter
+from contextvars import ContextVar
 
 from app.core.errors import ErrorCode
 from app.domain.catalog import BASEMENT_PARKING_ID, CAR_LIFT_MM, CATALOG
@@ -219,7 +220,11 @@ def validate_requirements(inp: RequirementsInput) -> RequirementsValidation:
         label = f"Home {u.id.upper()}"
         sub = inp.model_copy(update={"units": [], "floors": u.floors,
                                      "building": inp.building.model_copy(update={"house_type": "independent"})})
-        v = homes[u.id] = _validate_one(sub)
+        token = _TWIN_HOME.set(True)
+        try:
+            v = homes[u.id] = _validate_one(sub)
+        finally:
+            _TWIN_HOME.reset(token)
         for f in v.findings:
             if f.category == "program":  # the plot, road and site are the twin's own, checked once above
                 findings.append(f.model_copy(update={"message": f"{label}: {f.message}"}))
@@ -814,12 +819,17 @@ def effective_preferences(prefs):
     return prefs if profile == prefs.vastu_profile else prefs.model_copy(update={"vastu_profile": profile})
 
 
+# set while one home of a twin house is checked on its own: every floor of it is that one family's home, joined by
+# its inside staircase, as in the twin house it belongs to (not a building of separate floors round a stair lobby)
+_TWIN_HOME: ContextVar[bool] = ContextVar("twin_home", default=False)
+
+
 def stair_core(inp, floors: int | None) -> bool:
     """Whether the staircase stands in an entrance lobby of its own (the one main door opens into it, and each floor's
     home is entered from its landing): an independent or stilt house of several floors. Not when a room is double
     height: its void joins the ground floor to the one above, so they are one home, planned as a duplex with its
-    staircase inside."""
-    one_home = any(r.double_height for f in inp.floors for r in f.rooms)
+    staircase inside. Nor for one home of a twin house (one family's house over its floors)."""
+    one_home = any(r.double_height for f in inp.floors for r in f.rooms) or _TWIN_HOME.get()
     return separate_entry(inp.building.house_type, floors) and not one_home
 
 
