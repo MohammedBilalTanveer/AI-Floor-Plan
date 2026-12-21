@@ -27,6 +27,7 @@ Evidence files are in `evidence/`.
 | F-019 | Low | **Fixed** (product-fixes-2) | A single-storey house with basement parking under a car lift (30×50 ft north) found no plan. |
 | F-020 | Medium | **Fixed** (product-fixes-2) | Twins of two different homes, G+1 (60×50 ft west): no plan; each home got a common stair lobby and its ground floor used the whole time limit. |
 | F-021 | Low | **Measured; open** | 7 wide, shallow plots (23–28 ft deep) with stilt parking and a lift, or a triplex, still find no plan. |
+| F-022 | Medium | **Measured; open** | Spare floor area piles into service rooms: 15 of 48 sampled valid plans have a bathroom, kitchen, lobby, store or pooja room more than 2.5× its target (e.g. 1.9 × 5.2 m baths, a 37 m² kitchen). |
 
 ## F-003 – identical twin with a lift (fixed)
 
@@ -437,6 +438,55 @@ about 1.7 m behind the staircase on a 7.6 m-deep floor; two parking lanes plus a
 full-length passage breaks the passage proportion limit. With the staircase left free and only the lift pinned the upper floor
 plans, so the next step is to plan the upper floor first and fit the stilt floor to its core. Two attempts (a
 core-block arrangement and a lane-aware cut round the core) gave no plan and were reverted.
+
+## F-021 – second attempt (product-fixes-3, not kept)
+
+**80×25 ft north stilt + lift, G+1 (`B-PARK-…-PK10/PK11-…`).** Traced: on the 7.6 m-deep floor the first floor is only
+ever planned with its lift in front of the staircase in a column in the middle of the floor, and only in the wider
+search with the staircase inside the home (`stair_inside`, `compact_stair`). The stilt floor had no arrangement with its
+core away from a side wall and its lobby beside the lift and stairs, so `_upper_led` found no ground floor under it.
+
+- Tried: a stilt arrangement with the lobby the full length of a lift-over-stairs column in the middle of the parking,
+  open floor behind it sized as the second parking area, used only on a floor pinned to a core above (`pinned_only`).
+- Result: both 80×25 cases planned (2 valid plans; 163 s and 296 s). The **ground floor is sound** (core mid-front,
+  lobby beside it, parking on both sides), but the **first floor is not**: it fits only with the size limits relaxed,
+  giving a 22 × 12 ft common bathroom and a 23 ft kitchen (`evidence/product-fixes-3/f021_trial_80x25_*.png`). It passes
+  validation, but it is not an accurate plan, so the change was **reverted**.
+- **G+2 stilt + lift on 23 ft (7.0 m) deep plots:** the first floor finds no layout at all with the lift in front of the
+  stairs (lift + flight + a bedroom row need more than 7.0 m). With the lift beside the stairs it plans (12 layouts),
+  but only by stretching the lift shaft to about 4.4 × 3.5 m, and the stilt floor still could not match it. Not kept.
+- A first version of the stilt arrangement, tried in every search, turned a 62×23 ft case from an explained "does not
+  fit" (254 s) into a timeout (302 s); limiting it to pinned floors removed that cost. Recorded so it is not repeated.
+
+**Next step (not done):** a linear arrangement family for wide, shallow upper floors (one row of rooms on a front or
+rear passage, the core in line with them), sized under the strict caps, so the floor above a stilt has sensible layouts
+for the parking floor to follow.
+
+## F-022 – spare floor area piling into service rooms (measured; open)
+
+Found while checking the F-021 trial. 48 valid plans sampled from campaign v2 (4 per house-type group, seed 7) were
+regenerated and every bathroom, toilet, kitchen, store, utility, pooja room, lobby and lift compared with its target
+area: **15 plans** have at least one more than 2.5 times its target (37 bathrooms, 14 kitchens, 8 lobbies, 5 stores,
+2 pooja rooms, counting both candidates). Examples: `B-SETBK-…40x60-E-IND-G+1…` first floor: two 1.93 × 5.18 m baths
+beside 6.38 × 5.18 m bedrooms; `B-G5-…40x60-E-FPF-G+5…`: a 9.0 × 4.1 m (37 m²) kitchen. Evidence:
+`evidence/product-fixes-3/oversize_sample48.jsonl`.
+
+**Why (measured on the 40×60 G+1 case):** the upper floor holds only a lounge and two bedroom suites on a 13 m-deep
+footprint, and its arrangement has no open terrace; the rear row's depth is shared by each bedroom and its bath, so the
+bath takes the row's full 5.18 m. Strict caps limit a bath's area (10 m²), not its length, and the relaxed retry lifts
+every cap. Two changes were tried on this case and **not kept**:
+
+| Trial | First floor of 40×60 E G+1 |
+|---|---|
+| Before | baths 1.93 × 5.18 m beside 6.38 × 5.18 m bedrooms |
+| Soft cost on a bath's / kitchen's length beyond 3.0 m / 4.8 m | unchanged (the only other place for the depth is an already oversized lounge) |
+| Growth cap (2.0× halls, 1.6× rooms) on any upper floor over 2× its rooms' target areas | baths 5.64 × 1.91 m, and the slack moves into a 2.67 × 10.36 m passage |
+
+Both show the same cause: the arrangement has nowhere sensible for the spare floor to go.
+
+**Next step (not done):** give upper floors with much spare area an open-terrace leaf in their arrangements (as
+`around_core` and sized houses already do), and keep a size cap on service rooms when caps are relaxed, measured on a
+full campaign rerun so that no plan that exists today is lost.
 
 ## Not changed, by design
 

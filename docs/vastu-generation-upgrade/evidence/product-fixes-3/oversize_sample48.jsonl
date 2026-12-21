@@ -1,0 +1,48 @@
+{"case": "B-PROG-P-30x40-E-IND-G-L0-PK00-B0-SB-UNK-VB-2BHK-OPT", "n": 4, "t": 2.3, "big": []}
+{"case": "B-VASTU-P-30x50-E-IND-G-L0-PK00-B0-SB-UNK-VB-3BHK+PSS", "n": 4, "t": 3.9, "big": []}
+{"case": "A2-DIMX-P-54x53-W-APT-G+3-U2-LA-PKA-B0-SB-UNK-VPP-2BHK", "n": 3, "t": 5.9, "big": []}
+{"case": "A2-DIMX-P-52x32-N-FPF-G+1-L0-PK00-B0-SB-UNK-VPP-2BHK_1BHK", "n": 2, "t": 13.8, "big": [[1, 1, "kitchen", "Kitchen", 8.08, 3.76, 30.4, 8.0]]}
+{"case": "B-LP-P-40x60-N-TRI-G+2-L0-PK00-B0-SB-UNK-VB-3BHK_U-LOUNGE2_U-1BED", "n": 2, "t": 55.9, "big": []}
+{"case": "B-LP-P-40x60-N-IND-G+4-L1-PK00-B0-SB-UNK-VB-3BHK_U-LOUNGE2_U-LOUNGE2_U-LOUNGE2_U-LOUNGE2", "n": 2, "t": 99.1, "big": [[0, 0, "kitchen", "Kitchen", 8.23, 3.76, 30.9, 8.0]]}
+{"case": "B-SETBK-P-30x40-E-IND-G-L0-PK00-B0-SB-TYP-VB-2BHK", "n": 3, "t": 1.6, "big": []}
+{"case": "A2-DIMX-P-60x48-N-TRI-G+2-L0-PK00-B0-SB-UNK-VPP-3BHK_U-LOUNGE2_U-1BED", "n": 2, "t": 41.1, "big": []}
+{"case": "A1-DIM-P-23x53-S-IND-G-L0-PK00-B0-SB-UNK-VPP-2BHK", "n": 4, "t": 4.4, "big": []}
+{"case": "B-LP-P-40x60-N-IND-G+3-L1-PK10-B0-SB-UNK-VB-3BHK_U-LOUNGE2_U-LOUNGE2_U-LOUNGE2", "n": 3, "t": 40.1, "big": []}
+{"case": "B-G5-P-40x60-E-FPF-G+5-L0-PK10-B0-SB-UNK-VB-2BHK_1BHK_3BHK_2BHK_1BHK_3BHK-boundary", "n": 2, "t": 193.5, "big": [[0, 1, "kitchen", "Kitchen", 8.99, 4.11, 37.0, 8.0], [0, 2, "kitchen", "Kitchen", 5.23, 4.22, 22.1, 8.0], [0, 4, "kitchen", "Kitchen", 8.99, 4.11, 37.0, 8.0], [0, 5, "kitchen", "Kitchen", 5.23, 4.22, 22.1, 8.0], [1, 1, "kitchen", "Kitchen", 8.99, 4.11, 37.0, 8.0], [1, 2, "kitchen", "Kitchen", 5.23, 4.22, 22.1, 8.0], [1, 4, "kitchen", "Kitchen", 8.99, 4.11, 37.0, 8.0], [1, 5, "kitchen", "Kitchen", 5.23, 4.22, 22.1, 8.0]]}
+{"case": "A2-DIMX-P-58x26-N-TWN-G-L0-PK00-B0-SB-UNK-VPP-2BHK", "n": 3, "t": 5.5, "big": []}
+{"case": "B-PW-P-40x30-W-IND-G-L1-PKA-B0-SB-UNK-VH-3BHK-r40", "n": 2, "t": 25.8, "big": []}
+{"case": "B-VMULTI-P-40x60-N-FPF-G+2-LA-PK10-B0-SB-UNK-V0-2BHK_1BHK_3BHK", "n": 2, "t": 42.1, "big": [[0, 0, "lobby", "Entrance Lobby (common)", 3.43, 4.11, 14.1, 4.0], [1, 0, "lobby", "Entrance Lobby (common)", 3.43, 4.11, 14.1, 4.0]]}
+{"case": "A1-DIM-P-22x50-N-IND-G-L0-PK00-B0-SB-UNK-VPP-2BHK", "n": 4, "t": 4.5, "big": []}
+{"case": "B-INTER-P-20x50-E-IND-G-L0-PK11-B0-SB-UNK-VB-2BHK-parking+narrow", "n": 4, "t": 2.7, "big": []}
+{"case": "B-G5-P-40x60-E-STL-G+5-L0-PK10-B0-SB-UNK-VB-STILT-EMPTY_3BHK_U-LOUNGE2_U-LOUNGE2_U-LOUNGE2_U-LOUNGE2-boundary", "n": 1, "t": 182.1, "big": [[0, 1, "kitchen", "Kitchen", 7.06, 3.3, 23.3, 8.0]]}
+{"case": "B-TWINU-P-40x60-E-TWN-G-L0-PK00-B0-SB-UNK-VB-3BHK-ATT-3BHK-ATT+2BHK", "n": 3, "t": 14.5, "big": []}
+{"case": "A2-DIMX-P-26x37-W-TRI-G+2-L0-PK00-B0-SB-UNK-VPP-3BHK_U-LOUNGE2_U-1BED", "n": 2, "t": 3.9, "big": []}
+{"case": "A2-DIMX-P-35x44-W-FPF-G+1-L0-PK00-B0-SB-UNK-VPP-2BHK_1BHK", "n": 3, "t": 42.3, "big": [[0, 0, "kitchen", "Kitchen", 6.63, 3.12, 20.7, 8.0]]}
+{"case": "A2-DIMX-P-47x26-E-DUP-G+1-L0-PK10-B0-SB-UNK-VPP-2BHK_U-LOUNGE2", "n": 2, "t": 51.9, "big": []}
+{"case": "B-VMULTI-P-40x60-N-TRI-G+2-LA-PK10-B0-SB-UNK-VPP-3BHK_U-LOUNGE2_U-1BED", "n": 2, "t": 66.8, "big": []}
+{"case": "A2-DIMX-P-29x60-E-TRI-G+2-L0-PK00-B0-SB-UNK-VPP-3BHK_U-LOUNGE2_U-1BED", "n": 2, "t": 28.0, "big": []}
+{"case": "A2-DIMX-P-39x57-N-APT-G+3-U2-LA-PKA-B0-SB-UNK-VPP-2BHK", "n": 3, "t": 9.6, "big": []}
+{"case": "B-VMULTI-P-40x60-E-STL-G+2-LA-PK10-B0-SB-UNK-VPP-STILT-EMPTY_3BHK_U-LOUNGE2", "n": 1, "t": 187.2, "big": [[0, 1, "bathroom", "Master Bath", 3.2, 3.05, 9.8, 3.6], [0, 1, "bathroom", "Common Bath", 3.96, 3.05, 12.1, 3.6], [0, 2, "bathroom", "Bath (Bedroom 1)", 2.24, 6.1, 13.6, 3.6], [0, 2, "bathroom", "Bath (Bedroom 2)", 2.24, 6.1, 13.6, 3.6]]}
+{"case": "B-INTER-P-40x60-E-TRI-G+2-L1-PK10-BBS[BSMT-THEATRE]-SB-UNK-VB-3BHK_U-LOUNGE2_U-1BED-triplex+lift+parking+basement", "n": 3, "t": 39.7, "big": [[0, -1, "store", "Store", 10.01, 4.06, 40.7, 3.0], [0, 0, "bathroom", "Common Bath", 4.98, 1.93, 9.6, 3.6], [0, 1, "bathroom", "Bath (Bedroom 1)", 2.24, 6.1, 13.6, 3.6], [0, 1, "bathroom", "Bath (Bedroom 2)", 2.24, 6.1, 13.6, 3.6], [0, 2, "bathroom", "Bath (Bedroom 1)", 11.18, 3.96, 44.3, 3.6], [1, -1, "store", "Store", 11.33, 4.57, 51.8, 3.0], [1, 1, "bathroom", "Bath (Bedroom 1)", 2.24, 6.1, 13.6, 3.6], [1, 1, "bathroom", "Bath (Bedroom 2)", 2.24, 6.1, 13.6, 3.6], [1, 2, "bathroom", "Bath (Bedroom 1)", 4.22, 12.19, 51.4, 3.6]]}
+{"case": "B-VASTU-P-30x40-N-IND-G-L0-PK00-B0-SB-UNK-VF-2BHK", "n": 6, "t": 5.4, "big": []}
+{"case": "B-PW-P-40x60-S-TWN-G-LA-PK10-B0-SB-UNK-V0-3BHK-r09", "n": 4, "t": 0.5, "big": []}
+{"case": "B-PROG-P-30x40-E-IND-G-L0-PK00-B0-SB-UNK-VB-2BHK+PU", "n": 4, "t": 6.6, "big": [[0, 0, "pooja", "Pooja", 3.66, 1.83, 6.7, 2.5], [1, 0, "pooja", "Pooja", 3.66, 1.83, 6.7, 2.5]]}
+{"case": "B-SETBK-P-40x60-E-IND-G+1-L0-PK10-B0-SB-FR-VB-2BHK_U-LOUNGE2", "n": 4, "t": 39.8, "big": [[0, 1, "bathroom", "Bath (Bedroom 1)", 1.93, 5.18, 10.0, 3.6], [0, 1, "bathroom", "Bath (Bedroom 2)", 1.93, 5.18, 10.0, 3.6], [1, 1, "bathroom", "Bath (Bedroom 1)", 1.93, 5.18, 10.0, 3.6], [1, 1, "bathroom", "Bath (Bedroom 2)", 1.93, 5.18, 10.0, 3.6]]}
+{"case": "B-FLATS-P-25x60-S-FPF-G+1-L0-PK00-B0-SB-UNK-VB-1BHK_2BHK", "n": 3, "t": 7.9, "big": [[1, 0, "bathroom", "Common Bath", 4.88, 1.93, 9.4, 3.6]]}
+{"case": "B-FLATS-P-30x50-E-FPF-G+2-L0-PK00-B0-SB-UNK-VB-2BHK_1BHK_3BHK", "n": 4, "t": 71.2, "big": []}
+{"case": "A2-DIMX-P-30x32-S-STL-G+2-L1-PK11-B0-SB-UNK-VPP-STILT-EMPTY_2BHK_U-LOUNGE2", "n": 2, "t": 33.6, "big": []}
+{"case": "A2-DIMX-P-64x40-N-FPF-G+1-L0-PK00-B0-SB-UNK-VPP-2BHK_1BHK", "n": 2, "t": 13.7, "big": []}
+{"case": "B-INTER-P-30x50-E-IND-G+3-L1-PK11-B0-SB-UNK-VB-2BHK_U-LOUNGE2_U-LOUNGE2_U-1BED-lift+parking+g3", "n": 2, "t": 5.6, "big": []}
+{"case": "B-SETBK-P-25x50-E-IND-G-L0-PK00-B0-SB-FR-VB-2BHK", "n": 4, "t": 1.8, "big": []}
+{"case": "A2-DIMX-P-58x33-W-TWN-G-L0-PK00-B0-SB-UNK-VPP-2BHK", "n": 4, "t": 38.4, "big": []}
+{"case": "B-G5-P-40x60-E-IND-G+5-L0-PK10-B0-SB-UNK-VB-3BHK_U-LOUNGE2_U-LOUNGE2_U-LOUNGE2_U-LOUNGE2_U-LOUNGE2-boundary", "n": 2, "t": 75.7, "big": [[0, 1, "bathroom", "Bath (Bedroom 1)", 2.24, 6.1, 13.6, 3.6], [0, 1, "bathroom", "Bath (Bedroom 2)", 2.24, 6.1, 13.6, 3.6], [0, 2, "bathroom", "Bath (Bedroom 1)", 2.24, 6.1, 13.6, 3.6], [0, 2, "bathroom", "Bath (Bedroom 2)", 2.24, 6.1, 13.6, 3.6], [0, 3, "bathroom", "Bath (Bedroom 1)", 2.24, 6.1, 13.6, 3.6], [0, 3, "bathroom", "Bath (Bedroom 2)", 2.24, 6.1, 13.6, 3.6], [0, 4, "bathroom", "Bath (Bedroom 1)", 2.24, 6.1, 13.6, 3.6], [0, 4, "bathroom", "Bath (Bedroom 2)", 2.24, 6.1, 13.6, 3.6], [0, 5, "bathroom", "Bath (Bedroom 1)", 2.24, 6.1, 13.6, 3.6], [0, 5, "bathroom", "Bath (Bedroom 2)", 2.24, 6.1, 13.6, 3.6], [1, 1, "bathroom", "Bath (Bedroom 1)", 2.24, 6.1, 13.6, 3.6], [1, 1, "bathroom", "Bath (Bedroom 2)", 2.24, 6.1, 13.6, 3.6], [1, 2, "bathroom", "Bath (Bedroom 1)", 2.24, 6.1, 13.6, 3.6], [1, 2, "bathroom", "Bath (Bedroom 2)", 2.24, 6.1, 13.6, 3.6], [1, 3, "bathroom", "Bath (Bedroom 1)", 2.24, 6.1, 13.6, 3.6], [1, 3, "bathroom", "Bath (Bedroom 2)", 2.24, 6.1, 13.6, 3.6], [1, 4, "bathroom", "Bath (Bedroom 1)", 2.24, 6.1, 13.6, 3.6], [1, 4, "bathroom", "Bath (Bedroom 2)", 2.24, 6.1, 13.6, 3.6], [1, 5, "bathroom", "Bath (Bedroom 1)", 2.24, 6.1, 13.6, 3.6], [1, 5, "bathroom", "Bath (Bedroom 2)", 2.24, 6.1, 13.6, 3.6]]}
+{"case": "B-SETBK-P-40x60-E-IND-G-L0-PK10-B0-SB-0-VB-2BHK", "n": 4, "t": 13.9, "big": []}
+{"case": "A2-DIMX-P-71x36-W-STL-G+2-L1-PK11-B0-SB-UNK-VPP-STILT-EMPTY_2BHK_U-LOUNGE2", "n": 1, "t": 20.1, "big": []}
+{"case": "A2-DIMX-P-31x49-N-STL-G+2-L1-PK11-B0-SB-UNK-VPP-STILT-EMPTY_2BHK_U-LOUNGE2", "n": 3, "t": 20.0, "big": []}
+{"case": "B-VASTU-P-30x50-W-IND-G-L0-PK00-B0-SB-UNK-VH-3BHK+PSS", "n": 2, "t": 20.7, "big": [[0, 0, "store", "Store", 3.51, 2.74, 9.6, 3.0]]}
+{"case": "B-BSMT-P-40x60-E-STL-G+2-L0-PKA-BBS[BSMT-THEATRE]-SB-UNK-VB-STILT-EMPTY_3BHK_U-LOUNGE2", "n": 2, "t": 286.3, "big": [[0, -1, "store", "Store", 10.77, 4.37, 47.1, 3.0], [0, -1, "lobby", "Stair Lobby", 3.1, 3.35, 10.4, 4.0], [0, 0, "lobby", "Entrance Lobby", 3.1, 3.35, 10.4, 4.0], [0, 1, "kitchen", "Kitchen", 3.1, 6.55, 20.3, 8.0], [0, 1, "lobby", "Stair Lobby", 3.25, 3.2, 10.4, 4.0], [1, -1, "store", "Store", 10.77, 4.37, 47.1, 3.0], [1, -1, "lobby", "Stair Lobby", 3.1, 3.35, 10.4, 4.0], [1, 0, "lobby", "Entrance Lobby", 3.1, 3.35, 10.4, 4.0], [1, 1, "kitchen", "Kitchen", 3.1, 6.55, 20.3, 8.0], [1, 1, "lobby", "Stair Lobby", 3.25, 3.2, 10.4, 4.0]]}
+{"case": "B-PROG-P-40x60-N-IND-G-L0-PK00-B0-SB-UNK-VB-2BHK-LOUNGE", "n": 2, "t": 3.9, "big": []}
+{"case": "B-TWINU-P-50x40-N-TWN-G-L0-PK00-B0-SB-UNK-VB-3BHK-3BHK+1BHK", "n": 4, "t": 56.5, "big": []}
+{"case": "B-TWINU-P-40x60-E-TWN-G-L0-PK00-B0-SB-UNK-VB-3BHK-3BHK+1BHK", "n": 4, "t": 13.3, "big": []}
+{"case": "B-ROAD-P-30x40-X+SE-IND-G+1-L0-PK00-B0-SB-UNK-VH-2BHK_U-LOUNGE2-facing-free", "n": 4, "t": 34.6, "big": [[0, 1, "bathroom", "Bath (Bedroom 1)", 5.18, 1.75, 9.1, 3.6]]}
+{"case": "B-G5-P-40x60-E-STL-G+5-L1-PK10-B0-SB-UNK-VB-STILT-EMPTY_3BHK_U-LOUNGE2_U-LOUNGE2_U-LOUNGE2_U-LOUNGE2-boundary", "n": 1, "t": 103.3, "big": []}
