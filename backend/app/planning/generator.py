@@ -1474,7 +1474,8 @@ class LayoutGenerator:
         if outer:
             # (F-022) a bath or kitchen stretched along a roomy floor cut back, the rest a store; kept only where no
             # worse. Once, on the options returned (never inside the searches a run makes, nor on their time)
-            out.candidates = [trim_candidate(c, self.grid) for c in out.candidates]
+            grids = tuple(dict.fromkeys((self.grid, solver_grid_mm(self.req.unit))))
+            out.candidates = [trim_candidate(c, grids) for c in out.candidates]
         return out
 
     def _run_once(self) -> GenerationOutcome:

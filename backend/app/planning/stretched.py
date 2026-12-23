@@ -1,12 +1,14 @@
-"""F-022: a bathroom or kitchen stretched along a whole row of a roomy floor.
+"""F-022: a bathroom, kitchen, pooja room or lobby stretched along a whole row of a roomy floor.
 
-On a big floor with few rooms the sizing gives the spare area to whichever room spans the row, often a bath or the
-kitchen (a 1.9 x 5.2 m bath beside a 6.4 x 5.2 m bedroom, a 37 m2 kitchen). Here such a room is cut back to a usual
-size and the rest of its cell becomes a store: a dressing / store area off the bedroom of an attached bath, a pantry
-off the kitchen, a store off the hall (or the bedroom) beside a common bath.
+On a big floor with few rooms the sizing gives the spare area to whichever room spans the row, often a bath, the
+kitchen, the pooja room or a lobby (a 1.9 x 5.2 m bath beside a 6.4 x 5.2 m bedroom, a 37 m2 kitchen, a 4.8 x 2.3 m
+pooja room). Here such a room is cut back to a usual size and the rest of its cell either joins a room beside it
+(a living, dining, lounge, bedroom or study of the same home, when the two make a rectangle) or becomes a store: a
+dressing / store area off the bedroom of an attached bath, a pantry off the kitchen, a store off the lobby, a store
+off the hall beside a common bath or pooja room (else off the bath's bedroom, or the pooja room's own Pooja Store).
 
 Applied to finished candidates, floor by floor: the floor is rebuilt (walls, doors, windows), the whole plan is
-validated again and scored again. Of the ways to cut a room (either end kept) the best-scoring one is kept, and
+validated again and scored again. Of the ways to cut a room (either side, either end kept) the best-scoring one is kept, and
 only when the plan stays valid with no new strict Vastu break, no exact anchor lost, no new major layout flaw, the
 Vastu score not lower and the total at most TOTAL_TOL lower. Otherwise the candidate is kept exactly as planned, so
 no layout is ever lost to it, and the order of the options is not changed.
@@ -15,7 +17,7 @@ from __future__ import annotations
 
 import math
 
-from app.domain.catalog import access_from
+from app.domain.catalog import CATALOG, access_from
 from app.domain.findings import Candidate
 from app.domain.footprint import unit_of
 from app.domain.geometry import Rect
@@ -31,15 +33,25 @@ from app.validation.validator import validate_plan
 
 Cell = tuple[int, int, int, int]  # x, y, w, h in grid units from the footprint's corner
 
-STRETCH_LONG_MM = {"bathroom": 3000.0, "kitchen": 4200.0}  # a room longer than this (wall centre lines) ...
-STRETCH_AREA_FACTOR = 1.8  # ... and larger than this many times its target area is cut back
-STRETCH_KEEP_FACTOR = 1.25  # to this many times its target area (and at least its own minimums)
+# a room of these types longer than this (wall centre lines) ...
+STRETCH_LONG_MM = {"bathroom": 3000.0, "kitchen": 4200.0, "pooja": 2400.0, "lobby": 2700.0}
+# ... and larger than this many times its target area is cut back (a lobby's cap allows twice its target: it is cut
+# only beyond 2.5 times, a 10 m2 hall where 4 m2 is asked for)
+STRETCH_AREA_FACTOR = {"bathroom": 1.8, "kitchen": 1.8, "pooja": 1.8, "lobby": 2.5}
+# to this many times its target area (and at least its own minimums)
+STRETCH_KEEP_FACTOR = {"bathroom": 1.25, "kitchen": 1.25, "pooja": 1.25, "lobby": 1.5}
+# who a store cut off each type opens off: the room's own bedroom ("attached"), the room itself ("self"), or a hall
+# beside it ("hall"); a hall-less common bath's may open off the bedroom it backs onto
+STORE_OPENS_OFF = {"bathroom": "attached", "kitchen": "self", "pooja": "hall", "lobby": "self"}
+# rooms the cut piece may join instead, when the two make a rectangle: the spare area goes to a room that can use it
+ABSORB_TYPES = frozenset({"living", "dining", "family_lounge", "bedroom", "study"})
 STRETCH_STORE_MIN_MM = 1200.0  # the cut piece is at least this long (wall centre lines), or nothing is cut
 STRETCH_STORE_MIN_M2 = 2.0
 STRETCH_STORE_CLEAR = (900.0, 1.5)  # the store's own minimums, inside its walls (mm, m2)
 # nor more than this: a cut leaving a store larger than a small room would only move the spare area into the store
 STRETCH_STORE_MAX_M2 = 12.0
 STRETCH_DOOR_MM = 900.0  # a shared edge at least this long can take a door
+STRETCH_WALL_MM = 250.0  # a room's centre-line size over its clear size (a wall's thickness, with rounding)
 STRETCH_STORE_SUFFIX = "_st"  # id of the store cut off room <id>
 SCORE_TOL = 0.05  # rounding noise allowed when comparing Vastu scores
 # what the total may lose for a cut: the score sees a stretched bath only through "room size fit" (its largest
@@ -58,68 +70,124 @@ def _edge(a: Cell, b: Cell) -> int:
     return 0
 
 
+def _absorbs(cut: Cell, cell: Cell) -> Cell | None:
+    """The rectangle ``cut`` and ``cell`` make together, or None when they do not make one."""
+    cx, cy, cw, ch = cut
+    x, y, w, h = cell
+    if cy == y and ch == h and (x + w == cx or cx + cw == x):
+        return (min(x, cx), y, w + cw, h)
+    if cx == x and cw == w and (y + h == cy or cy + ch == y):
+        return (x, min(y, cy), w, h + ch)
+    return None
+
+
 def trim_options(rooms: list[RoomInstance], rects: dict[str, Cell], W: int, D: int, grid: float,
                  ) -> list[tuple[str, list[RoomInstance], dict[str, Cell]]]:
-    """Each way of cutting back one stretched bathroom or kitchen of the floor (either end kept): (room id, the floor's
-    rooms, its cells). Empty when none is stretched or none can be cut (see the module)."""
+    """Each way of cutting back one stretched bathroom, kitchen, pooja room or lobby of the floor (either end kept, the
+    rest a store or joined to a room beside it): (room id, the floor's rooms, its cells). Empty when none is stretched
+    or none can be cut (see the module)."""
     by_id = {r.id: r for r in rooms}
     door = math.ceil(STRETCH_DOOR_MM / grid - 1e-9)
+    voided = {r.above for r in rooms if r.above}  # rooms open to the floor above keep their outline
     out = []
     for r in rooms:
         if r.type not in STRETCH_LONG_MM or r.id not in rects or r.id + STRETCH_STORE_SUFFIX in by_id:
             continue
         x, y, w, h = rects[r.id]
-        along_x = w >= h
-        long_u, short_u = (w, h) if along_x else (h, w)
-        long_mm, short_mm = long_u * grid, short_u * grid
-        if long_mm <= STRETCH_LONG_MM[r.type] or long_mm * short_mm / 1e6 <= STRETCH_AREA_FACTOR * r.spec.target_area_m2:
+        if w * h * grid * grid / 1e6 <= STRETCH_AREA_FACTOR[r.type] * r.spec.target_area_m2:
             continue
-        keep_mm = max(r.spec.min_long_mm, r.spec.min_area_m2 * 1e6 / short_mm,
-                      STRETCH_KEEP_FACTOR * r.spec.target_area_m2 * 1e6 / short_mm)
-        keep_u = math.ceil(keep_mm / grid - 1e-9)
-        cut_u = long_u - keep_u
-        store_m2 = cut_u * short_u * grid * grid / 1e6
-        if cut_u * grid < STRETCH_STORE_MIN_MM or not STRETCH_STORE_MIN_M2 <= store_m2 <= STRETCH_STORE_MAX_M2:
+        for along_x in (True, False):  # cut along either side that is long enough
+            out += _cuts(r, along_x, rooms, by_id, rects, W, D, grid, door, voided)
+    return out
+
+
+def _cuts(r: RoomInstance, along_x: bool, rooms: list[RoomInstance], by_id: dict[str, RoomInstance],
+          rects: dict[str, Cell], W: int, D: int, grid: float, door: int, voided: set[str],
+          ) -> list[tuple[str, list[RoomInstance], dict[str, Cell]]]:
+    """The ways to cut ``r`` back along one side (x or y): each end kept, the rest joined to a room or a store."""
+    out: list[tuple[str, list[RoomInstance], dict[str, Cell]]] = []
+    x, y, w, h = rects[r.id]
+    long_u, short_u = (w, h) if along_x else (h, w)
+    long_mm, short_mm = long_u * grid, short_u * grid
+    if long_mm <= STRETCH_LONG_MM[r.type]:
+        return out
+    sp = r.spec
+    # the room's minimum sizes are inside its walls; the cells are measured on the walls' centre lines
+    min_short, min_long = sp.min_short_mm + STRETCH_WALL_MM, sp.min_long_mm + STRETCH_WALL_MM
+    if short_mm < min_short:
+        return out
+    # the side kept: the target-based length, and what the room's own minimum sizes and proportion ask of it
+    keep_mm = max(sp.min_area_m2 * 1e6 / short_mm, STRETCH_KEEP_FACTOR[r.type] * sp.target_area_m2 * 1e6 / short_mm,
+                  min_short, min_long if short_mm < min_long else 0.0, short_mm / sp.max_aspect)
+    keep_u = math.ceil(keep_mm / grid - 1e-9)
+    if keep_u * grid > short_mm * sp.max_aspect:
+        return out
+    cut_u = long_u - keep_u
+    if cut_u * grid < STRETCH_STORE_MIN_MM:
+        return out
+    store_m2 = cut_u * short_u * grid * grid / 1e6
+    mode = STORE_OPENS_OFF[r.type]
+    parent = r.attached_to if mode == "attached" else (r.id if mode == "self" else None)
+    # the room must still be entered as before (a lobby: checked by validating the rebuilt floor)
+    own_parents = None if r.type == "lobby" else ([r.attached_to] if r.attached_to else
+                                                  [k for k, q in by_id.items()
+                                                   if q.type in access_from(r.type, r.id) and k in rects])
+    others = {k: c for k, c in rects.items() if k != r.id}
+    # a room that needs a window or ventilator and had an outside wall keeps one
+    needs_outside = CATALOG[r.type].exterior != "none"
+    outside = lambda c: c[0] == 0 or c[1] == 0 or c[0] + c[2] == W or c[1] + c[3] == D  # noqa: E731
+    tag = f" ({unit_of(r.unit).upper()})" if r.unit and r.name.endswith(f"({unit_of(r.unit).upper()})") else ""
+    for far_end in (True, False):
+        if along_x:
+            kept = (x, y, keep_u, h) if far_end else (x + cut_u, y, keep_u, h)
+            cut = (x + keep_u, y, cut_u, h) if far_end else (x, y, cut_u, h)
+        else:
+            kept = (x, y, w, keep_u) if far_end else (x, y + cut_u, w, keep_u)
+            cut = (x, y + keep_u, w, cut_u) if far_end else (x, y, w, cut_u)
+        if own_parents is not None and not any(_edge(kept, others[p]) >= door for p in own_parents if p in others):
             continue
-        parent = r.attached_to if r.type == "bathroom" else r.id  # who the store opens off (None: decided below)
-        own_parents = [r.attached_to] if r.attached_to else \
-            [k for k, q in by_id.items() if q.type in access_from(r.type, r.id) and k in rects]
-        others = {k: c for k, c in rects.items() if k != r.id}
-        for far_end in (True, False):
-            if along_x:
-                kept = (x, y, keep_u, h) if far_end else (x + cut_u, y, keep_u, h)
-                cut = (x + keep_u, y, cut_u, h) if far_end else (x, y, cut_u, h)
-            else:
-                kept = (x, y, w, keep_u) if far_end else (x, y + cut_u, w, keep_u)
-                cut = (x, y + keep_u, w, cut_u) if far_end else (x, y, w, cut_u)
-            # the room itself must still be entered as before
-            if not any(_edge(kept, others[p]) >= door for p in own_parents if p in others):
+        if needs_outside and outside(rects[r.id]) and not outside(kept):
+            continue
+        # the cut piece joins a room beside it (same home, not open to the floor above)
+        for k, q in by_id.items():
+            if k not in others or q.type not in ABSORB_TYPES or unit_of(q.unit) != unit_of(r.unit) or \
+                    q.double_height or k in voided:
                 continue
-            opens_off, ok = parent, False
-            if parent is not None:
-                ok = _edge(cut, kept) >= door if parent == r.id else \
-                    (parent in others and _edge(cut, others[parent]) >= door)
-            else:  # a common bath's: onto a hall beside it, else (entered only from it) the bedroom it backs onto
-                ok = any(_edge(cut, others[k]) >= door for k, q in by_id.items()
-                         if k in others and q.type in access_from("store", k))
-                if not ok:
-                    opens_off = next((k for k, q in by_id.items() if q.type == "bedroom" and k in others
-                                      and _edge(cut, others[k]) >= door), None)
-                    ok = opens_off is not None
-            # a bath or kitchen that had an outside wall keeps one (its window or ventilator)
-            outside = lambda c: c[0] == 0 or c[1] == 0 or c[0] + c[2] == W or c[1] + c[3] == D  # noqa: E731
-            if not ok or (outside(rects[r.id]) and not outside(kept)):
-                continue
-            name = "Pantry" if r.type == "kitchen" else ("Dress / Store" if r.attached_to else "Store")
-            if r.unit and r.name.endswith(f"({unit_of(r.unit).upper()})"):  # a twin's rooms carry their home's tag
-                name += f" ({unit_of(r.unit).upper()})"
-            spec = snapshot("store").model_copy(update={
-                "min_short_mm": STRETCH_STORE_CLEAR[0], "min_long_mm": STRETCH_STORE_CLEAR[0],
-                "min_area_m2": STRETCH_STORE_CLEAR[1], "max_aspect": 20.0})
-            sid = r.id + STRETCH_STORE_SUFFIX
-            store = RoomInstance(id=sid, type="store", name=name, level=r.level, provenance="inferred", spec=spec,
-                                 unit=r.unit, attached_to=opens_off)
-            out.append((r.id, [*rooms, store], {**rects, r.id: kept, sid: cut}))
+            joined = _absorbs(cut, others[k])
+            if joined is not None:
+                out.append((r.id, list(rooms), {**rects, r.id: kept, k: joined}))
+        # or becomes a store
+        if not STRETCH_STORE_MIN_M2 <= store_m2 <= STRETCH_STORE_MAX_M2:
+            continue
+        opens_off, ok = parent, False
+        if parent is not None:
+            ok = _edge(cut, kept) >= door if parent == r.id else \
+                (parent in others and _edge(cut, others[parent]) >= door)
+        else:  # onto a hall beside it, else (a common bath's, entered only from it) the bedroom it backs onto
+            ok = any(_edge(cut, others[k]) >= door for k, q in by_id.items()
+                     if k in others and q.type in access_from("store", k) and unit_of(q.unit) == unit_of(r.unit))
+            if not ok and r.type != "bathroom":  # a pooja room's: entered only from a hall the room opens off
+                opens_off = next((k for k, q in by_id.items() if k in others and q.type in access_from(r.type, r.id)
+                                  and unit_of(q.unit) == unit_of(r.unit) and _edge(cut, others[k]) >= door), None)
+                ok = opens_off is not None
+            if not ok and r.type == "pooja":  # else a store for the puja things, off the pooja room itself
+                opens_off = r.id
+                ok = _edge(cut, kept) >= door
+            if not ok and r.type == "bathroom":
+                opens_off = next((k for k, q in by_id.items() if q.type == "bedroom" and k in others
+                                  and _edge(cut, others[k]) >= door), None)
+                ok = opens_off is not None
+        if not ok:
+            continue
+        name = {"kitchen": "Pantry", "pooja": "Pooja Store" if opens_off == r.id else "Store",
+                "bathroom": "Dress / Store" if r.attached_to else "Store"}.get(r.type, "Store")
+        spec = snapshot("store").model_copy(update={
+            "min_short_mm": STRETCH_STORE_CLEAR[0], "min_long_mm": STRETCH_STORE_CLEAR[0],
+            "min_area_m2": STRETCH_STORE_CLEAR[1], "max_aspect": 20.0})
+        sid = r.id + STRETCH_STORE_SUFFIX
+        store = RoomInstance(id=sid, type="store", name=name + tag, level=r.level, provenance="inferred",
+                             spec=spec, unit=r.unit, attached_to=opens_off)
+        out.append((r.id, [*rooms, store], {**rects, r.id: kept, sid: cut}))
     return out
 
 
@@ -218,20 +286,23 @@ def _with_floor(c: Candidate, level: int, rooms: list[RoomInstance], cells: dict
     return _rescored(c, plan, prefs)
 
 
-def trim_candidate(c: Candidate, grid: float) -> Candidate:
-    """``c`` with its stretched baths and kitchens cut back where that keeps the plan valid and no worse (else ``c``).
-    Room by room: of the ways to cut it (either end kept), the best-scoring one that is no worse is kept."""
+def trim_candidate(c: Candidate, grids: tuple[float, ...]) -> Candidate:
+    """``c`` with its stretched baths, kitchens, pooja rooms and lobbies cut back where that keeps the plan valid and no
+    worse (else ``c``). Room by room: of the ways to cut it, the best-scoring one that is no worse is kept. ``grids``:
+    the grids a floor may have been laid out on (a run's own, and the finer base grid its sub-searches may use); each
+    floor is read on the first one all its rooms sit on."""
     fp = c.plan.plot.footprint
-    W, D = round(fp.w / grid), round(fp.h / grid)
     prefs = Preferences.model_validate(c.plan.preferences or {})
     best = c
     for level in sorted(f.level for f in c.plan.floors):
         tried: set[str] = set()
         while True:
             fl = best.plan.floor(level)
-            cells = _cells(fl, fp, grid)
-            opts = [o for o in trim_options(_instances(best.plan, level), cells, W, D, grid) if o[0] not in tried] \
-                if cells else []
+            grid, cells = next(((g, q) for g in grids if (q := _cells(fl, fp, g))), (0.0, {}))
+            if not cells:
+                break
+            W, D = round(fp.w / grid), round(fp.h / grid)
+            opts = [o for o in trim_options(_instances(best.plan, level), cells, W, D, grid) if o[0] not in tried]
             if not opts:
                 break
             room_id = opts[0][0]

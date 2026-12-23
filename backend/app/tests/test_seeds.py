@@ -283,7 +283,7 @@ def test_seed_first_option_not_worse_than_seed(path, monkeypatch):
     # so it is not applied to this reference either (on s-2bhk-30x40 it would cut the seed's 5 m baths, 89.7 -> 98.5,
     # while the seed's layout among the search's own does not get it)
     with monkeypatch.context() as m:
-        m.setattr(G, "trim_candidate", lambda c, grid: c)
+        m.setattr(G, "trim_candidate", lambda c, grids: c)
         own = SP.run_seed_only(norm, seed).candidates[0]
     monkeypatch.setenv(ENV_INCLUDE_UNAPPROVED, "1")
     seed_loader._load_dir.cache_clear()
