@@ -16,6 +16,7 @@ import itertools
 import math
 import time
 import uuid
+from contextvars import ContextVar
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -50,6 +51,7 @@ from app.planning.scoring import score_candidate
 from app.planning.selection import assemble_candidate, diverse, select_final
 from app.planning.solver import (CORE_LOBBY_DEPTH_CAP, ROOM_GROWTH_CAP, STAIR_SOFT_WIDTH, STAIR_WASTE, JointPart,
                                  solve_joint, solve_tree)
+from app.planning.stretched import trim_candidate
 from app.planning.topology import (
     LayoutVariant,
     access_requirements,
@@ -308,6 +310,8 @@ def program(rooms: list[RoomInstance]) -> list[tuple]:
              "own" if r.unit in own else r.unit, index.get(r.attached_to) if r.attached_to else None, r.spec)
             for r in rooms]
 
+
+_RUN_DEPTH: ContextVar[int] = ContextVar("_RUN_DEPTH", default=0)  # run() calls under way in this context
 
 COMPACT_STAIR_NOTE = ("On this plot the staircase is compact: there is no room for a landing at the foot of the stairs, "
                       "so the flights start at the wall. A larger plot, or fewer or smaller rooms, gives it that landing.")
@@ -1461,6 +1465,19 @@ class LayoutGenerator:
 
     # ------------------------------------------------------------------ main
     def run(self) -> GenerationOutcome:
+        outer = _RUN_DEPTH.get() == 0
+        token = _RUN_DEPTH.set(_RUN_DEPTH.get() + 1)
+        try:
+            out = self._run_once()
+        finally:
+            _RUN_DEPTH.reset(token)
+        if outer:
+            # (F-022) a bath or kitchen stretched along a roomy floor cut back, the rest a store; kept only where no
+            # worse. Once, on the options returned (never inside the searches a run makes, nor on their time)
+            out.candidates = [trim_candidate(c, self.grid) for c in out.candidates]
+        return out
+
+    def _run_once(self) -> GenerationOutcome:
         out = self._run()
         side = self._side_path_entry()
         if side is not None:

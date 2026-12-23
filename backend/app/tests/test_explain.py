@@ -102,8 +102,10 @@ def test_ceiling_does_not_apply_to_other_house_kinds():
 
 def test_job_gets_a_ceiling_note_and_the_same_plans():
     # (the note is only added when the plan shown breaks a strict rule. With the default profile a west plot now gets
-    # its north-east door by a side walkway (F-016) and breaks none, so the legacy profile keeps the road door here)
-    req = VB.request("30x40 G 2BHK", "west", "vastu-common")
+    # its north-east door by a side walkway (F-016) and breaks none, so the legacy profile keeps the road door here.
+    # On the 30x40 plot the long common bath that broke its one strict rule is now cut back with a store (F-022), so
+    # a brief whose first option still breaks one is used)
+    req = VB.request("30x45 G 2BHK+dining+park", "west", "vastu-common")
     results = {}
     for on in (False, True):
         app = create_app(app_settings(rate_limit_per_minute=1000, auth_rate_limit_per_minute=1000, ceiling_check=on))
