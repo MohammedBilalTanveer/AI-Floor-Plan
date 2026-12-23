@@ -27,7 +27,7 @@ Evidence files are in `evidence/`.
 | F-019 | Low | **Fixed** (product-fixes-2) | A single-storey house with basement parking under a car lift (30×50 ft north) found no plan. |
 | F-020 | Medium | **Fixed** (product-fixes-2) | Twins of two different homes, G+1 (60×50 ft west): no plan; each home got a common stair lobby and its ground floor used the whole time limit. |
 | F-021 | Low | **Measured; open** | 7 wide, shallow plots (23–28 ft deep) with stilt parking and a lift, or a triplex, still find no plan. |
-| F-022 | Medium | **Measured; open** | Spare floor area piles into service rooms: 15 of 48 sampled valid plans have a bathroom, kitchen, lobby, store or pooja room more than 2.5× its target (e.g. 1.9 × 5.2 m baths, a 37 m² kitchen). |
+| F-022 | Medium | **Fixed (baths and kitchens); partly open** | Spare floor area piled into service rooms (1.9 × 5.2 m baths, a 37 m² kitchen). A stretched bath or kitchen is now cut back to a usual size and the rest becomes a dress / store area or pantry, kept only where the plan stays valid and no worse. 48-plan sample: oversized baths and kitchens 58 → 9 (plans with one 10 → 6), same 141 options. Oversized lobbies, stores and pooja rooms not addressed. |
 
 ## F-003 – identical twin with a lift (fixed)
 
@@ -462,7 +462,7 @@ core away from a side wall and its lobby beside the lift and stairs, so `_upper_
 rear passage, the core in line with them), sized under the strict caps, so the floor above a stilt has sensible layouts
 for the parking floor to follow.
 
-## F-022 – spare floor area piling into service rooms (measured; open)
+## F-022 – spare floor area piling into service rooms (baths and kitchens fixed)
 
 Found while checking the F-021 trial. 48 valid plans sampled from campaign v2 (4 per house-type group, seed 7) were
 regenerated and every bathroom, toilet, kitchen, store, utility, pooja room, lobby and lift compared with its target
@@ -487,6 +487,60 @@ Both show the same cause: the arrangement has nowhere sensible for the spare flo
 **Next step (not done):** give upper floors with much spare area an open-terrace leaf in their arrangements (as
 `around_core` and sized houses already do), and keep a size cap on service rooms when caps are relaxed, measured on a
 full campaign rerun so that no plan that exists today is lost.
+
+### Fix (product-fixes-4): stretched baths and kitchens cut back (`planning/stretched.py`)
+
+The search is unchanged. On the options a run returns (once, in the outermost `run()`, never inside the searches it
+makes), each floor is checked for a bathroom longer than 3.0 m or a kitchen longer than 4.2 m that is also over 1.8×
+its target area. Such a room is cut back along its length to 1.25× its target area (at least its own minimums) and
+the rest of its cell becomes a store:
+
+- off an attached bath: a **Dress / Store** area entered only from that bath's bedroom;
+- off a kitchen: a **Pantry** entered from the kitchen;
+- off a common bath: a **Store** off the hall beside it, or else entered only from the bedroom it backs onto.
+
+A cut is only made where the room keeps its own door and its outside wall (for its window or ventilator), the store
+can have a door, and the store is between 2 and 12 m² (a cut leaving a larger "store" would only move the problem).
+Both ends of the room are tried. The floor is rebuilt (walls, doors, windows), the whole plan validated and scored
+again, and the best cut is kept only when the plan stays valid with no new strict Vastu break, no exact anchor lost,
+no new major layout flaw, the Vastu score not lower and the total at most 0.5 lower. Otherwise the option is kept
+exactly as planned, and the order of the options never changes.
+
+**Measured** on the same 48 sampled plans, unchanged code against new code, on the same machine
+(`evidence/product-fixes-4/oversize_sample48_{before,after}.jsonl`):
+
+| | Before | After |
+|---|---:|---:|
+| Baths / kitchens over 2.5× their target (both options of each case) | 58 | 9 |
+| Plans with one | 10 | 6 |
+| Options returned | 141 | 141 |
+| Stores added (2.2–10.2 m²) | – | 85 |
+| Total run time (3 cases at a time) | 1,263 s | 1,370 s |
+
+`40×60 E G+1` first floor: each bath 1.93 × 5.18 m → 1.93 × 2.34 m with a 1.93 × 2.84 m dress / store area off its
+bedroom; the first option's Vastu 83.5 → 88.1 (its one strict break, a long bath reaching into the south-west, is
+gone), total 84.8 → 86.3 (`evidence/product-fixes-4/f022_40x60_first_floor_{before,after}.png`).
+
+**What is still oversized, and why** (each checked case by case):
+
+- `35x44 W` and `52x32 N` flats on each floor: kitchens 6.6 × 3.1 and 8.1 × 3.8 m. The only cut that keeps the
+  kitchen's door costs its exact south-east anchor (and 3.8 Vastu points), so it is not made.
+- `25x60 S` flats: a 4.9 × 1.9 m common bath. The only end that keeps its door is the inner one, which would leave the
+  bath without an outside wall for its ventilator.
+- `40x60 E` stilt G+2 with lift: 5.5 × 1.85 m baths, where every cut costs more than the allowed 0.5 (a wet wall that
+  two baths share is split by the store).
+- `40x60 E` triplex with a basement theatre: a 12.2 × 4.2 m bath; cutting it would leave a 44 m² store (over the 12 m²
+  limit). This floor needs a different arrangement (an open terrace), not a cut.
+- Lobbies, stores and pooja rooms over 2.5× their target (13 rooms in the sample) are not addressed by this change.
+
+**Tests:** `app/tests/test_stretched_rooms.py` (the cut, rooms left alone, no lost door, no room-sized store, the
+40×60 case end to end). Two tests changed, with the reason in each: `test_explain` now uses a brief whose first
+option still breaks a strict rule (the 30×40 west plan's only break was its long common bath, now cut, 59.6 → 66.0
+Vastu), and `test_seeds` compares the generator with the seed's plan as the search finds it (the cut, applied only
+to returned options, would lift the seed's own 30×40 plan from 89.7 to 98.5 while the search's copy of that layout
+does not get it).
+
+**Next step for the rest:** an open-terrace leaf on roomy upper floors (unchanged from above).
 
 ## Not changed, by design
 

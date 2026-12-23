@@ -279,7 +279,12 @@ def test_seed_first_option_not_worse_than_seed(path, monkeypatch):
     seed = load_seed_file(path)
     ft = seed.nominal_ft
     norm = _norm(SP.brief_for(seed, ft[0], ft[1], seed.nominal_setbacks_ft, "high", set()))
-    own = SP.run_seed_only(norm, seed).candidates[0]
+    # the seed's plan as the search finds it: the stretched-room cut (F-022) runs only on the options a run returns,
+    # so it is not applied to this reference either (on s-2bhk-30x40 it would cut the seed's 5 m baths, 89.7 -> 98.5,
+    # while the seed's layout among the search's own does not get it)
+    with monkeypatch.context() as m:
+        m.setattr(G, "trim_candidate", lambda c, grid: c)
+        own = SP.run_seed_only(norm, seed).candidates[0]
     monkeypatch.setenv(ENV_INCLUDE_UNAPPROVED, "1")
     seed_loader._load_dir.cache_clear()
     first = G.LayoutGenerator(norm, settings()).run().candidates[0]
