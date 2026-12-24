@@ -27,7 +27,7 @@ Evidence files are in `evidence/`.
 | F-019 | Low | **Fixed** (product-fixes-2) | A single-storey house with basement parking under a car lift (30×50 ft north) found no plan. |
 | F-020 | Medium | **Fixed** (product-fixes-2) | Twins of two different homes, G+1 (60×50 ft west): no plan; each home got a common stair lobby and its ground floor used the whole time limit. |
 | F-021 | Low | **Measured; open** | 7 wide, shallow plots (23–28 ft deep) with stilt parking and a lift, or a triplex, still find no plan. |
-| F-022 | Medium | **Fixed (baths and kitchens); partly open** | Spare floor area piled into service rooms (1.9 × 5.2 m baths, a 37 m² kitchen). A stretched bath or kitchen is now cut back to a usual size and the rest becomes a dress / store area or pantry, kept only where the plan stays valid and no worse. 48-plan sample: oversized baths and kitchens 58 → 9 (plans with one 10 → 6), same 141 options. Oversized lobbies, stores and pooja rooms not addressed. |
+| F-022 | Medium | **Fixed (baths, kitchens, pooja rooms, lobbies); partly open** | Spare floor area piled into service rooms (1.9 × 5.2 m baths, a 37 m² kitchen, 4.8 × 2.3 m pooja rooms, 4.8 × 3.4 m lobbies). Such a room is cut back to a usual size; the rest joins a room beside it or becomes a store, kept only where the plan stays valid and no worse. Samples: baths/kitchens 58 → 9 of 48 plans; pooja rooms 10 → 1 and lobbies 3 → 1 of 60 plans. Oversized stores not addressed. |
 
 ## F-003 – identical twin with a lift (fixed)
 
@@ -541,6 +541,47 @@ to returned options, would lift the seed's own 30×40 plan from 89.7 to 98.5 whi
 does not get it).
 
 **Next step for the rest:** an open-terrace leaf on roomy upper floors (unchanged from above).
+
+### Fix (product-fixes-5): pooja rooms and lobbies too
+
+The same step now covers **pooja rooms** (longer than 2.4 m and over 1.8× their 2.5 m² target, cut back to 1.25×) and
+**lobbies** (longer than 2.7 m and over 2.5× their 4 m² target: a lobby's cap allows about twice its target; cut back
+to 1.5×). Changes to the step, which also apply to baths and kitchens:
+
+- **The spare piece may join a room beside it** (living, dining, family lounge, bedroom or study of the same home, not
+  one open to the floor above) when the two make a rectangle, instead of becoming a store. The guard picks whichever is
+  best.
+- **Both sides of a room are tried**, so a nearly square lobby can give a strip to the room beside it.
+- What is kept still meets the room's own minimum sizes (inside its walls) and its proportion limit.
+- A pooja room's store opens off the hall the pooja room opens off, or else off the pooja room itself
+  (**Pooja Store**, for the puja things). A lobby's store opens off the lobby. Only baths and kitchens must keep an
+  outside wall; for a lobby, that every room is still reachable is checked by validating the rebuilt floor.
+- **Floors laid out on the finer base grid** (flats on each floor and other sub-searches) were skipped before
+  because their rooms looked off the run's own grid; each floor is now read on whichever of the two grids it sits on.
+
+**Measured** on 60 valid plans from campaign v2 (30 with a pooja room, 30 multi-storey; seed 11), unchanged `main`
+against new code on the same machine (`evidence/product-fixes-5/oversize_sample60_{before,after}.jsonl`):
+
+| Over 2.5× target (both options of each case) | Before | After |
+|---|---:|---:|
+| Pooja rooms | 10 (6 plans) | 1 (1 plan) |
+| Lobbies | 3 (2 plans) | 1 (1 plan) |
+| Baths and kitchens | 14 (7 plans) | 13 (7 plans) |
+| Options returned | 159 | 158 (the one case returns 2 on both when run alone) |
+
+`60x40 S` ground floor: pooja room 4.47 × 2.03 m (14'8" × 6'8") → 1.47 × 2.34 m with a Pooja Store beside it, and
+the 5.3 × 2.7 m entrance foyer → 2.1 × 2.7 m with a store off it (`evidence/product-fixes-5/f022_pooja_60x40_{before,after}.png`).
+
+**Tests:** `app/tests/test_stretched_rooms.py` adds the pooja room, the lobby giving its strip to a bedroom, a room
+open to the floor above left alone, and the store names. Full backend suite: 740 passed, 6 skipped.
+
+**Still oversized, and why:**
+
+- `60x40 N` pooja room 2.4 × 5.2 m (one of two options): every cut is rejected by the guard.
+- `59x25 N` flats' common lobby 8.4 × 2.7 m: it is the hall between the living room at one end and the staircase at
+  the other, so it cannot be shortened; its strip would make a 17 m² store (over the 12 m² limit).
+- Stores and utility rooms over 2.5× their target (15 in this sample, mostly basement and stilt-floor storage) are not
+  addressed.
 
 ## Not changed, by design
 

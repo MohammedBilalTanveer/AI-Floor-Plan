@@ -91,3 +91,62 @@ def test_no_cut_that_would_leave_a_room_sized_store():
     rooms = [room("bed", "bedroom"), room("bath", "bathroom", attached_to="bed")]
     rects = {"bath": (0, 0, 120, 42), "bed": (0, 42, 120, 50)}
     assert trim_stretched(rooms, rects, 120, 92, G) is None
+
+
+def test_long_pooja_room_is_cut_back_and_its_rest_opens_off_the_hall():
+    # a 3.7 x 1.8 m pooja room (6.7 m2, target 2.5) along the living room
+    rooms = [room("pooja", "pooja"), room("liv", "living")]
+    rects = {"pooja": (0, 0, 37, 18), "liv": (0, 18, 37, 40)}
+    from app.planning.stretched import trim_options
+
+    opts = trim_options(rooms, rects, 37, 58, G)
+    assert opts
+    for _, new_rooms, new_rects in opts:
+        px, py, pw, ph = new_rects["pooja"]
+        assert pw * ph * G * G / 1e6 <= 1.3 * snapshot("pooja").target_area_m2
+        store = next((r for r in new_rooms if r.type == "store"), None)
+        if store is not None:  # a store off the living room beside it, not through the pooja room
+            assert store.attached_to == "liv"
+            sx, sy, sw, sh = new_rects[store.id]
+            assert sy + sh == 18
+
+
+def test_oversized_stair_lobby_gives_its_spare_area_to_the_room_beside_it():
+    from app.planning.stretched import trim_options
+
+    # a 3.1 x 3.4 m stair lobby (10.5 m2, target 4) between the stairs and a bedroom of the same depth
+    rooms = [room("stair", "staircase"), room("lobby", "lobby"), room("bed", "bedroom")]
+    rects = {"stair": (0, 0, 24, 34), "lobby": (24, 0, 31, 34), "bed": (55, 0, 35, 34)}
+    opts = trim_options(rooms, rects, 90, 34, G)
+    joined = [o for o in opts if len(o[1]) == len(rooms)]
+    assert joined
+    _, _, new_rects = joined[0]
+    lx, ly, lw, lh = new_rects["lobby"]
+    assert lw * lh * G * G / 1e6 <= 1.55 * snapshot("lobby").target_area_m2
+    bx, by, bw, bh = new_rects["bed"]
+    assert bw * bh == 35 * 34 + (31 - lw) * 34  # the bedroom took exactly what the lobby gave up
+    assert lx == 24 or bx == lx + lw  # the lobby still meets the stairs or the bedroom keeps the join
+
+
+def test_a_room_open_to_the_floor_above_never_takes_the_spare_area():
+    from app.planning.stretched import trim_options
+
+    rooms = [room("lobby", "lobby"), room("liv", "living"),
+             RoomInstance(id="void", type="void", name="void", level=1, spec=snapshot("void"), above="liv")]
+    rects = {"lobby": (0, 0, 31, 34), "liv": (31, 0, 40, 34), "void": (0, 40, 10, 10)}
+    assert all(o[2]["liv"] == rects["liv"] for o in trim_options(rooms, rects, 71, 50, G))
+
+
+def test_store_names_follow_the_room_they_were_cut_from():
+    from app.planning.stretched import trim_options
+
+    # a 4.8 x 3.4 m entrance lobby with nothing to join: its store opens off it and is a plain store
+    rooms = [room("lobby", "lobby"), room("stair", "staircase")]
+    rects = {"lobby": (0, 0, 48, 34), "stair": (0, 34, 48, 30)}
+    names = {r.name for _, rs, _ in trim_options(rooms, rects, 48, 64, G) for r in rs if r.type == "store"}
+    assert names == {"Store"}
+    # a pooja room whose far end meets no hall: the store for its puja things opens off it
+    rooms = [room("pooja", "pooja"), room("din", "dining"), room("st", "store")]
+    rects = {"pooja": (0, 0, 47, 23), "din": (47, 0, 30, 40), "st": (0, 23, 47, 17)}
+    stores = [r for _, rs, _ in trim_options(rooms, rects, 77, 40, G) for r in rs if r.id == "pooja_st"]
+    assert stores and all(r.name == "Pooja Store" and r.attached_to == "pooja" for r in stores)
