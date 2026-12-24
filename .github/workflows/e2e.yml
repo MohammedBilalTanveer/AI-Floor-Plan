@@ -19,7 +19,9 @@ concurrency:
 jobs:
   e2e:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # a run takes about 15 minutes; on a slow runner every test takes about twice as long and 30 cut whole passing runs
+    # short (cancelled at 30:00 on 89cabbf and product-fixes-5/-7 with no test failed)
+    timeout-minutes: 45
     services:
       mongo:
         # Docker's official mongo:7 (the same image digest), pulled from the AWS public mirror of Docker's official
