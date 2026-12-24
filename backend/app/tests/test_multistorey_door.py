@@ -270,4 +270,9 @@ def test_door_houses_of_a_sized_try_do_not_stand_in_for_the_whole_plot_search():
     assert out.candidates
     c = out.candidates[0]
     assert c.validation.valid
-    assert c.vastu.score >= 83.2 and c.score.total >= 81.9, (c.vastu.score, c.score.total)
+    # the whole plot's house, not the sized try's (a smaller footprint): its Vastu, and its footprint. Its total, 81.9 when
+    # this test was written, is 80.0 since the room-size measure weighs rooms swollen past twice their size more (F-023);
+    # the sized try's door house scored 71.0 then, and lower now
+    assert c.vastu.score >= 83.2, (c.vastu.score, c.score.total)
+    fp = c.plan.plot.footprint
+    assert fp.w * fp.h >= 0.95 * v.normalized.frontage_mm * v.normalized.depth_mm, (fp.w, fp.h)

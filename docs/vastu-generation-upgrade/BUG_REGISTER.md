@@ -28,6 +28,7 @@ Evidence files are in `evidence/`.
 | F-020 | Medium | **Fixed** (product-fixes-2) | Twins of two different homes, G+1 (60×50 ft west): no plan; each home got a common stair lobby and its ground floor used the whole time limit. |
 | F-021 | Low | **Measured; open** | 7 wide, shallow plots (23–28 ft deep) with stilt parking and a lift, or a triplex, still find no plan. |
 | F-022 | Medium | **Fixed (baths, kitchens, pooja rooms, lobbies); stores partly; partly open** | Spare floor area piled into service rooms (1.9 × 5.2 m baths, a 37 m² kitchen, 4.8 × 2.3 m pooja rooms, 4.8 × 3.4 m lobbies, 3 × 5.6 m stores). Such a room is cut back to a usual size; the rest joins a room beside it or becomes a store, kept only where the plan stays valid and no worse. Samples: baths/kitchens 58 → 9 of 48 plans; pooja rooms 10 → 1 and lobbies 3 → 1 of 60 plans; stores 15 → 14 of 60 plans (the rest are wedged by the layout, see product-fixes-6). |
+| F-023 | Medium | **Improved (product-fixes-7); partly open** | Spare floor area piled into one hall (a 19'5" × 44'4" dining room beside 9 × 13 ft bedrooms, 40 × 60 ft): the room-size score was linear, so piling and sharing scored alike. Surplus past 2× a room's size now weighs more. 60 plans: halls over 4× 33 → 27, no plan lost, first-option Vastu 70.5 → 70.4. |
 
 ## F-003 – identical twin with a lift (fixed)
 
@@ -620,6 +621,65 @@ These come from how the floor is divided in the first place (the store shares a 
 tied to the rooms beside them), so trimming afterwards cannot fix them. The fix would be a layout family that puts
 the store in a pocket of its own size (beside the kitchen or the stair), or letting a store open off the living room
 (a catalogue change for every plan). Not done in this round.
+
+## F-023 – spare floor area piled into one hall (improved; partly open)
+
+**Seen:** 40 × 60 ft south, 3BHK + pooja, study, store, single storey, second option: a 19'5" × 44'4" (863 sq ft)
+dining room beside 9 × 13 ft bedrooms. The plot is about twice what the rooms need, so half the floor is spare.
+
+**Why (measured):** two things together.
+
+- When a floor is sized, growth past a room's target costs `over_weight / target` per m², lowest for the living and
+  dining rooms (0.06 and 0.14 per m² past 1.3×, against 0.21 for a bedroom and 0.36 for the study), so the spare
+  area goes to them. In this layout the dining room is a full-depth column, and widening the side columns would grow
+  the baths and pooja room too, which costs more.
+- The **room-size score** (`scoring.area_fit`) was linear: 60 m² of surplus in one room scored the same as 15 m² in
+  each of four rooms. So neither the floor search nor the final ranking could prefer the balanced layout.
+
+**Fix:** `scoring.area_fit` weighs the part of a room's surplus past 2× its target at 2.0 instead of 0.75
+(`FAR_OVER_STEP`, `FAR_OVER_FACTOR`). That part also counts in the measure's base, so one swollen room cannot pin the
+score at 0. Passages and lobbies keep their linear measure (the stretched-room step and the halls' caps see to them).
+Nothing is capped and no layout is removed: balanced layouts are preferred where they exist.
+
+**Measured** on the 60 sampled plans, unchanged `main` (`a85bea7`) against new code, same machine
+(`evidence/product-fixes-7/sizes_sample60_{before,after}.jsonl`):
+
+| | Before | After |
+|---|---:|---:|
+| Options with a hall over 4× its target | 33 | 27 |
+| Options with a hall over 3× its target | 57 | 50 |
+| Options returned / cases with no plan | 158 / 0 | 162 / 0 |
+| First option: mean Vastu | 70.5 | 70.4 |
+| First option Vastu lower by more than 2 points | | 1 (40 × 60 E, *low* Vastu strength: 93.4 → 85.5) |
+| Best Vastu among the options (mean) | 70.9 | 71.4 (5 better, 2 lower by ≤ 7.9) |
+| Run time, 60 cases | 899 s | 944 s |
+
+On the 40 × 60 ft south plot the user asked about, the first option is unchanged (hall 3.8× its target, Vastu 60.4).
+The second option's dining room is now 17'7" × 38'1" (671 sq ft, 6.5× its target) instead of 19'5" × 44'4" (863 sq ft,
+8.4×), and its Vastu 79.6 instead of 38.1 (`evidence/product-fixes-7/f023_40x60_south_option2_{before,after}.png`).
+That is better but still far too large: the third option (its mirror image) keeps a 7.9× hall, and its Vastu fell
+38.2 → 26.6. (An unbounded version of the weighting gave a 350 sq ft dining room here, but it pinned some plans' size
+score at 0 and so was not kept.)
+
+**Tests:** `test_layout_quality.py::test_area_fit_prefers_spare_area_shared_out_to_one_room_swallowing_it`.
+`test_multistorey_door.py::test_door_houses_of_a_sized_try_do_not_stand_in_for_the_whole_plot_search` asserted a total
+of 81.9; the unchanged code returns the same plan (Vastu 85.0, the whole plot's footprint, the same arrangement), scored
+83.2 there and 80.0 now, because its upper floors' rooms are well past twice their size. The test now checks the
+Vastu and that the plan covers the whole plot (what it guards: the sized try's smaller house must not stand in).
+
+**Tried and not kept:**
+
+| Trial | Result |
+|---|---|
+| A flat cost per m² for any room past 2× its target, in the sizing model | Hall 8.4× → 7.4×; two options lost 11 and 34 Vastu points |
+| Capping rooms (2× halls, 1.6× others) on any floor with 1.7× the area its rooms need | The spare area moved into a 306 sq ft foyer and a 434 sq ft lobby; with the lobby capped too, the caps found no layout and the uncapped retry returned the same |
+| Sizing the house to its rooms from 1.9× (not 2.3×) the rooms' area | A 278 sq ft lobby; Vastu of the options 50 / 15 / 9 |
+| The new weighting from 3× (not 2×), or on passages and lobbies too | Fewer halls fixed; with passages, the 30 × 40 E benchmark's 100-Vastu plan lost first place to a 99.5 one |
+
+**Still open:** the remaining over-size halls come from layouts whose full-depth hall column has no balanced
+alternative. Foyers and parking also take spare area on such plots (221 and 398 sq ft in the second option above). A
+layout family for roomy ground floors that leaves an open court or garden inside the footprint would be the next
+step.
 
 ## Not changed, by design
 

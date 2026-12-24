@@ -400,3 +400,25 @@ def test_with_vastu_off_there_are_no_alternatives(two_floor_outcome):
         c.vastu.enabled = False
         c.vastu.strict = False
     assert all(c.group == "main" for c in select_final(cands, 4))
+
+
+# ---------------------------------------------------------------- spare area piled into one room
+def test_area_fit_prefers_spare_area_shared_out_to_one_room_swallowing_it():
+    from types import SimpleNamespace as NS
+
+    def room(typ: str, target: float, area: float):
+        return NS(type=typ, spec=NS(target_area_m2=target, priority="must"), clear_area_m2=area, name=typ)
+
+    def plan(rooms):
+        return NS(floors=[NS(rooms=rooms)])
+
+    # the same 60 m2 of spare area: piled into the dining room (the 40x60 ft case), or shared by the four rooms
+    piled = plan([room("dining", 10, 70), room("living", 16, 16), room("bedroom", 11.5, 11.5), room("study", 9, 9)])
+    shared = plan([room("dining", 10, 25), room("living", 16, 31), room("bedroom", 11.5, 26.5), room("study", 9, 24)])
+    assert scoring.area_fit(shared)[0] > scoring.area_fit(piled)[0] + 5
+    # below twice their targets the measure is unchanged (linear), and passages keep their linear measure
+    a = plan([room("dining", 10, 18), room("living", 16, 16)])
+    b = plan([room("dining", 10, 10), room("living", 16, 24)])
+    assert abs(scoring.area_fit(a)[0] - scoring.area_fit(b)[0]) < 3
+    hall = plan([room("passage", 2.5, 10), room("living", 16, 16)])
+    assert scoring.area_fit(hall)[0] == pytest.approx(100 * (1 - 7.5 / 26), abs=0.1)

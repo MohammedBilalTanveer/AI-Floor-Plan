@@ -46,6 +46,11 @@ def _clamp(v: float) -> float:
 # bedroom (and a room swelling with the floor's leftover space usually leaves another short)
 UNDER_FACTOR = 1.5
 OVER_FACTOR = 0.75
+# ... and surplus past FAR_OVER_STEP x a room's target weighs FAR_OVER_FACTOR: a plan whose spare area piles into one
+# room (a 19 x 44 ft dining room beside 9 x 13 ft bedrooms) scores below one that shares it out, where
+# a linear measure scored the two alike
+FAR_OVER_STEP = 2.0
+FAR_OVER_FACTOR = 2.0
 
 
 def area_fit(plan: BuildingPlan) -> tuple[float, str]:
@@ -63,8 +68,13 @@ def area_fit(plan: BuildingPlan) -> tuple[float, str]:
             w = PRIORITY_WEIGHT.get(r.spec.priority, 1.0)
             # circulation counts only when it exceeds its (small) target
             d = max(0.0, a - t) if cat.category == "circulation" else abs(a - t)
-            dev_sum += w * d * (1.0 if cat.category == "circulation" else UNDER_FACTOR if a < t else OVER_FACTOR)
-            base_sum += w * max(a, t)
+            # the part of a room's surplus past FAR_OVER_STEP x its target (rooms only: passages and lobbies keep their
+            # linear measure; the stretched-room step and the halls' caps see to them)
+            far = 0.0 if cat.category == "circulation" else max(0.0, a - FAR_OVER_STEP * t)
+            near = 1.0 if cat.category == "circulation" else UNDER_FACTOR if a < t else OVER_FACTOR
+            dev_sum += w * ((d - far) * near + far * FAR_OVER_FACTOR)
+            # (the extra weight on far surplus counts in the base too, so one swollen room cannot pin the measure at 0)
+            base_sum += w * (max(a, t) + far * (FAR_OVER_FACTOR - 1.0))
             dev = d / t
             if worst is None or dev > worst[0]:
                 worst = (dev, r.name, a, t)
