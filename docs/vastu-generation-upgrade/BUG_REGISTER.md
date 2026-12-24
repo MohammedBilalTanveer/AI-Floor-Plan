@@ -27,7 +27,7 @@ Evidence files are in `evidence/`.
 | F-019 | Low | **Fixed** (product-fixes-2) | A single-storey house with basement parking under a car lift (30×50 ft north) found no plan. |
 | F-020 | Medium | **Fixed** (product-fixes-2) | Twins of two different homes, G+1 (60×50 ft west): no plan; each home got a common stair lobby and its ground floor used the whole time limit. |
 | F-021 | Low | **Measured; open** | 7 wide, shallow plots (23–28 ft deep) with stilt parking and a lift, or a triplex, still find no plan. |
-| F-022 | Medium | **Fixed (baths, kitchens, pooja rooms, lobbies); partly open** | Spare floor area piled into service rooms (1.9 × 5.2 m baths, a 37 m² kitchen, 4.8 × 2.3 m pooja rooms, 4.8 × 3.4 m lobbies). Such a room is cut back to a usual size; the rest joins a room beside it or becomes a store, kept only where the plan stays valid and no worse. Samples: baths/kitchens 58 → 9 of 48 plans; pooja rooms 10 → 1 and lobbies 3 → 1 of 60 plans. Oversized stores not addressed. |
+| F-022 | Medium | **Fixed (baths, kitchens, pooja rooms, lobbies); stores partly; partly open** | Spare floor area piled into service rooms (1.9 × 5.2 m baths, a 37 m² kitchen, 4.8 × 2.3 m pooja rooms, 4.8 × 3.4 m lobbies, 3 × 5.6 m stores). Such a room is cut back to a usual size; the rest joins a room beside it or becomes a store, kept only where the plan stays valid and no worse. Samples: baths/kitchens 58 → 9 of 48 plans; pooja rooms 10 → 1 and lobbies 3 → 1 of 60 plans; stores 15 → 14 of 60 plans (the rest are wedged by the layout, see product-fixes-6). |
 
 ## F-003 – identical twin with a lift (fixed)
 
@@ -582,6 +582,44 @@ open to the floor above left alone, and the store names. Full backend suite: 740
   the other, so it cannot be shortened; its strip would make a 17 m² store (over the 12 m² limit).
 - Stores and utility rooms over 2.5× their target (15 in this sample, mostly basement and stilt-floor storage) are not
   addressed.
+
+### Fix (product-fixes-6): stores and utility rooms, partly
+
+**Stores and utility rooms** over 2.0× their 3 m² target are now cut back to 1.5×. Their strip never becomes another
+store (a store off a store helps nobody): it is only given to a living, dining, lounge, bedroom or study beside it.
+Two general additions to the step, which apply to every room type it covers:
+
+- **The kept part is lengthened just enough to keep its door** (up to the size at which it would count as stretched
+  again), where the room it opens off meets only part of its side.
+- **A strip that lines up with a room along the side** is given to that room (the two make a rectangle). When what is
+  left would then be too short, the room borrows the little it needs from the room across its other end, which must
+  keep its own minimum sizes and proportion. Example, 40 × 60 ft south, second option (`evidence/product-fixes-6/f022_store_40x60_{before,after}.png`):
+  a 9'0" × 18'4" store whose door to the dining room is only along its far end; the living room beside it takes
+  most of it (19'5" → 28'10" wide), and the store (now 9'0" × 4'7") keeps its door by taking 1'4" from the study
+  (14'3" → 12'11").
+
+As before, every change is kept only where the plan stays valid and no worse. Tests: `app/tests/test_stretched_rooms.py`
+(store joins, no store from a store, the lengthened kept part, the side join with a borrow). Full backend suite: 745
+passed, 6 skipped.
+
+**Measured** on the same 60 plans (unchanged `main` at `89cabbf` against new code, same machine,
+`evidence/product-fixes-6/oversize_sample60_{before,after}.jsonl`): stores over 2.5× their target **15 → 14** (9 → 8
+plans); pooja rooms, lobbies unchanged (1, 1). Baths and kitchens counted 11 → 13 and options 157 → 159 because two
+cases returned one more option in this run; each, run alone on both codes, returns the same options with no oversized
+room, so the difference is machine load, not the change.
+
+**Not fixed, and why** (every remaining store in the sample was traced):
+
+- **Store between a study and a pooja room or bath** (30 × 40 E, 30 × 50 S): the dining room it opens off meets it
+  only near the study; the only room that could take its strip is the study, at that same end.
+- **Long, shallow store** with a study across one long side and the pooja room across the other (60 × 40 S, 4.78 ×
+  1.93 m): no cut leaves a store within its proportion limit that a neighbour can take the rest of as a rectangle.
+- **Store between the kitchen and a bath** (60 × 40 W and N, 2.03 × 4.98 m): the rooms at its ends are wider than it.
+
+These come from how the floor is divided in the first place (the store shares a column with rooms whose sizes are
+tied to the rooms beside them), so trimming afterwards cannot fix them. The fix would be a layout family that puts
+the store in a pocket of its own size (beside the kitchen or the stair), or letting a store open off the living room
+(a catalogue change for every plan). Not done in this round.
 
 ## Not changed, by design
 

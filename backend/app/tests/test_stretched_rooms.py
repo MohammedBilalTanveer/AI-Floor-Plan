@@ -150,3 +150,61 @@ def test_store_names_follow_the_room_they_were_cut_from():
     rects = {"pooja": (0, 0, 47, 23), "din": (47, 0, 30, 40), "st": (0, 23, 47, 17)}
     stores = [r for _, rs, _ in trim_options(rooms, rects, 77, 40, G) for r in rs if r.id == "pooja_st"]
     assert stores and all(r.name == "Pooja Store" and r.attached_to == "pooja" for r in stores)
+
+
+def test_oversized_store_gives_its_strip_to_the_room_beside_it_and_makes_no_new_store():
+    from app.planning.stretched import trim_options
+
+    # a 3.0 x 5.0 m store (15 m2, target 3 m2) off the dining room, a study at its far end
+    rooms = [room("st", "store"), room("din", "dining"), room("study", "study")]
+    rects = {"din": (0, 0, 30, 30), "st": (0, 30, 30, 50), "study": (0, 80, 30, 30)}
+    opts = trim_options(rooms, rects, 30, 110, G)
+    assert opts
+    for _, rs, cells in opts:
+        assert {r.id for r in rs} == {"st", "din", "study"}  # nothing new: the strip only joins a room
+        x, y, w, h = cells["st"]
+        assert w * h * G * G / 1e6 <= 1.5 * 3.0 + 0.4
+        assert y == 30  # the kept part still meets the dining room it opens off
+    assert any(cells["study"][2] * cells["study"][3] > 30 * 30 for _, _, cells in opts)
+
+
+def test_oversized_store_with_no_room_to_join_is_left_alone():
+    from app.planning.stretched import trim_options
+
+    rooms = [room("st", "store"), room("din", "dining"), room("bath", "bathroom")]
+    rects = {"din": (0, 0, 50, 30), "st": (0, 30, 30, 50), "bath": (30, 30, 20, 50)}
+    assert trim_options(rooms, rects, 50, 80, G) == []
+
+
+def test_kept_part_is_lengthened_just_enough_to_keep_its_door():
+    from app.planning.stretched import trim_options
+
+    # a 3.0 x 5.6 m store entered from a dining room that meets only part of its long side; a study at the far end
+    rooms = [room("st", "store"), room("din", "dining"), room("liv", "living"), room("study", "study")]
+    rects = {"st": (0, 0, 30, 56), "liv": (30, 0, 40, 10), "din": (30, 10, 40, 30), "study": (0, 56, 30, 30)}
+    opts = trim_options(rooms, rects, 70, 86, G)
+    assert opts
+    for _, rs, cells in opts:
+        x, y, w, h = cells["st"]
+        assert min(y + h, 40) - max(y, 10) >= 9  # still a door's width onto the dining room
+        assert w * h * G * G / 1e6 <= 2.0 * 3.0 + 1e-9  # and no longer stretched
+        assert (x, y) == (0, 0) and cells["study"] == (0, y + h, 30, 86 - y - h)  # the study takes the rest
+
+
+def test_store_strip_joins_the_living_room_beside_it_and_borrows_a_little_from_the_study():
+    from app.planning.stretched import trim_options
+
+    # the 40x60 ft case: a 3.05 x 5.59 m store, the living room along its top 4.47 m, its door onto the dining room
+    # only along its last 1.12 m, a study across its far end (grid 50.8 mm)
+    g = 50.8
+    rooms = [room("st", "store"), room("liv", "living"), room("din", "dining"), room("study", "study")]
+    rects = {"st": (0, 0, 60, 110), "liv": (60, 0, 120, 88), "din": (60, 88, 120, 272), "study": (0, 110, 60, 88)}
+    opts = [cells for _, rs, cells in trim_options(rooms, rects, 180, 360, g) if len(rs) == 4]
+    assert opts
+    cells = opts[0]
+    assert cells["liv"] == (0, 0, 180, 88)  # the living room takes the strip
+    x, y, w, h = cells["st"]
+    assert y == 88 and w * h * g * g / 1e6 <= 2.0 * 3.0  # no longer stretched, still on the dining room
+    assert min(y + h, 360) - max(y, 88) >= 18
+    sx, sy, sw, sh = cells["study"]
+    assert sy == y + h and sy + sh == 198 and sw == 60  # the study gave up only what the store needed
