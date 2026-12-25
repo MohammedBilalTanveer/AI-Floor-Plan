@@ -93,3 +93,54 @@ def test_f021_an_80x25_ft_stilt_house_with_a_lift_plans_its_home_in_two_rows_wit
     for t in ("staircase", "lift"):  # the core stands where the stilt floor's does
         up, down = by_type[t][0].rect, next(r for r in ground.rooms if r.type == t).rect
         assert (round(up.x), round(up.y), round(up.w), round(up.h)) == (round(down.x), round(down.y), round(down.w), round(down.h))
+
+
+def test_f021_a_76x23_ft_stilt_house_plans_on_its_first_search():
+    """Campaign v3: no plan; after the linear rows it planned only on its 11th retry (125 s alone). The stilt floor had no
+    core the floor's whole depth (the lift and lobby on the road, the staircase behind them to the rear wall), which a 7 m
+    floor above needs; and the second floor's one lounge could not run the length of the two bedrooms behind it. Now the
+    stilt floor offers that core, a short hall row ends in an open terrace, and the first search plans the house."""
+    req = validate_requirements(RequirementsInput.model_validate({
+        "plot": {"width": 76, "length": 23, "unit": "ft", "facing": "west", "road_sides": ["west"]},
+        "building": {"floors": 3, "house_type": "stilt", "parking": True, "parking_required": True, "lift": True,
+                     "stair_type": "internal"},
+        "floors": [{"level": 0, "rooms": []}, {"level": 1, "rooms": TWO_BHK},
+                   {"level": 2, "rooms": [{"type": "family_lounge"}, {"type": "bedroom", "attached_bathroom": True},
+                                          {"type": "bedroom", "attached_bathroom": True}]}],
+        "preferences": {"vastu_enabled": True, "vastu_strength": "balanced"},
+        "confirmed_assumptions": ["provisional_footprint"]})).normalized
+    steps: list[dict] = []
+    out = LayoutGenerator(req, settings(), progress=lambda k, d: steps.append(d)).run()
+    assert out.candidates, out.infeasibility
+    assert not [d for d in steps if "retry" in d]  # the first search, no retry
+    for c in out.candidates:
+        assert c.validation.valid
+        assert len([f for f in c.plan.floors if f.level >= 0]) == 3
+
+
+def test_a_sized_try_whose_best_house_is_a_door_arrangement_still_searches_the_whole_plot(monkeypatch):
+    """A big plot is first planned as a house sized to its rooms. Where that try's best house is a door arrangement and a
+    weaker usual house ranks below it, the whole plot used to go unsearched (60 x 40, G+3 with a lift and parking at
+    ground level: 62.2 Vastu on Python 3.13, where the whole plot plans at 84-85). Now its houses are held and the whole
+    plot is searched as when it planned door arrangements only."""
+    from app.planning.generator import GenerationOutcome
+    gen = LayoutGenerator(_flats(80, 60), settings())
+    from types import SimpleNamespace
+
+    def house() -> SimpleNamespace:
+        return SimpleNamespace(plan=SimpleNamespace(generator=SimpleNamespace(family="stilt")), vastu=SimpleNamespace(anchors=None))
+    door, usual = house(), house()
+    monkeypatch.setattr(G, "sized_footprint",
+                        lambda req, own, factor: req.model_copy(update={"setbacks_mm": {"rear": 1000.0 * factor}}))
+    monkeypatch.setattr(LayoutGenerator, "_retry", lambda self, req, share=1.0: GenerationOutcome([door, usual], None, {}, []))
+    monkeypatch.setattr(LayoutGenerator, "_is_door", lambda self, c: c is door)
+    searched: list[bool] = []
+
+    def whole(self):
+        searched.append(True)
+        return GenerationOutcome([], None, {}, [])
+
+    monkeypatch.setattr(LayoutGenerator, "_run_house", whole)
+    out = gen._run()
+    assert searched  # the whole plot was searched
+    assert out.candidates[:2] == [door, usual]  # the held houses stand alone where it found nothing

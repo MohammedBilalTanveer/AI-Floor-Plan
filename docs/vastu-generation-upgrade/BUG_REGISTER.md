@@ -26,7 +26,8 @@ Evidence files are in `evidence/`.
 | F-018 | Medium | **Fixed** (product-fixes-2) | Anchor-first layouts that missed an anchor stopped the usual retries; on flats they crowded out apartment layouts (e.g. 20×40 N Vastu 70.4 → 92.9). |
 | F-019 | Low | **Fixed** (product-fixes-2) | A single-storey house with basement parking under a car lift (30×50 ft north) found no plan. |
 | F-020 | Medium | **Fixed** (product-fixes-2) | Twins of two different homes, G+1 (60×50 ft west): no plan; each home got a common stair lobby and its ground floor used the whole time limit. |
-| F-021 | Low | **Fixed: 8 of 10** | Wide, shallow plots (23–30 ft deep, about 2× as wide) with stilt parking and a lift, or a triplex: an upper floor no usual arrangement could size now gets a linear arrangement (two rows of rooms beside the stair core, open terrace beyond). 8 of the 10 campaign-v3 cases plan; 76×26 S triplex and 80×30 E stilt still time out under load. |
+| F-021 | Low | **Fixed: 10 of 10** | Wide, shallow plots (23–30 ft deep, about 2× as wide) with stilt parking and a lift, or a triplex: an upper floor no usual arrangement can size gets a linear arrangement (two rows of rooms beside the stair core, open terrace beyond), the stilt floor offers a core the floor's whole depth, and a short hall row ends in a terrace. All 10 campaign-v3 cases plan (13–216 s). |
+| F-024 | Medium | **Fixed** | A big plot is first planned as a house sized to its rooms. If that try's best house was a door arrangement but a weaker usual house also planned, the whole plot was never searched (60×40 G+3, lift, ground-level basement parking: Vastu 62.2 instead of 84–85). Seen on Python 3.13; Render and CI run 3.12, which took the other path. |
 | F-022 | Medium | **Fixed (baths, kitchens, pooja rooms, lobbies); stores partly; partly open** | Spare floor area piled into service rooms (1.9 × 5.2 m baths, a 37 m² kitchen, 4.8 × 2.3 m pooja rooms, 4.8 × 3.4 m lobbies, 3 × 5.6 m stores). Such a room is cut back to a usual size; the rest joins a room beside it or becomes a store, kept only where the plan stays valid and no worse. Samples: baths/kitchens 58 → 9 of 48 plans; pooja rooms 10 → 1 and lobbies 3 → 1 of 60 plans; stores 15 → 14 of 60 plans (the rest are wedged by the layout, see product-fixes-6). |
 | F-023 | Medium | **Improved (product-fixes-7); partly open** | Spare floor area piled into one hall (a 19'5" × 44'4" dining room beside 9 × 13 ft bedrooms, 40 × 60 ft): the room-size score was linear, so piling and sharing scored alike. Surplus past 2× a room's size now weighs more. 60 plans: halls over 4× 33 → 27, no plan lost, first-option Vastu 70.5 → 70.4. |
 
@@ -432,7 +433,7 @@ host) with the unchanged engine and gave the same result (75×22 E G+1 and 76×2
 56×22 S triplex 292 s on both). The rerun's runtimes (p50 29 → 40 s) were taken with 2 workers on a busier, slower machine and are not a
 like-for-like comparison. Evidence: `evidence/product-fixes-2/f019_f020_rerun_*`.
 
-## F-021 – remaining wide, shallow stilt + lift and triplex cases (measured; open)
+## F-021 – remaining wide, shallow stilt + lift and triplex cases (measured; fixed below)
 
 Seven cases still have no plan (e.g. 80×24 ft triplex, 73×28 ft stilt + lift). Measured: the pinned stilt core leaves
 about 1.7 m behind the staircase on a 7.6 m-deep floor; two parking lanes plus a passage need more than 7.6 m; a
@@ -463,7 +464,7 @@ core away from a side wall and its lobby beside the lift and stairs, so `_upper_
 rear passage, the core in line with them), sized under the strict caps, so the floor above a stilt has sensible layouts
 for the parking floor to follow.
 
-## F-021 – linear arrangement for wide, shallow upper floors (fixed: 8 of 10; product-fixes-8)
+## F-021 – linear arrangement for wide, shallow upper floors (fixed: 10 of 10; product-fixes-8)
 
 **Cause (measured on 80×25 ft N, stilt + lift, 2BHK above).** The stilt floor has 4 valid layouts; the first floor over
 any of them had 0 valid of 341 arrangements (all INFEASIBLE, also with the room caps lifted). The usual families stack
@@ -503,8 +504,69 @@ old and new code run side by side.
 
 Evidence: `evidence/product-fixes-8/` (plans of 80×25 N and 80×24 N, rerun log, sample comparison).
 
-**Still open:** 76×26 S triplex, and 80×30 E running close to the limit. The three slowest fixed cases (62×23, 69×23,
-76×23) use most of the 300 s because the usual search fails on every stilt layout before the linear rows are tried.
+**Follow-up (same branch): the last two cases and the slow ones.** 76×23 W planned only on its 11th retry (125 s
+alone). Traced:
+1. On a 7 m deep floor the lift and lobby on the road and the staircase behind them take the floor's whole depth. The
+   stilt floor had no layout for such a core: every one put parking behind the staircase. It now also offers that core
+   with all the parking beside it (`topology._stilt_family`).
+2. The second floor (a lounge and two bedrooms with baths) had one hall in front of a 9.6 m row of rooms, so the lounge
+   would have had to be about 2.7 times as long as it is deep. Where the room row is more than twice the halls' area,
+   the hall row now ends in an open terrace sized to the difference (`LINEAR_SHORT_HALLS`), with the rest of the width
+   open beyond the home. (A first version allowed this on any short hall row, without the end terrace: on 80×25 it gave
+   a higher Vastu score, 72.9, but a 207 sq ft kitchen and 17 ft bedrooms, so it was narrowed.)
+3. The usual search of such a floor tried about 1,500 arrangements at every stair position the stilt floor offered,
+   all failing, before the linear rows. Once it has failed at 2 stair positions on a floor and planned at none, the
+   linear rows go first there (`LINEAR_FIRST_AFTER`). A floor whose usual search plans anywhere keeps the usual order.
+
+76×23 W now plans on its first search in 17–20 s, with no retries, but scores 0.0 on Vastu against 14.6 on the old
+code's 11th retry. Its home sits east of the stair core, so the kitchen and master bedroom are out of their zones.
+
+| Campaign-v3 case (final code, 4 processes on 4 cores) | Before (main) | After |
+|---|---|---|
+| 80×25 N stilt G+1, lift (2) | no plan | 12 s |
+| 69×23 N, 76×23 W, 62×23 E stilt G+2, lift | no plan | 18–20 s |
+| 80×30 E stilt G+2 | timeout | 25 s |
+| 80×24 N triplex | no plan | 54 s |
+| 73×28 E, 75×27 S stilt G+2, lift | timeout | 68–74 s |
+| 76×26 S triplex | timeout | 182 s |
+
+**No-regression sample, final code** (`evidence/product-fixes-8/no_regression_sample_40_final.txt`):
+- valid plans 38 → 40 (75×23 S triplex and 74×24 S stilt went from timeouts to plans);
+- mean Vastu 42.7 → 42.6, essentially unchanged; exact key placements 57 → 59;
+- median time 43 → 22 s;
+- 24 of 40 plans identical; of the 14 that changed, 7 scored higher and 7 lower.
+
+The largest drops are 68×27 W stilt (24.0 → 15.0) and 77×22 W triplex (54.7 → 46.6). On the old code these took the
+plan of a later, slower retry; on the new code a plan with linear rows on the upper floor is found 2–4× faster and the
+retries don't run. 78×39 E triplex also shows 70.6 → 42.5 in this loaded run. Its usual search plans at some stair
+positions and fails at others. Run alone on old and new code (`--workers 1`), it gives the same plan (70.6, 30 s on
+both). Under load, time limits cut the usual search short, which on the new code can switch the linear rows on first.
+The rule already applies only while the usual search has planned nowhere on that floor.
+
+
+## F-024 – a sized try's weaker usual house stood in for the whole plot (fixed)
+
+**Found** through the test `test_door_houses_of_a_sized_try_do_not_stand_in_for_the_whole_plot_search`, which passes
+on GitHub (Python 3.12) but failed on the local Python 3.13 with Vastu 62.2 instead of ≥ 83.2. This isn't timing: the
+run takes 61 s of its 120 s, and the result is the same for every hash seed. On 3.13 the sized try (a house sized to
+its rooms, on a plot bigger than they need) planned a door arrangement (62.2) and also a weaker usual house (61.0).
+The rule "return the sized try unless all its houses are door arrangements" then returned it, and the whole plot,
+which plans at 84–85, was never searched. On 3.12 the sized try planned door arrangements only, so the whole plot was
+searched. Render runs Python 3.12.5 (`render.yaml`), so the live service took the good path for this case. But the
+rule depended on which weaker houses a try happened to find.
+
+**Fix** (`LayoutGenerator._run`): the sized try is returned only when its **best** house is a usual one. When its best
+is a door arrangement, all its houses are held and the whole plot is still searched, then ranked together
+(`_with_held`, `_door_guard`).
+
+**Measured:**
+- The 60×40 case: Python 3.13 now gives Vastu 84.0 (was 62.2); Python 3.12 is unchanged at 85.0.
+- 30 valid campaign-v3 cases on plots of at least 2,800 sq ft, old and new code on Python 3.12 (seed 5): all 30 plans
+  identical, median time 8.5 → 8.3 s (`evidence/product-fixes-8/sized_try_sample_30_py312.txt`).
+
+**Note:** on 3.13 this test still fails one assertion. The best house (84.0) now comes from the second sized try
+(188 m²), not the whole plot, and the test checks the footprint is at least 95% of the plot. On 3.12, the version CI
+and Render use, it passes as written.
 
 ## F-022 – spare floor area piling into service rooms (baths and kitchens fixed)
 

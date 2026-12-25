@@ -133,6 +133,7 @@ UPPER_ENOUGH = 24
 # many times the layout trees (up to WIDE_SEARCH_TREES_MAX) in the time the job has left. Only then: plans found today
 # cost nothing more (measured: widening the first search instead made such houses 2-4x slower and lost one to the
 # deadline).
+LINEAR_FIRST_AFTER = 2  # stair positions a wide, shallow upper floor's usual search may fail round before the linear rows go first (F-021)
 WIDE_SEARCH_FACTOR = 4
 WIDE_SEARCH_TREES_MAX = 960
 MIN_WIDE_SEARCH_S = 20.0  # the last, wider search only runs with at least this much time left
@@ -671,6 +672,8 @@ class LayoutGenerator:
         self._ground_ok = False  # the ground floor had layouts (so a relaxed retry of the upper floors can help)
         self._ground_cache: dict[tuple, list[FloorCandidate]] = {}
         self._core_margin = False  # the retry sizing a shared floor's stair core for the walls upstairs (_run_house)
+        self._usual_found: set[int] = set()  # upper floors whose usual search planned round some stair position
+        self._usual_failed: dict[int, int] = {}  # upper floors whose usual search found nothing, per level (F-021)
         self._turn_cores = False  # the last retry, with the stair core also turned on a shallow floor (_turned_search)
 
     # ------------------------------------------------------------------ helpers
@@ -949,6 +952,16 @@ class LayoutGenerator:
         (the Vastu ceiling check, planning/ceiling.py). ``beside_lobby``: a staircase may run front to back beside its
         lobby (the floors over a stilt floor's door arrangement). ``linear``: only the linear rows of a wide, shallow
         upper floor (topology._linear_family), tried by this method itself when no usual arrangement sizes (F-021)."""
+        if (not linear and self._linear_ok(level, only) and self._usual_failed.get(level, 0) >= LINEAR_FIRST_AFTER
+                and level not in self._usual_found and time.monotonic() < self.deadline):
+            # the usual arrangements of this wide, shallow floor already failed round LINEAR_FIRST_AFTER stair positions
+            # and planned round none:
+            # the linear rows first here, the usual search only where they find nothing (a floor whose usual search
+            # works never gets here; F-021: the usual search failing round every stilt layout used the whole budget)
+            got = self.solve_floor(level, rooms, n_floors, fixed, enough, ground_room_caps=ground_room_caps,
+                                   contain=contain, ground_core=ground_core, beside_lobby=beside_lobby, linear=True)
+            if got:
+                return got
         t0 = time.perf_counter()
         st = self.stats.setdefault(level, FloorStats(level))
         # without mirroring after solving, both orientations are searched as separate arrangements
@@ -1117,11 +1130,12 @@ class LayoutGenerator:
             nxt: bool | str = "loose" if ground_room_caps is True and self._growth_cap() else False
             return self.solve_floor(level, rooms, n_floors, fixed, enough, ground_room_caps=nxt, contain=contain,
                                     ground_core=ground_core, beside_lobby=beside_lobby)
-        if (not out and not linear and only is None and level > 0 and not self.cuts and not self.free_place
-                and self.floor_use.get(level, "home") == "home" and self.dfp > 0 and self.wfp >= LINEAR_RATIO * self.dfp
-                and not self.cancel() and time.monotonic() < self.deadline):
+        if out and not linear and level > 0:
+            self._usual_found.add(level)
+        if not out and not linear and self._linear_ok(level, only) and time.monotonic() < self.deadline:
             # no usual arrangement of a wide, shallow upper floor sizes: its home in two rows beside the stair core
             # (topology._linear_family), so a floor that plans today never sees them (F-021)
+            self._usual_failed[level] = self._usual_failed.get(level, 0) + 1
             return self.solve_floor(level, rooms, n_floors, fixed, enough, ground_room_caps=ground_room_caps,
                                     contain=contain, ground_core=ground_core, beside_lobby=beside_lobby, linear=True)
         if any(c.variant.turned_core for c in out) and not all(c.variant.turned_core for c in out):
@@ -1613,9 +1627,11 @@ class LayoutGenerator:
             # (a nicety: the tries share part of the time, and the whole plot keeps its full search below)
             alt = self._retry(sized, min(FREE_SIZED_SHARE if self.free_place else SIZED_TIME_SHARE, left / limit))
             if alt.candidates:
-                if all(self._is_door(c) for c in alt.candidates):
-                    # only door arrangements: they come on top of the usual ones, never in their place, so the other
-                    # sizes and the whole plot are still searched and these stand beside what they find (_door_guard)
+                if self._is_door(alt.candidates[0]):
+                    # its best house a door arrangement (the usual houses, if any, ranked below it): they come on top of
+                    # the usual ones, never in their place, so the other sizes and the whole plot are still searched and
+                    # these stand beside what they find (_door_guard; a sized try that also planned a weaker usual house
+                    # used to stop there, and the whole plot, 85.0 Vastu against 62.2, was never searched)
                     held += alt.candidates
                     continue
                 return self._with_held(alt, held)
@@ -1735,7 +1751,8 @@ class LayoutGenerator:
         return out
 
     def _with_held(self, out: GenerationOutcome, held: list[Candidate]) -> GenerationOutcome:
-        """``out`` with the held door-arrangement houses of a sized try beside its own: they stay only where they cost
+        """``out`` with the held houses of a sized try beside its own (its door arrangements, and any usual house ranked
+        below them): the door houses stay only where they cost
         neither Vastu nor overall score against the best usual house (_door_guard); alone when nothing else planned."""
         if not held:
             return out
@@ -1770,6 +1787,12 @@ class LayoutGenerator:
         """The surroundings a retry must keep: a twin half's party wall or a flat's corridor side (F-003: the retries
         used to drop them, so a half planned by a retry put its windows on the future party wall)."""
         return None if self._own_context else self.context
+
+    def _linear_ok(self, level: int, only: list[LayoutVariant] | None) -> bool:
+        """Whether this floor may get the linear rows of a wide, shallow upper floor (topology._linear_family, F-021)."""
+        return (only is None and level > 0 and not self.cuts and not self.free_place
+                and self.floor_use.get(level, "home") == "home" and self.dfp > 0 and self.wfp >= LINEAR_RATIO * self.dfp
+                and not self.cancel())
 
     def _wide_search(self) -> GenerationOutcome | None:
         """F-004: the last try on a wide, shallow footprint of several storeys, the whole chain again with up to

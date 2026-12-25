@@ -799,6 +799,10 @@ def _stilt_family(rooms: list[RoomInstance], wall: WallSpec, fp_w_mm: float | No
                 add(split("v", [c] + rear))
                 if rear:
                     add(split("v", [c, split("u", rear)]))
+                    # ... or the core the floor's whole depth, all the parking beside it (a shallow plot: the lift and
+                    # lobby on the road, the staircase behind them to the rear wall, as the floors above may need, F-021)
+                    out.append(LayoutVariant(split("u", [c, split("v", [Leaf(main.id)] + rear)]), "stilt", []))
+                    out.append(LayoutVariant(split("u", [c, Leaf(main.id)] + rear), "stilt", []))
                 continue
             svc = split("v", services)
             add(split("v", [split("u", [c, svc])] + rear))
@@ -1140,6 +1144,7 @@ def _rear_landing_family(rooms: list[RoomInstance], level: int, fp_w_mm: float, 
 LINEAR = "linear"  # a wide, shallow upper floor: the home in two rows, the stair core in line, open terraces beyond (F-021)
 LINEAR_RATIO = 2.0  # a footprint this many times as wide along the road as it is deep
 LINEAR_MAX = 96  # linear arrangements tried, after the usual ones
+LINEAR_SHORT_HALLS = 1.0  # a hall row whose room row is this much larger (as a share of the halls' area) ends in a terrace
 LINEAR_ROOM_SHARE = 1.4  # the rooms' share of the floor, as a multiple of their target areas (walls, a little growth)
 
 
@@ -1199,13 +1204,22 @@ def _linear_family(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_d_m
     for flip in (False, True):
         bed_rows.append([bed_node(g, (i % 2 == 0) != flip) for i, g in enumerate(beds)])
     on = [_group_node(g, False) for g in others]
-    # (hall row, room row, whether a terrace may stand beyond the home's far end)
-    plans: list[tuple[list[Node], list[Node], bool]] = []
+    # (hall row, room row, whether a terrace may stand beyond the home's far end, rooms the arrangement adds)
+    plans: list[tuple[list[Node], list[Node], bool, list[RoomInstance]]] = []
+    # a hall row much shorter than the room row behind it (one lounge before two bedrooms) would have to stretch its
+    # halls to the room row's length, past their proportions: there an open terrace ends the hall row, beyond its last
+    # hall, sized to the difference
+    hall_area = sum(r.spec.target_area_m2 for r in hubs)
+    row_area = sum(by_id[i].spec.target_area_m2 for g in rest for i in g.ids)
+    row_terrace = open_terrace(f"f{level}_terr_lin3", "Open Terrace (3)", row_area - hall_area)
+    short_halls = row_area - hall_area > LINEAR_SHORT_HALLS * hall_area
     for bn in bed_rows:
         for rr in ([on + bn, bn + on] if on else [bn]):
-            plans.append((hub_leaves, rr + kit_nodes, True))
+            plans.append((hub_leaves, rr + kit_nodes, True, []))
             if kit_nodes:
-                plans.append((hub_leaves + kit_nodes, rr, False))
+                plans.append((hub_leaves + kit_nodes, rr, False, []))
+            if short_halls:
+                plans.append((hub_leaves + [Leaf(row_terrace.id)], rr + kit_nodes, True, [row_terrace]))
     # what stands behind the staircase (a stair core is shallower than the floor): nothing, an open terrace or one of
     # the small rooms of the program (it then leaves the room row)
     fillers: list[tuple[Node | None, Group | None, list[RoomInstance]]] = [(None, None, [])]
@@ -1237,7 +1251,7 @@ def _linear_family(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_d_m
             out.append(LayoutVariant(tree, LINEAR, extra))
 
     for filler, taken, fextra in fillers:
-        for hall, room_row, open_end in plans:
+        for hall, room_row, open_end, pextra in plans:
             rr = [n for n in room_row if not (taken is not None and isinstance(n, Leaf) and n.room in taken.ids)]
             if not rr:
                 continue
@@ -1249,10 +1263,11 @@ def _linear_family(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_d_m
                     home = split("v", [split("u", h), split("u", r_)] if halls_front else [split("u", r_), split("u", h)])
                     c = core_node(home_right, filler)
                     pair = [c, home] if home_right else [home, c]
-                    add(split("u", pair), fextra)
+                    if not pextra:  # (a hall row ending in a terrace always has the spare width open beyond it too)
+                        add(split("u", pair), fextra)
                     if open_end:  # the spare width open, beyond the home's last hall
                         add(split("u", pair + [Leaf(terrace.id)] if home_right else [Leaf(terrace.id)] + pair),
-                            [terrace] + fextra)
+                            [terrace] + pextra + fextra)
     return out
 
 
