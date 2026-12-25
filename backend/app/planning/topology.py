@@ -1137,6 +1137,125 @@ def _rear_landing_family(rooms: list[RoomInstance], level: int, fp_w_mm: float, 
     return out
 
 
+LINEAR = "linear"  # a wide, shallow upper floor: the home in two rows, the stair core in line, open terraces beyond (F-021)
+LINEAR_RATIO = 2.0  # a footprint this many times as wide along the road as it is deep
+LINEAR_MAX = 96  # linear arrangements tried, after the usual ones
+LINEAR_ROOM_SHARE = 1.4  # the rooms' share of the floor, as a multiple of their target areas (walls, a little growth)
+
+
+def _linear_family(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_d_mm: float,
+                   wall: WallSpec) -> list[LayoutVariant]:
+    """F-021: an upper floor much wider along the road than it is deep (an 80 x 25 ft plot over a stilt floor). The
+    usual arrangements stack rooms from the road to the rear, so on a 7 m floor they run out of depth, and with the
+    spare width they leave bedrooms and halls far longer than they may be. Here the home stands in two rows, each one
+    room deep: the halls and the kitchen in one, the bedrooms (each with its bath beside it) and the other rooms in
+    the other, every room opening off a hall. The stair core stands in line with the home, its lobby on the home's
+    side, so it can be pinned anywhere along the floor the stilt floor below puts it; a room or an open terrace
+    behind the staircase, and the rest of the width open terrace at either end.
+
+        +--------+-------------------------------+----------+
+        |        | bedroom | bath | bath | bedroom|  stair  |
+        | terrace+-------------------------------+---------+  terrace
+        |        |  living   |  dining  | kitchen | lobby|lift
+        +--------+-------------------------------+----------+   road
+    """
+    if level <= 0 or fp_d_mm <= 0 or fp_w_mm < LINEAR_RATIO * fp_d_mm:
+        return []
+    by_id = {r.id: r for r in rooms}
+    groups = _groups(rooms, set(), wall)
+    core = next((g for g in groups if g.kind in ("core", "lobbycore") or by_id[g.ids[0]].type == "staircase"), None)
+    hubs = [r for r in rooms if r.type in HUB_TYPES and (core is None or r.id not in core.ids)]
+    hubs.sort(key=lambda r: HUB_ORDER.index(r.type) if r.type in HUB_ORDER else len(HUB_ORDER))
+    if core is None or not hubs:
+        return []
+    rest = [g for g in groups if g is not core]
+    kit = [g for g in rest if by_id[g.ids[0]].type == "kitchen"]
+    beds = [g for g in rest if g.kind == "bed" or by_id[g.ids[0]].type == "bedroom"]
+    others = [g for g in rest if g not in kit and g not in beds]
+    unit = floor_unit(rooms)
+    # the terraces are where the floor's spare area goes (as a wing's open space does, planning/shape.py): sized to it,
+    # so the solver grows them rather than stretching the rooms to the floor's width
+    spare = fp_w_mm * fp_d_mm / 1e6 - LINEAR_ROOM_SHARE * sum(r.spec.target_area_m2 for r in rooms)
+    base = auto_room(level, "terrace", "Open Terrace", unit)
+
+    def open_terrace(rid: str, name: str, target: float) -> RoomInstance:
+        spec = base.spec.model_copy(update={"target_area_m2": round(max(base.spec.target_area_m2, target), 1)})
+        return RoomInstance(id=rid, type="terrace", name=name, level=level, provenance="inferred", unit=unit, spec=spec)
+    terrace = open_terrace(base.id, "Open Terrace", spare)
+    rear_terrace = open_terrace(f"f{level}_terr_lin2", "Open Terrace (2)", base.spec.target_area_m2)
+
+    def bed_node(g: Group, bath_right: bool) -> Node:
+        if g.kind != "bed":
+            return Leaf(g.ids[0])
+        return split("u", [Leaf(g.ids[0]), Leaf(g.ids[1])] if bath_right else [Leaf(g.ids[1]), Leaf(g.ids[0])])
+
+    # the hall row runs away from the core, the entry hall (lounge, or living) next to its lobby; the room row behind or
+    # in front of it, with the kitchen behind the last hall (entered from it), so the row of halls ends in a hall the
+    # terrace beyond can open off; or the kitchen at the hall row's end (no terrace there)
+    hub_leaves = [Leaf(h.id) for h in hubs]
+    kit_nodes = [_group_node(g, False) for g in kit]
+    # the room row: the bedrooms (baths of neighbours meeting at one wet wall), the other rooms at either end
+    bed_rows: list[list[Node]] = []
+    for flip in (False, True):
+        bed_rows.append([bed_node(g, (i % 2 == 0) != flip) for i, g in enumerate(beds)])
+    on = [_group_node(g, False) for g in others]
+    # (hall row, room row, whether a terrace may stand beyond the home's far end)
+    plans: list[tuple[list[Node], list[Node], bool]] = []
+    for bn in bed_rows:
+        for rr in ([on + bn, bn + on] if on else [bn]):
+            plans.append((hub_leaves, rr + kit_nodes, True))
+            if kit_nodes:
+                plans.append((hub_leaves + kit_nodes, rr, False))
+    # what stands behind the staircase (a stair core is shallower than the floor): nothing, an open terrace or one of
+    # the small rooms of the program (it then leaves the room row)
+    fillers: list[tuple[Node | None, Group | None, list[RoomInstance]]] = [(None, None, [])]
+    fillers.append((Leaf(rear_terrace.id), None, [rear_terrace]))
+    for g in others:
+        if g.kind == "single" and by_id[g.ids[0]].type in ("bathroom", "store", "utility", "pooja", "study"):
+            fillers.append((Leaf(g.ids[0]), g, []))
+
+    def core_node(lobby_right: bool, filler: Node | None) -> Node:
+        if core.kind == "lobbycore" and len(core.ids) == 3:
+            stair, lift, lobby = Leaf(core.ids[0]), Leaf(core.ids[1]), Leaf(core.ids[2])
+            front = split("u", [lift, lobby] if lobby_right else [lobby, lift])
+            parts = [front, stair]
+        elif core.kind == "lobbycore":
+            parts = [Leaf(core.ids[-1]), Leaf(core.ids[0])]
+        elif core.kind == "core":
+            parts = [Leaf(core.ids[1]), Leaf(core.ids[0])]
+        else:
+            parts = [Leaf(core.ids[0])]
+        return split("v", parts + ([filler] if filler is not None else []))
+
+    out: list[LayoutVariant] = []
+    seen: set[str] = set()
+
+    def add(tree: Node, extra: list[RoomInstance]) -> None:
+        sig = canonical_signature(tree)
+        if sig not in seen:
+            seen.add(sig)
+            out.append(LayoutVariant(tree, LINEAR, extra))
+
+    for filler, taken, fextra in fillers:
+        for hall, room_row, open_end in plans:
+            rr = [n for n in room_row if not (taken is not None and isinstance(n, Leaf) and n.room in taken.ids)]
+            if not rr:
+                continue
+            for halls_front in (True, False):
+                for home_right in (True, False):
+                    # the halls and rooms run away from the core: the entry hall next to its lobby
+                    h = hall if home_right else hall[::-1]
+                    r_ = rr if home_right else rr[::-1]
+                    home = split("v", [split("u", h), split("u", r_)] if halls_front else [split("u", r_), split("u", h)])
+                    c = core_node(home_right, filler)
+                    pair = [c, home] if home_right else [home, c]
+                    add(split("u", pair), fextra)
+                    if open_end:  # the spare width open, beyond the home's last hall
+                        add(split("u", pair + [Leaf(terrace.id)] if home_right else [Leaf(terrace.id)] + pair),
+                            [terrace] + fextra)
+    return out
+
+
 GRID = "vastu-grid"
 GRID_MAX = 24  # Vastu-grid arrangements solved on top of the usual ones
 GRID_KEEP = 8  # best zone assignments turned into arrangements (each with a couple of hall layouts)
@@ -1522,7 +1641,8 @@ def enumerate_layouts(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_
                       rank: Callable[[LayoutVariant], float] | None = None, vastu: bool = False,
                       use: str = "home", seeds: tuple[str, str, str] | None = None,
                       n_floors: int = 1, zone_family: bool = False, car_lift: bool = False,
-                      zone_diagnostics: list | None = None, turn_cores: bool = False) -> list[LayoutVariant]:
+                      zone_diagnostics: list | None = None, turn_cores: bool = False,
+                      linear_only: bool = False) -> list[LayoutVariant]:
     """Candidate topologies. ``include_mirrors`` adds mirrored trees as separate variants (needed when a
     room is pinned, so solutions cannot be mirrored after solving). ``rank`` (higher = try first) orders
     the arrangements inside each family *before* families are interleaved and the list is capped, so the
@@ -1565,6 +1685,7 @@ def enumerate_layouts(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_
     narrow = _narrow_family(rooms, level, fp_w_mm, wall, vastu) if use == "home" else []
     # ... and a narrow upper floor's home in front of a staircase across the rear, likewise
     rear_core = _rear_core_family(rooms, level, fp_w_mm, fp_d_mm, wall, vastu, seeds) if use == "home" else []
+    # ... and a wide, shallow upper floor's home in two rows beside its stair core, likewise (F-021)
     # with Vastu, arrangements laid out on the Vastu grid itself, tried first on top of the rest
     entry = entrance_room(rooms) if level == 0 else None
     grid = _vastu_grid_family(rooms, level, wall, seeds, entry.id if entry else None) if vastu and use == "home" else []
@@ -1583,6 +1704,11 @@ def enumerate_layouts(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_
         if rank is not None:
             items.sort(key=lambda v: -rank(v))
         return [LayoutVariant(v.tree, v.family, v.extra_rooms, alternative=True) for v in items[:most]]
+
+    if linear_only:
+        # a wide, shallow upper floor's home in two rows beside its stair core, open terraces beyond: asked for only once
+        # no usual arrangement of the floor sizes (the generator's solve_floor), so it never stands in for one (F-021)
+        return extras(_linear_family(rooms, level, fp_w_mm, fp_d_mm, wall) if use == "home" else [], [], LINEAR_MAX)
 
     shallow = turn_cores and _core_too_deep(rooms, fp_d_mm, wall)
 

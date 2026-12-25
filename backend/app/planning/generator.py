@@ -53,6 +53,7 @@ from app.planning.solver import (CORE_LOBBY_DEPTH_CAP, ROOM_GROWTH_CAP, STAIR_SO
                                  solve_joint, solve_tree)
 from app.planning.stretched import trim_candidate
 from app.planning.topology import (
+    LINEAR_RATIO,
     LayoutVariant,
     access_requirements,
     auto_room,
@@ -941,12 +942,13 @@ class LayoutGenerator:
                     enough: int | None = None, ground_room_caps: bool | str = True,
                     contain: dict[str, tuple[int, int, int, int]] | None = None,
                     ground_core: bool = False, only: list[LayoutVariant] | None = None,
-                    beside_lobby: bool = False) -> list[FloorCandidate]:
+                    beside_lobby: bool = False, linear: bool = False) -> list[FloorCandidate]:
         """Size every candidate topology of one floor. With ``enough``, stop solving new topologies once
         that many valid floor layouts exist (arrangements are interleaved across families, so the
         early ones are already diverse). ``only``: these arrangements instead of the enumerated ones
         (the Vastu ceiling check, planning/ceiling.py). ``beside_lobby``: a staircase may run front to back beside its
-        lobby (the floors over a stilt floor's door arrangement)."""
+        lobby (the floors over a stilt floor's door arrangement). ``linear``: only the linear rows of a wide, shallow
+        upper floor (topology._linear_family), tried by this method itself when no usual arrangement sizes (F-021)."""
         t0 = time.perf_counter()
         st = self.stats.setdefault(level, FloorStats(level))
         # without mirroring after solving, both orientations are searched as separate arrangements
@@ -960,7 +962,7 @@ class LayoutGenerator:
             seeds=(self.frame.world_direction("front"), self.frame.world_direction("left"),
                    self.req.preferences.vastu_profile), n_floors=n_floors,
             zone_diagnostics=st.zone_diagnostics, zone_family=self.req.preferences.vastu_strength == "high" and n_floors == 1,
-            turn_cores=self._turn_cores,
+            turn_cores=self._turn_cores, linear_only=linear,
             **({"car_lift": True} if self.req.basement_parking and level == 0 else {}))
         if fixed and any(v.turned_core for v in variants) and not self._stair_runs_along(rooms, fixed):
             # (a staircase pinned front to back, as below: the usual core holds it; the turned one never could)
@@ -968,7 +970,8 @@ class LayoutGenerator:
         if self.cuts:
             variants = self._wing_variants(level, rooms, explicit) + self._shaped(variants)
             fixed = {**(fixed or {}), **self.cut_pins}
-        elif fixed and (level > 0 or ground_core) and self.floor_use.get(level, "home") == "home" and not self.free_place:
+        elif (fixed and (level > 0 or ground_core) and self.floor_use.get(level, "home") == "home" and not self.free_place
+              and not linear):
             # an upper floor round the staircase the ground floor fixed: the floor cut round the stair's own cell
             # (planning/around_core.py), the most promising few tried on top of the usual arrangements
             stair_cell = next((c for rid, c in fixed.items() if any(r.id == rid and r.type == "staircase" for r in rooms)),
@@ -1114,6 +1117,13 @@ class LayoutGenerator:
             nxt: bool | str = "loose" if ground_room_caps is True and self._growth_cap() else False
             return self.solve_floor(level, rooms, n_floors, fixed, enough, ground_room_caps=nxt, contain=contain,
                                     ground_core=ground_core, beside_lobby=beside_lobby)
+        if (not out and not linear and only is None and level > 0 and not self.cuts and not self.free_place
+                and self.floor_use.get(level, "home") == "home" and self.dfp > 0 and self.wfp >= LINEAR_RATIO * self.dfp
+                and not self.cancel() and time.monotonic() < self.deadline):
+            # no usual arrangement of a wide, shallow upper floor sizes: its home in two rows beside the stair core
+            # (topology._linear_family), so a floor that plans today never sees them (F-021)
+            return self.solve_floor(level, rooms, n_floors, fixed, enough, ground_room_caps=ground_room_caps,
+                                    contain=contain, ground_core=ground_core, beside_lobby=beside_lobby, linear=True)
         if any(c.variant.turned_core for c in out) and not all(c.variant.turned_core for c in out):
             out = [c for c in out if not c.variant.turned_core]  # (the turned stair cores only where nothing else fits)
         # (a staircase that is oversized is dropped where a normal one exists; the door arrangements come on top, so

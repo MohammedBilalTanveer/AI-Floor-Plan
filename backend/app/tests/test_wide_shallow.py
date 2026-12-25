@@ -41,3 +41,55 @@ def test_f004_a_63x23_ft_plot_plans_a_flat_on_each_floor():
     for c in out.candidates:
         assert c.validation.valid
         assert len([f for f in c.plan.floors if f.level >= 0]) == 2
+
+
+# ---------------------------------------------------------------- F-021: the linear arrangement of a wide, shallow upper floor
+def _stilt_80x25():
+    """The campaign's B-PARK brief: an 80 x 25 ft north stilt house with a lift, a 2BHK on the first floor."""
+    return validate_requirements(RequirementsInput.model_validate({
+        "plot": {"width": 80, "length": 25, "unit": "ft", "facing": "north", "road_sides": ["north"]},
+        "building": {"floors": 2, "house_type": "stilt", "parking": True, "parking_required": False, "lift": True,
+                     "stair_type": "internal"},
+        "floors": [{"level": 0, "rooms": [{"type": "store"}]}, {"level": 1, "rooms": TWO_BHK}],
+        "preferences": {"vastu_enabled": True, "vastu_profile": "vastu-common", "vastu_strength": "balanced"},
+        "confirmed_assumptions": ["provisional_footprint"]})).normalized
+
+
+def test_the_linear_arrangement_is_only_for_wide_shallow_upper_floors():
+    from app.planning.topology import LINEAR, _linear_family
+    from app.planning.tree import leaves as tree_leaves
+    req = _stilt_80x25()
+    gen = LayoutGenerator(req, settings())
+    upper = next(f.rooms for f in req.floors if f.level == 1)
+    ground = next(f.rooms for f in req.floors if f.level == 0)
+    variants = _linear_family(list(upper), 1, gen.wfp, gen.dfp, gen.wall)
+    assert variants and all(v.family == LINEAR for v in variants)
+    # each keeps every room of the floor's program, once
+    ids = {r.id for r in upper}
+    for v in variants:
+        leaves = tree_leaves(v.tree)
+        assert ids <= set(leaves) and len(leaves) == len(set(leaves))
+    assert _linear_family(list(ground), 0, gen.wfp, gen.dfp, gen.wall) == []  # never the ground floor
+    assert _linear_family(list(upper), 1, 12000.0, 7620.0, gen.wall) == []  # nor a floor less than twice as wide as deep
+
+
+def test_f021_an_80x25_ft_stilt_house_with_a_lift_plans_its_home_in_two_rows_with_an_open_terrace():
+    """Campaign v3: no plan (the first floor had no arrangement a 7.6 m deep floor could hold, and stretched its rooms
+    past their proportions across the 24 m width). The home now stands in two rows beside the stair core, which sits on
+    the stilt floor's, and the spare width is an open terrace, not stretched rooms."""
+    out = LayoutGenerator(_stilt_80x25(), settings()).run()
+    assert out.candidates, out.infeasibility
+    best = out.candidates[0]
+    assert best.validation.valid
+    first = next(f for f in best.plan.floors if f.level == 1)
+    ground = next(f for f in best.plan.floors if f.level == 0)
+    by_type: dict[str, list] = {}
+    for r in first.rooms:
+        by_type.setdefault(r.type, []).append(r)
+    assert "terrace" in by_type and max(r.rect.w * r.rect.h for r in by_type["terrace"]) / 1e6 >= 30.0
+    for t in ("bathroom", "kitchen", "bedroom"):  # sensible sizes: nothing stretched to the floor's width
+        for r in by_type[t]:
+            assert r.rect.w * r.rect.h / 1e6 <= 2.5 * r.spec.target_area_m2, (t, r.rect)
+    for t in ("staircase", "lift"):  # the core stands where the stilt floor's does
+        up, down = by_type[t][0].rect, next(r for r in ground.rooms if r.type == t).rect
+        assert (round(up.x), round(up.y), round(up.w), round(up.h)) == (round(down.x), round(down.y), round(down.w), round(down.h))
