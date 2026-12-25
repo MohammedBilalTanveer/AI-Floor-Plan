@@ -1,0 +1,14 @@
+{
+ "campaign_id": "FTC-2026-12-24",
+ "branch": "main",
+ "sha": "a85bea7b4330b366f700fbe6ba986e42fcb5b5d5",
+ "env": "isolated cloud container (no production service, no network calls by the engine); LLM_PROVIDER=rules, AUTH_STORE=memory, in-memory SQLite",
+ "python": "3.13.18 (local venv; CI uses 3.12)",
+ "os": "Linux 6.18.44 x86_64 (glibc 2.39)",
+ "cpu": "Intel Xeon @ 2.30GHz, 4 vCPU",
+ "ram": "15.7 GB total, 15.2 GB available at campaign start",
+ "node": "v22.23.5",
+ "previous_campaign": "FTC-2026-12-21 (engine 30d3682), docs/full-test-campaign-v2/",
+ "fixes": {},
+ "note": "Fix work (scoring trials, a 60-plan sample run three times, the full backend suite) shared the 4 vCPUs with this campaign for most of its run, so its runtimes are inflated; see evidence/isolated_rerun.md."
+}
