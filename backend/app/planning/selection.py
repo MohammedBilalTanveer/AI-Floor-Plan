@@ -211,9 +211,7 @@ def select_final(out: list[Candidate], k: int) -> list[Candidate]:
     anchors missed (anchor_tier), then the anchors' deviation cost, then the strict Vastu breaks, then the score.
     Deterministic: ties fall back to tree signature and mirroring. Idempotent: selecting the same plans again (the
     generator may, on held door arrangements) gives the same notes once."""
-    def tie(c: Candidate):
-        return (c.plan.generator.tree_signatures.get(0, ""), c.plan.generator.mirrored)
-
+    tie = _tie
     for c in out:
         _clear_notes(c)
     tier = selection_tier
@@ -252,13 +250,42 @@ def select_final(out: list[Candidate], k: int) -> list[Candidate]:
         picked.append(nxt)
         rest.remove(nxt)
     picked = [lead] + sorted(picked[1:], key=lambda c: (*selection_key(c), *tie(c)))
-    if lead is not lead_pool[0]:
+    return _finish(picked, _layout_alternatives(unique, picked), lead is not lead_pool[0])
+
+
+def _tie(c: Candidate) -> tuple:
+    return (c.plan.generator.tree_signatures.get(0, ""), c.plan.generator.mirrored)
+
+
+def reorder(cands: list[Candidate]) -> list[Candidate]:
+    """The plans select_final chose, ordered again by its rules after their scores changed (a swollen hall cut back
+    after selection, F-023): the same options and alternatives, the options in selection order with the lead chosen as
+    select_final chooses it, labels, ranks and notes renewed. Plans that were not selected are returned as they are."""
+    if not cands or any(c.group not in ("main", "alternative") for c in cands):
+        return cands
+    main = [c for c in cands if c.group == "main"]
+    alts = [c for c in cands if c.group == "alternative"]
+    if not main:
+        return cands
+    for c in cands:
+        _clear_notes(c)
+    main.sort(key=lambda c: (*selection_key(c), *_tie(c)))
+    first = [c for c in main if selection_tier(c) == selection_tier(main[0])]
+    lead_pool = _refining(first, first)
+    lead = _lead(lead_pool)
+    picked = [lead] + [c for c in main if c is not lead]
+    return _finish(picked, alts, lead is not lead_pool[0])
+
+
+def _finish(picked: list[Candidate], alts: list[Candidate], promoted: bool) -> list[Candidate]:
+    """Labels, ranks and notes for the options (lead first) and the alternatives after them."""
+    lead = picked[0]
+    if promoted:
         lead.highlights = [LEAD_NOTE, *lead.highlights]
     for i, c in enumerate(picked):
         c.rank = i + 1
         c.label = f"Option {chr(65 + i)}"
         c.group = "main"
-    alts = _layout_alternatives(unique, picked)
     for i, c in enumerate(alts):
         c.rank = len(picked) + i + 1
         c.label = f"Alternative {i + 1}"

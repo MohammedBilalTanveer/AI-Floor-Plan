@@ -29,7 +29,7 @@ Evidence files are in `evidence/`.
 | F-021 | Low | **Fixed: 10 of 10** | Wide, shallow plots (23–30 ft deep, about 2× as wide) with stilt parking and a lift, or a triplex: an upper floor no usual arrangement can size gets a linear arrangement (two rows of rooms beside the stair core, open terrace beyond), the stilt floor offers a core the floor's whole depth, and a short hall row ends in a terrace. All 10 campaign-v3 cases plan (13–216 s). |
 | F-024 | Medium | **Fixed** | A big plot is first planned as a house sized to its rooms. If that try's best house was a door arrangement but a weaker usual house also planned, the whole plot was never searched (60×40 G+3, lift, ground-level basement parking: Vastu 62.2 instead of 84–85). Seen on Python 3.13; Render and CI run 3.12, which took the other path. |
 | F-022 | Medium | **Fixed (baths, kitchens, pooja rooms, lobbies); stores partly; partly open** | Spare floor area piled into service rooms (1.9 × 5.2 m baths, a 37 m² kitchen, 4.8 × 2.3 m pooja rooms, 4.8 × 3.4 m lobbies, 3 × 5.6 m stores). Such a room is cut back to a usual size; the rest joins a room beside it or becomes a store, kept only where the plan stays valid and no worse. Samples: baths/kitchens 58 → 9 of 48 plans; pooja rooms 10 → 1 and lobbies 3 → 1 of 60 plans; stores 15 → 14 of 60 plans (the rest are wedged by the layout, see product-fixes-6). |
-| F-023 | Medium | **Improved (product-fixes-7); partly open** | Spare floor area piled into one hall (a 19'5" × 44'4" dining room beside 9 × 13 ft bedrooms, 40 × 60 ft): the room-size score was linear, so piling and sharing scored alike. Surplus past 2× a room's size now weighs more. 60 plans: halls over 4× 33 → 27, no plan lost, first-option Vastu 70.5 → 70.4. |
+| F-023 | Medium | **Mostly fixed (product-fixes-7, product-fixes-9); open on floors with storeys above** | Spare floor area piled into one hall (a 19'5" × 44'4" dining room beside 9 × 13 ft bedrooms, 40 × 60 ft). Surplus past 2× a room's size now weighs more (product-fixes-7), and a hall over 2.5× its size is cut back: the rest joins a bedroom or study beside it, or, on a top floor, becomes an open court with a gallery along one or both sides (product-fixes-9). 60 plans: halls over 4× 27 → 10, over 3× 51 → 26, no plan lost, Vastu of all options 65.1 → 65.2, overall score 75.9 → 76.4. |
 
 ## F-003 – identical twin with a lift (fixed)
 
@@ -727,7 +727,7 @@ tied to the rooms beside them), so trimming afterwards cannot fix them. The fix 
 the store in a pocket of its own size (beside the kitchen or the stair), or letting a store open off the living room
 (a catalogue change for every plan). Not done in this round.
 
-## F-023 – spare floor area piled into one hall (improved; partly open)
+## F-023 – spare floor area piled into one hall (mostly fixed; open on floors with storeys above)
 
 **Seen:** 40 × 60 ft south, 3BHK + pooja, study, store, single storey, second option: a 19'5" × 44'4" (863 sq ft)
 dining room beside 9 × 13 ft bedrooms. The plot is about twice what the rooms need, so half the floor is spare.
@@ -786,6 +786,80 @@ alternative. Foyers and parking also take spare area on such plots (221 and 398 
 layout family for roomy ground floors that leaves an open court or garden inside the footprint would be the next
 step.
 
+
+### Second step: swollen halls cut back, the spare area an open court (product-fixes-9)
+
+The weighting above made balanced layouts win where the search had one; it could not help where every layout the
+floor's search found had one full-depth hall column (the 6.5× and 7.9× dining rooms above). Such a hall is now cut back
+after the plan is made, by the same step that cuts back stretched baths, kitchens and stores (`planning/stretched.py`):
+
+- **Which halls:** a living room, dining room or family lounge more than 2.5× its target area and longer than 6 m
+  (`HALL_TYPES`, `STRETCH_AREA_FACTOR`). It keeps 1.6× its target, and at least its own minimum sizes, allowing
+  450 mm for an outside wall (`HALL_WALL_MM`; with 250 mm the 40 × 60 ft third option's kept dining room came out
+  7'8" wide, under its 7'10½" minimum).
+- **Where the rest goes:**
+  - to a bedroom or study beside it, only while that room stays within 2× its own target (it never just swells
+    another room) and never to another hall;
+  - or, on the top floor, an **open court** off the hall, open to the sky. Where rooms opened off the hall along the
+    cut part, a 1.2 m gallery runs along one side of the court, or one along each side with the court between them
+    (at least 2 m wide), so every room is still entered as before. A gallery is passage the floor did not have, so
+    it is offered only for a hall over 3× its target (`GALLERY_FROM_FACTOR`): on a compact 30 × 40 ft floor whose
+    bedroom and kitchen open off a 2.8× living room, a passage is wasted floor (`test_privacy_passage`, from a
+    reported house), and the room is left as it is.
+- **No court with a floor over it:** only on the top floor, and not on a typical floor that stands for several
+  (an 80 × 60 ft G+4 apartment's first floor stands for four; a first version put courts there).
+- **Repeated floors keep their layout:** a floor the generator repeated from the one below (the same rooms, solver
+  status `REPEATED`) keeps its halls as they are, so it still matches the floor below (`test_tall_houses`).
+- **The options are ordered again:** this step runs after the options are chosen, and a cut can raise an option's
+  overall score (option 4 of a test house went 90.8 → 92.8 and sat last). `selection.reorder` orders the same options
+  again by `select_final`'s rules, with its labels, ranks and notes; which options are shown never changes (an
+  attempt to re-run `select_final` itself changed which alternatives qualify, from the smaller pool).
+- **Kept only when no worse:** the plan must stay valid, with no new strict Vastu break, no exact anchor lost, no new
+  major layout flaw, the total at most 0.5 lower, and no Vastu rule falling to a worse outcome. Vastu may be at most
+  1.0 point lower for a hall (`HALL_VASTU_TOL`): a dining room swollen over much of the house covers more of its
+  preferred zone than a usual one, so its own credit drops a little (0.84 → 0.62 on the 40 × 60 ft south plot; the
+  rule stays "partly met"). Otherwise the option is kept exactly as planned.
+
+**The 40 × 60 ft south plot the user asked about** (`evidence/product-fixes-9/f023_40x60_south_option{1,2,3}_{before,after}.png`):
+
+| Option | Before | After |
+|---|---|---|
+| A | largest hall 3.8× its target, Vastu 60.4, total 71.7 | largest hall 2.5×, a 154 sq ft open court between galleries; Vastu 60.4, total 75.5 |
+| Alternative 1 | 671 sq ft dining room (6.5×), Vastu 79.6, total 80.2 | dining room 1.6×, a 214 sq ft open court between galleries; Vastu 78.7, total 82.2 |
+| Alternative 2 | 808 sq ft dining room (7.9×) and a 458 sq ft living room, Vastu 26.6, total 64.1 | dining room 1.7× with a 303 sq ft court; living room 241 sq ft with an open forecourt; Vastu 25.7, total 67.4 |
+
+**Measured** on the same 60 sampled plans, `product-fixes-8` (`a49df60`) against the new code, same machine
+(`evidence/product-fixes-9/halls_sample60_{before,after}.jsonl`, `halls_sample60_ids.txt`):
+
+| 60 cases, 160 options | Before | After |
+|---|---:|---:|
+| Options with a hall over 2.5× its target | 69 | 46 |
+| … over 3× | 51 | 26 |
+| … over 4× | 27 | 10 |
+| Options returned / cases with no plan | 160 / 0 | 160 / 0 |
+| Options unchanged | | 113 |
+| Vastu, mean of all options | 65.1 | 65.2 |
+| Total, mean of all options | 75.9 | 76.4 |
+| First option: mean Vastu | 70.4 | 70.6 |
+| Options with lower Vastu (each case's options matched best to best) | | 5, by at most 0.9 |
+| Cases whose first option changed | | 14, each to an option with a higher total |
+| Run time, 60 cases (2 at a time) | 832 s | 879 s |
+
+In 14 cases the first option shown changed, because the cut raised another option's total past it: for example
+40 × 60 ft west, from Vastu 90.0 / total 84.0 with a 7.7× hall to Vastu 97.9 / total 86.4 with a 1.6× hall.
+
+**Still open:** the 10 options still over 4× (`halls_sample60_after.jsonl`). Their halls are on floors with storeys
+above (a 40 × 60 ft G+4 house's 8.1× halls, an 80 × 60 ft G+4 apartment's typical floor, a 57 × 31 ft G+1's ground
+floor), where a court would have a floor over it and no bedroom beside the hall can take the area; or every cut was
+worse (40 × 60 ft east, 4.05×). A lightwell through every storey, or a balcony or sit-out on the floors above, would
+be the next step there.
+
+**Tests** (`test_stretched_rooms.py`): the court and its galleries keep the old cell exactly and the way to every
+room; no court where a floor is built over the hall, nor on a typical floor that stands for several; a hall's spare
+area never moves into another hall or swells a bedroom past 2×; and the 40 × 60 ft south plot's three options all
+valid with every hall at most 2.6× its target. The existing ranking, privacy and repeated-floor tests
+(`test_selection`, `test_generator_validator`, `test_privacy_passage`, `test_tall_houses`) caught the three problems
+above and pass unchanged.
 ## Not changed, by design
 
 The stilt parking's columns, infill walls and gate are drawn in the 3D view only. `viewer3d/structure.ts` calls them a
