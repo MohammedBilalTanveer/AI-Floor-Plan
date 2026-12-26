@@ -48,7 +48,7 @@ from app.planning.prerank import (
     wasted_passages,
 )
 from app.planning.scoring import score_candidate
-from app.planning.selection import assemble_candidate, diverse, select_final
+from app.planning.selection import assemble_candidate, diverse, reorder, select_final
 from app.planning.solver import (CORE_LOBBY_DEPTH_CAP, ROOM_GROWTH_CAP, STAIR_SOFT_WIDTH, STAIR_WASTE, JointPart,
                                  solve_joint, solve_tree)
 from app.planning.stretched import trim_candidate
@@ -1499,7 +1499,11 @@ class LayoutGenerator:
             # (F-022) a bath or kitchen stretched along a roomy floor cut back, the rest a store; kept only where no
             # worse. Once, on the options returned (never inside the searches a run makes, nor on their time)
             grids = tuple(dict.fromkeys((self.grid, solver_grid_mm(self.req.unit))))
-            out.candidates = [trim_candidate(c, grids) for c in out.candidates]
+            trimmed = [trim_candidate(c, grids) for c in out.candidates]
+            if any(t is not c for t, c in zip(trimmed, out.candidates)):
+                # (F-023) a hall cut back can raise an option's score: the same options, ordered again
+                trimmed = reorder(trimmed)
+            out.candidates = trimmed
         return out
 
     def _run_once(self) -> GenerationOutcome:

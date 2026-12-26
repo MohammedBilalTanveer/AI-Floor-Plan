@@ -208,3 +208,101 @@ def test_store_strip_joins_the_living_room_beside_it_and_borrows_a_little_from_t
     assert min(y + h, 360) - max(y, 88) >= 18
     sx, sy, sw, sh = cells["study"]
     assert sy == y + h and sy + sh == 198 and sw == 60  # the study gave up only what the store needed
+
+
+# ---------------------------------------------------------------------------------------------------- F-023 halls
+def test_a_swollen_hall_on_the_top_floor_opens_its_spare_area_as_a_court_with_galleries_beside_it():
+    from app.planning.stretched import COURT_SUFFIX, GALLERY_SUFFIX, trim_options
+
+    # a 5.4 x 11.6 m dining room (63 m2, target 10) with bedrooms opening off both long sides, the living room at
+    # its end: cut off, the rest must keep the way through to every room
+    rooms = [room("din", "dining"), room("liv", "living"), room("b1", "bedroom"), room("b2", "bedroom")]
+    rects = {"liv": (0, 0, 134, 40), "b1": (0, 40, 40, 116), "din": (40, 40, 54, 116), "b2": (94, 40, 40, 116)}
+    opts = trim_options(rooms, rects, 134, 156, G, court_ok=True)
+    both = [(rs, c) for _, rs, c in opts if "din" + GALLERY_SUFFIX + "2" in c]
+    assert both
+    for rs, c in both:
+        court = next(r for r in rs if r.id == "din" + COURT_SUFFIX)
+        assert court.type == "terrace" and court.attached_to == "din"
+        g1, g2, cr = c["din" + GALLERY_SUFFIX], c["din" + GALLERY_SUFFIX + "2"], c[court.id]
+        assert g1[0] == 40 and g2[0] + g2[2] == 94  # one gallery along each bedroom
+        x, y, w, h = c["din"]
+        assert w * h * G * G / 1e6 <= 2.5 * snapshot("dining").target_area_m2  # no longer swollen
+        assert sum(q[2] * q[3] for q in (g1, g2, cr, c["din"])) == 54 * 116  # the old cell, exactly
+
+
+def test_no_court_where_a_floor_is_built_over_the_hall():
+    from app.planning.stretched import COURT_SUFFIX, trim_options
+
+    rooms = [room("din", "dining"), room("liv", "living"), room("b1", "bedroom"), room("b2", "bedroom")]
+    rects = {"liv": (0, 0, 134, 40), "b1": (0, 40, 40, 116), "din": (40, 40, 54, 116), "b2": (94, 40, 40, 116)}
+    assert not any("din" + COURT_SUFFIX in c for _, _, c in trim_options(rooms, rects, 134, 156, G))
+
+
+def test_a_halls_spare_area_never_moves_into_another_hall_or_swells_a_bedroom():
+    from app.planning.stretched import trim_options
+
+    # a 4 x 14 m lounge with the living room at its end and a bedroom at its other end: neither may take its rest
+    rooms = [room("lou", "family_lounge"), room("liv", "living"), room("bed", "bedroom")]
+    rects = {"liv": (0, 0, 40, 40), "lou": (0, 40, 40, 140), "bed": (0, 180, 40, 30)}
+    for _, rs, c in trim_options(rooms, rects, 40, 210, G):
+        assert c["liv"] == rects["liv"]
+        x, y, w, h = c["bed"]
+        assert w * h * G * G / 1e6 <= 2.0 * snapshot("bedroom").target_area_m2
+
+
+def test_f023_the_40x60_ft_south_house_no_longer_has_an_863_sq_ft_dining_room():
+    from app.domain.catalog import CATALOG
+    from app.planning.generator import LayoutGenerator
+    from app.schemas.requirements import RequirementsInput
+    from app.services.requirements import validate_requirements
+    from app.validation.validator import validate_plan
+
+    from .conftest import settings
+
+    # the plan the user asked about (campaign case B-VASTU-P-40x60-S-IND-G-L0-PK10-B0-SB-UNK-VPP-3BHK+PSS)
+    raw = {"plot": {"width": 40, "length": 60, "unit": "ft", "facing": "south", "road_sides": ["south"]},
+           "building": {"floors": 1, "house_type": "independent", "parking": True, "parking_required": False,
+                        "lift": False, "stair_type": "internal"},
+           "floors": [{"level": 0, "rooms": [
+               {"type": "living"}, {"type": "dining"}, {"type": "kitchen"},
+               {"type": "bedroom", "is_master": True, "attached_bathroom": True}, {"type": "bedroom", "count": 2},
+               {"type": "bathroom"}, {"type": "pooja"}, {"type": "study"}, {"type": "store"}]}],
+           "preferences": {"vastu_enabled": True, "vastu_profile": "vastu-planwright-priority",
+                           "vastu_strength": "balanced"},
+           "confirmed_assumptions": ["provisional_footprint"]}
+    req = validate_requirements(RequirementsInput.model_validate(raw)).normalized
+    out = LayoutGenerator(req, settings()).run()
+    assert out.candidates
+    for c in out.candidates:
+        assert validate_plan(c.plan, c.plan.required_rooms).valid
+    halls = [r.rect.w * r.rect.h / 1e6 / CATALOG[r.type].target_area_m2 for c in out.candidates
+             for f in c.plan.floors for r in f.rooms if r.type in ("living", "dining", "family_lounge")]
+    assert max(halls) <= 2.6  # were 3.8x, 6.5x and 7.9x (an 863 sq ft dining room, 8.4x, before F-023's first step)
+
+
+def test_no_court_on_a_typical_floor_that_stands_for_several():
+    from app.planning.generator import LayoutGenerator
+    from app.schemas.requirements import RequirementsInput
+    from app.services.requirements import validate_requirements
+
+    from .conftest import settings
+
+    # an 80x60 ft G+4 apartment, three 2BHK flats a floor: its first floor stands for four
+    raw = {"plot": {"width": 80, "length": 60, "unit": "ft", "facing": "south", "road_sides": ["south"]},
+           "building": {"floors": 5, "house_type": "apartment", "units_per_floor": 3, "parking": None,
+                        "parking_required": False, "lift": False, "stair_type": "internal"},
+           "floors": [{"level": 0, "rooms": [{"type": "living"}, {"type": "dining"}, {"type": "kitchen"},
+                                             {"type": "bedroom", "is_master": True, "attached_bathroom": True},
+                                             {"type": "bedroom"}, {"type": "bathroom"}]}],
+           "preferences": {"vastu_enabled": True, "vastu_profile": "vastu-common", "vastu_strength": "balanced"},
+           "confirmed_assumptions": ["provisional_footprint"]}
+    v = validate_requirements(RequirementsInput.model_validate(raw))
+    assert v.status == "ok", [f.message for f in v.findings]
+    out = LayoutGenerator(v.normalized, settings()).run()
+    assert out.candidates
+    assert any(f.repeats > 1 for c in out.candidates for f in c.plan.floors)
+    for c in out.candidates:
+        for f in c.plan.floors:
+            if f.repeats > 1:
+                assert not any(r.type == "terrace" and r.id.endswith("_court") for r in f.rooms)
