@@ -47,14 +47,31 @@ def test_a_duplex_planned_round_its_upper_floor_stairs_gets_anchor_first_ground_
     assert best.vastu.score >= 80.0, best.vastu.score
 
 
-def test_the_pinned_anchor_floors_do_not_spend_the_budget_of_the_later_anchor_floors():
-    """45 x 58 ft, west road, two storeys: sharing one budget, the pinned anchor floors used it up and the anchor
-    ground floor that put the master bedroom in the south-west was never stacked (score 41.4 -> 0.0)."""
-    out = LayoutGenerator(_req(45, 58, "west", "independent", True), settings()).run()
-    best = out.candidates[0]
-    assert best.validation.valid
-    assert _anchor(best, "master_bedroom") == "exact"
-    assert _anchor(best, "kitchen") == "exact"
+def test_the_pinned_anchor_floors_keep_their_own_time_budget(monkeypatch):
+    """The anchor-first ground floors under fixed stairs spend their own budget, not the one of the anchor ground floors
+    stacked later. Sharing it, they used it up first and lost those plans (45 x 58 ft, west road, two storeys: 41.4 ->
+    0.0, master bedroom off the south-west). Checked on the budgets themselves: the outcome of that case also depends on
+    the machine's speed (busy, the old code misses the master bedroom there too)."""
+    import app.planning.generator as gen
+
+    built = []
+    monkeypatch.setattr(gen, "anchor_variants", lambda *a, **k: built.append(k.get("balanced")) or [])
+    g = LayoutGenerator(_req(45, 58, "west", "independent", True), settings())
+    rooms = list(g.req.floors[0].rooms)
+    spent = gen.ANCHOR_TIME_SHARE * g.s.generation_timeout_seconds
+
+    g._anchor_clock[0] = spent  # the free ground floors' budget is used up: the fixed-stair floors still get theirs
+    assert g._anchor_jobs(0, rooms, 2, False, lambda v, count=True: None, None, pinned=True) == []
+    assert built == [True]
+    assert g._anchor_clock[0] == spent and g._pinned_clock[0] > 0.0
+
+    built.clear()
+    g._anchor_clock[0], g._pinned_clock[0] = 0.0, spent  # and the other way round
+    g._anchor_jobs(0, rooms, 2, False, lambda v, count=True: None, None)
+    assert built == [False]
+    assert g._pinned_clock[0] == spent and g._anchor_clock[0] > 0.0
+    g._anchor_jobs(0, rooms, 2, False, lambda v, count=True: None, None, pinned=True)
+    assert built == [False]  # this one's budget is spent
 
 
 def test_the_even_split_order_only_reorders_the_same_trees():

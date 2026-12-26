@@ -371,6 +371,13 @@ most of the rest are on south roads, where the south-east is the road side the c
 step is an anchor-first family for flat floors that places the shared stair core first and fits the flat round it.
 Evidence: `evidence/product-fixes-10/`. Tests: `app/tests/test_pinned_anchor.py`.
 
+**Found on the way: plan quality depends on machine speed.** The anchor-first stacking runs on time budgets (8% of the
+time limit, and a reserve before the deadline). On GitHub CI, and here with 6 runs at once, the 45×58 W two-storey house
+misses its south-west master bedroom on the **old code as well** (6 of 6 runs), while it is exact on an idle machine.
+So a busy or slower server (such as the Render instance) can return weaker Vastu plans for the same input. The budget
+test therefore checks the two budgets directly, not that case's outcome. A fix would count the budgets in solver work
+(CP-SAT deterministic time or branches) rather than wall-clock seconds; not done yet.
+
 ## F-011 – apartments with two flats per floor (fixed)
 
 `planning/apartment.py`: a second plate for two flats a floor, `side_plate()`. The two flats stand side by side, each
