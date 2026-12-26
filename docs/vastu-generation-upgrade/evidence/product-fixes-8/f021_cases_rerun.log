@@ -1,0 +1,39 @@
+registered cases: 14319
+  A1  DIM      10004
+  A2  DIMX      2501
+  B   BSMT       115
+  B   FLATS       24
+  B   G5          12
+  B   INTER       24
+  B   LP         588
+  B   PARK        24
+  B   PROG        38
+  B   PW         420
+  B   ROAD        27
+  B   SETBK       44
+  B   TWINU       28
+  B   VASTU      256
+  B   VMULTI      96
+  C   FLOORS      17
+  C   INPUT       16
+  C   SMALL        4
+  C   TWIN         4
+  C   TYPE        17
+  C   UNIT         3
+  C   VASTU        2
+  D   DET         44
+  NA  MODEL       11
+expected outcomes: PASS 10341, BORDERLINE 2796, EXPECTED_INFEASIBLE 491, INVALID_OR_INFEASIBLE 323, BORDERLINE_APT 201, EXPECTED_INVALID 134, NEEDS_CLARIFICATION 13, NOT_APPLICABLE 11, INVALID_OR_CLARIFY 5, EITHER 4
+dimension sweep: 2501 unique plots in A1 (20..80 x 20..60 ft)
+to run now: 10 cases, 2 workers, 300 s job deadline; host {'python': '3.13.18', 'os': 'Linux-6.18.44-fc-v5705-x86_64-with-glibc2.39', 'cpus': 4, 'cpu': 'x86_64', 'ram_total_gb': 15.7, 'ram_available_gb': 15.1}
+[1/10] PARTIAL                31.1s ok B-PARK-P-80x25-N-STL-G+1-L1-PK11-B0-SB-UNK-VB-STILT-STORE_2BHK
+[2/10] PARTIAL                24.8s ok B-PARK-P-80x25-N-STL-G+1-L1-PK10-B0-SB-UNK-VB-STILT-STORE_2BHK
+[3/10] PARTIAL               121.0s ok A2-DIMX-P-80x24-N-TRI-G+2-L0-PK00-B0-SB-UNK-VPP-3BHK_U-LOUNGE2_U-1BED
+[4/10] TIMEOUT               300.1s !! B-PW-P-80x30-E-STL-G+2-L0-PK10-B0-SB-TYP-VB-STILT-EMPTY_3BHK_U-LOUNGE2-r28 | no plan within the 300 s job deadline
+[5/10] TIMEOUT               305.7s !! A2-DIMX-P-76x26-S-TRI-G+2-L0-PK00-B0-SB-UNK-VPP-3BHK_U-LOUNGE2_U-1BED | no plan within the 300 s job deadline
+[6/10] PARTIAL               272.0s ok A2-DIMX-P-69x23-N-STL-G+2-L1-PK11-B0-SB-UNK-VPP-STILT-EMPTY_2BHK_U-LOUNGE2
+[7/10] PARTIAL                97.7s ok A2-DIMX-P-73x28-E-STL-G+2-L1-PK11-B0-SB-UNK-VPP-STILT-EMPTY_2BHK_U-LOUNGE2
+[8/10] PARTIAL               272.4s ok A2-DIMX-P-62x23-E-STL-G+2-L1-PK11-B0-SB-UNK-VPP-STILT-EMPTY_2BHK_U-LOUNGE2
+[9/10] PARTIAL               287.3s ok A2-DIMX-P-76x23-W-STL-G+2-L1-PK11-B0-SB-UNK-VPP-STILT-EMPTY_2BHK_U-LOUNGE2
+[10/10] PARTIAL                81.3s ok A2-DIMX-P-75x27-S-STL-G+2-L1-PK11-B0-SB-UNK-VPP-STILT-EMPTY_2BHK_U-LOUNGE2
+statuses this run: {'PARTIAL': 8, 'TIMEOUT': 2}
