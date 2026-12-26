@@ -18,7 +18,9 @@ def test_a_fresh_budget_never_runs_past_the_jobs_end():
     gen = LayoutGenerator(_norm(), settings(generation_timeout_seconds=120.0, job_deadline_at=end))
     assert gen.deadline <= end
     gen.deadline = time.monotonic() + 1000.0  # what _run does after the sized tries
-    assert gen.deadline == end
+    # (the deadline is on the search's clock (planning/workclock.py): capped at the time left to the job's end, read
+    # a few microseconds after ``end`` was)
+    assert end - 1e-3 <= gen.deadline <= end
 
 
 def test_without_a_job_end_the_budget_is_the_generators_own():

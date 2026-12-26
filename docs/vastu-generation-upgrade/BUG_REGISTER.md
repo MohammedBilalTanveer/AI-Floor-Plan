@@ -27,6 +27,7 @@ Evidence files are in `evidence/`.
 | F-019 | Low | **Fixed** (product-fixes-2) | A single-storey house with basement parking under a car lift (30×50 ft north) found no plan. |
 | F-020 | Medium | **Fixed** (product-fixes-2) | Twins of two different homes, G+1 (60×50 ft west): no plan; each home got a common stair lobby and its ground floor used the whole time limit. |
 | F-021 | Low | **Fixed: 10 of 10** | Wide, shallow plots (23–30 ft deep, about 2× as wide) with stilt parking and a lift, or a triplex: an upper floor no usual arrangement can size gets a linear arrangement (two rows of rooms beside the stair core, open terrace beyond), the stilt floor offers a core the floor's whole depth, and a short hall row ends in a terrace. All 10 campaign-v3 cases plan (13–216 s). |
+| F-025 | Medium | **Improved (product-fixes-11); open on hosts with hyperthreading under heavy load** | The same input could get a weaker plan on a busy machine: the search's budgets read the wall clock. They now count the CPU time of the search's own threads, so a CPU shared out in turns (Render's case) no longer changes the plan; a test making every solve 5 ms slower in wall time keeps the plan on the new clock and loses the master bedroom on the old. Not fixed: where processes share physical cores (hyperthreading), CPU time itself grows ~10%, and a plan sitting at a budget's edge still flips (45×58 W house, 3+ runs at once on 4 vCPUs). |
 | F-024 | Medium | **Fixed** | A big plot is first planned as a house sized to its rooms. If that try's best house was a door arrangement but a weaker usual house also planned, the whole plot was never searched (60×40 G+3, lift, ground-level basement parking: Vastu 62.2 instead of 84–85). Seen on Python 3.13; Render and CI run 3.12, which took the other path. |
 | F-022 | Medium | **Fixed (baths, kitchens, pooja rooms, lobbies); stores partly; partly open** | Spare floor area piled into service rooms (1.9 × 5.2 m baths, a 37 m² kitchen, 4.8 × 2.3 m pooja rooms, 4.8 × 3.4 m lobbies, 3 × 5.6 m stores). Such a room is cut back to a usual size; the rest joins a room beside it or becomes a store, kept only where the plan stays valid and no worse. Samples: baths/kitchens 58 → 9 of 48 plans; pooja rooms 10 → 1 and lobbies 3 → 1 of 60 plans; stores 15 → 14 of 60 plans (the rest are wedged by the layout, see product-fixes-6). |
 | F-023 | Medium | **Mostly fixed (product-fixes-7, product-fixes-9); open on floors with storeys above** | Spare floor area piled into one hall (a 19'5" × 44'4" dining room beside 9 × 13 ft bedrooms, 40 × 60 ft). Surplus past 2× a room's size now weighs more (product-fixes-7), and a hall over 2.5× its size is cut back: the rest joins a bedroom or study beside it, or, on a top floor, becomes an open court with a gallery along one or both sides (product-fixes-9). 60 plans: halls over 4× 27 → 10, over 3× 51 → 26, no plan lost, Vastu of all options 65.1 → 65.2, overall score 75.9 → 76.4. |
@@ -375,8 +376,7 @@ Evidence: `evidence/product-fixes-10/`. Tests: `app/tests/test_pinned_anchor.py`
 time limit, and a reserve before the deadline). On GitHub CI, and here with 6 runs at once, the 45×58 W two-storey house
 misses its south-west master bedroom on the **old code as well** (6 of 6 runs), while it is exact on an idle machine.
 So a busy or slower server (such as the Render instance) can return weaker Vastu plans for the same input. The budget
-test therefore checks the two budgets directly, not that case's outcome. A fix would count the budgets in solver work
-(CP-SAT deterministic time or branches) rather than wall-clock seconds; not done yet.
+test therefore checks the two budgets directly, not that case's outcome. See F-025.
 
 ## F-011 – apartments with two flats per floor (fixed)
 
@@ -587,6 +587,50 @@ positions and fails at others. Run alone on old and new code (`--workers 1`), it
 both). Under load, time limits cut the usual search short, which on the new code can switch the linear rows on first.
 The rule already applies only while the usual search has planned nowhere on that floor.
 
+
+## F-025 – plan quality depended on the machine's load (improved; open under hyperthreading)
+
+**Symptom.** A 45×58 ft west-road two-storey house got its master bedroom exactly south-west on an idle machine, but
+not on GitHub CI, and not here with six runs at once (old code and F-017 code alike).
+
+**Cause.** Every budget of the search read the wall clock (`time.monotonic`): the overall time limit, the ground floors'
+share, the anchor-first budget (8%), the reserves kept for later steps (anchor ground floors are stacked only while 35%
+of the time is left), the sized tries' share. Each solve is fixed work (one CP-SAT thread, a seed and a
+deterministic-time cap), but a busy machine fits fewer of them into each budget, so the search stops at another point.
+Render runs one worker on a shared CPU with two plans at once, so it is exposed the same way.
+
+**Change.** `app/planning/workclock.py`: the search's clock counts the CPU time of its own threads (the generator's
+thread, plus the pool workers' CPU time divided by their measured overlap, ~1.4 for two workers); every budget in
+`generator.py` and `apartment.py` reads it (33 places). Kept on the wall clock: the job's own end
+(`job_time_limit_seconds`; past it the clock reads infinity, and no deadline is set past it) and a backstop (the clock
+never reads less than a third of the wall time elapsed). Settings: `GENERATION_CLOCK=wall` restores the old behaviour;
+`GENERATION_SPEED` scales CPU seconds for a host much faster or slower than the reference (default 1, exactly
+repeatable; 0 times a benchmark at start-up, which spreads about ±15% between processes). Without per-thread CPU clocks
+(Windows) it is the wall clock.
+
+**Measured** (this machine, 4 vCPUs; tests on Python 3.12):
+
+| Run | Result |
+|---|---|
+| Busy-machine test: every solve 5 ms slower in wall time (a CPU shared out in turns) | new clock: master bedroom exact; old clock: not met |
+| 60 multi-storey cases, two at a time | new and old clock both give the idle plans, 60 of 60 |
+| 45×58 W house, 3, 4 and 6 at once | both clocks miss the master bedroom (new: 1 of 4 exact at 4 at once) |
+
+Why the last row stays open: the traces (`house45x58_trace_*.txt`) are the same solve for solve until the anchor
+ground floors are stacked. Idle, 15.2 s of that 42 s step is left; under load, 13.2 s; they are stacked only while 35%
+(14.7 s) is left. Runs sharing a physical core run slower in CPU time too (the benchmark: 0.11 s idle, up to 0.21 s
+with six at once), so the CPU clock drifts ~10% and a plan this close to an edge still flips. A clock counting work done
+(solver calls, layouts checked) would remove it; a first fit of such costs to the wall time was off by up to 5× per
+case, so it is not done yet.
+
+Tests: `app/tests/test_workclock.py` (7). Evidence: `evidence/product-fixes-11/`.
+
+**Found on the way:** while wrapping `run()`, a method name clash made it skip the side walkway, the "why no plan"
+explanation and the oversized-room trims; 7 tests caught it, fixed before any commit.
+
+**CI, same branch:** the E2E workflow's MongoDB pull failed again, the AWS public mirror refusing anonymous pulls
+("Data limit exceeded") as Docker Hub had. A service container names one image only, so a step now starts `mongo:7`
+from the first of mirror.gcr.io, ECR Public and Docker Hub that serves it (mirror.gcr.io served it on the first run).
 
 ## F-024 – a sized try's weaker usual house stood in for the whole plot (fixed)
 

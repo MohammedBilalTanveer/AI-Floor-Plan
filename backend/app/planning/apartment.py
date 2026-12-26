@@ -22,7 +22,6 @@ Concept only: no structural grid, fire approval, FAR / height rules or podium pa
 from __future__ import annotations
 
 import math
-import time
 import uuid
 from dataclasses import dataclass, field
 
@@ -292,7 +291,7 @@ class ApartmentPlanner:
                      frame.world_direction("left"): fc.kinds[0], frame.world_direction("right"): fc.kinds[1]}
         ctx = FootprintSpec(sides={d: k for d, k in sides.items() if k != "open"},  # type: ignore[misc]
                             entrances=[Entrance(direction=corridor)])
-        end = time.monotonic() + seconds
+        end = gen.clock.now() + seconds
         # last resort: the living room on the corridor without a window of its own (the plan says so)
         tries = ((outside, True), (corridor, True), (corridor, False))
         for i, (faces, lit) in enumerate(tries):
@@ -304,7 +303,7 @@ class ApartmentPlanner:
                 "road_side": faces, "facing": faces, "road_sides": [faces], "side_entrances": [],
                 "setbacks_mm": None, "plot_outline_mm": None, "stated_area_m2": None,
                 "floors": [NormalizedFloor(level=0, rooms=rooms)]})
-            left = end - time.monotonic()
+            left = end - gen.clock.now()
             settings = gen.s.model_copy(update={"generation_timeout_seconds": max(5.0, left / (len(tries) - i)),
                                                 "max_candidates": SUB_CANDIDATES})
             out = LayoutGenerator(sub, settings, gen.cancel, gen.progress, context=ctx).run()
@@ -461,7 +460,7 @@ class ApartmentPlanner:
             if not any(key in keys(pl) for pl in good):  # every layout using this flat has already failed
                 continue
             gen.progress("generating_candidates", {"flat": i + 1, "flats": len(classes)})
-            left = max(0.0, gen.deadline - time.monotonic())
+            left = max(0.0, gen.deadline - gen.clock.now())
             self._solve_class(fc, SUB_SHARE * left / (len(classes) - i))
             if not fc.plans:
                 # only the layouts that need this flat fail; another (two flats side by side) may still work

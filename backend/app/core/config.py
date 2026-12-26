@@ -42,6 +42,12 @@ class Settings(BaseSettings):
     solver_time_limit_seconds: float = 10.0
     solver_deterministic_time_per_tree: float = 0.2
     generation_workers: int = 4
+    # what the search's time budgets count (planning/workclock.py): "cpu", the CPU time of the search's own threads at the
+    # reference machine's pace, so a busy or slower host gives the same plan (it takes longer); "wall", the wall clock
+    generation_clock: str = "cpu"
+    # with the "cpu" clock: reference seconds per CPU second of this host (2 = twice as fast as the machine the budgets
+    # were set on); 0 = time a short benchmark at start-up (about ±15% between processes, so less repeatable)
+    generation_speed: float = 1.0
     rate_limit_per_minute: int = 30
     # ---- resource limits for generation (sized for the host: one process, its memory and CPU)
     max_concurrent_jobs: int = 2  # plans generated at the same time; each runs its own solver threads

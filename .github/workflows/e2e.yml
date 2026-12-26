@@ -1,7 +1,7 @@
 name: E2E
 
 # Browser end-to-end tests (frontend/e2e): Playwright starts the FastAPI backend and the Vite dev server itself
-# (frontend/playwright.config.ts). The backend runs with LLM_PROVIDER=rules, a throwaway SQLite file and the Mongo
+# (frontend/playwright.config.ts). The backend runs with LLM_PROVIDER=rules, a throwaway SQLite file and the MongoDB
 # for logins, so the job needs no secrets and never calls OpenAI.
 on:
   push:
