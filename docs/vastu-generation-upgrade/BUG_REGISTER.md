@@ -22,7 +22,7 @@ Evidence files are in `evidence/`.
 | F-014 | Medium | **Fixed** (product-fixes-2) | Most solver calls went to layouts whose rooms could never fit; multi-storey jobs ran 33–60% longer than needed. |
 | F-015 | Low | **Fixed** (product-fixes-2) | 60×40 ft flats G+2 with an 8 ft front setback and the 30×50 ft storage-floor triplex found no plan. |
 | F-016 | Feature | **Added** (product-fixes-2) | South/west roads: a north-east main door reached by a walkway along the east (or north) setback. |
-| F-017 | Low | **Measured; open** | Multi-storey kitchens are exact in the south-east less often than single-storey ones (64% against 96% on the priority profile). |
+| F-017 | Low | **Improved slightly; open** | Multi-storey kitchens are exact in the south-east less often than single-storey ones (64% against 96% on the priority profile). Anchor-first ground floors now also plan round a staircase the floor above fixed: 62.5% → 63.9% exact on 60 cases, nothing lost. Flat-per-floor floors are the main remaining gap. |
 | F-018 | Medium | **Fixed** (product-fixes-2) | Anchor-first layouts that missed an anchor stopped the usual retries; on flats they crowded out apartment layouts (e.g. 20×40 N Vastu 70.4 → 92.9). |
 | F-019 | Low | **Fixed** (product-fixes-2) | A single-storey house with basement parking under a car lift (30×50 ft north) found no plan. |
 | F-020 | Medium | **Fixed** (product-fixes-2) | Twins of two different homes, G+1 (60×50 ft west): no plan; each home got a common stair lobby and its ground floor used the whole time limit. |
@@ -303,7 +303,7 @@ Tests: `test_side_path_entrance.py` (4), `frontend/src/tests/sidePathEntrance.te
 ceiling-note job now uses the legacy `vastu-common` profile on its west plot: the note is only added when the plan shown
 breaks a strict rule, and with the default profile that plot now gets its north-east door and breaks none.
 
-## F-017 – multi-storey kitchens in the south-east (measured; open)
+## F-017 – multi-storey kitchens in the south-east (improved slightly; open)
 
 **Campaign (all multi-storey cases, priority profile):** kitchen exact 69%, against 96% on single-storey plots. The
 `vastu-common` profile (the API default before F-006) is lower still (31% multi-storey, 65% single). The misses cluster on
@@ -333,6 +333,50 @@ floors too, with the stair-core lobby placed in a front/back or left/right strip
 61.1% against 62.5% before, the mean Vastu score fell 54.7 → 53.8, 3 cases got worse (one 41.4 → no anchors met) and 1
 better. Evidence: `kitchen60_after_f018.jsonl`, `kitchen60_trial_core_lobby.jsonl`. F-017 stays open; the anchor-first
 upper-floor family above is still the recommended next step.
+
+**Fourth step (product-fixes-10, kept): anchor-first ground floors under a fixed staircase.** On two storeys the upper
+floor can lead: it fixes the staircase and the ground floor is planned round it. The anchor-first family sat out those
+ground floors (`not fixed`), so a duplex whose plan came that way only had the usual families. Now:
+
+- `generator.solve_floor`: the anchor-first trees are also built for a ground floor whose only fixed room is the
+  staircase; `make_job` still drops every tree that cannot hold the stairs in that cell.
+- `anchor_family.anchor_variants(balanced=True)` for those floors: the lane assignments are tried most-even first
+  (by the rooms' target area). In the plain order nearly all of the 2,500 capped trees crowded one band and none could
+  sit round fixed stairs (explain mode: `min_short`/`min_long` clashes); the even order only reorders the same trees.
+  A free ground floor keeps its order (the even order there cost one case its south-west master bedroom).
+- Their own time budget (`_pinned_clock`, the same 8% share). On the shared budget they used up the time of the
+  anchor ground floors stacked later: 45×58 W two-storey fell 41.4 → 0.0 (master bedroom off the south-west).
+
+Same 60 cases, old and new code on this machine, 2 at a time:
+
+| | Before (`b282b04`) | After |
+|---|---:|---:|
+| Kitchens exact | 45/72 (62.5%) | 46/72 (63.9%) |
+| Master bedrooms exact | 54/72 | 54/72 |
+| Plans lost / gained | | 0 / 0 |
+| Mean Vastu score | 55.5 | 56.1 |
+| Scores changed | | 2, both higher: 57×21 S duplex 12.5 → 37.7 (kitchen not met → exact), 36×28 N duplex 73.8 → 86.1 |
+| Total time | 1,270 s | 1,322 s (+4%) |
+
+Tried in the same round and **not kept**:
+- flat floors (a flat on each floor) in the free ground floors' anchor-first family: on the 11 flat-per-floor cases
+  of the set, kitchens 11/23 → 9/21 exact and the 34×27 E building lost its plan (`fpf11_trial_flat_anchor.jsonl`);
+- around-core upper floors for flat floors, with the shared landing lobby stacked in front of the stairs: the trees
+  build (3,624, 395 pass the checks) but every one is infeasible at the area caps; the full set of edits together gave
+  60.0% exact and lost the same plan (`kitchen60_trial_all_edits.jsonl`, `trial_all_edits.diff`).
+
+**What is left:** of the 26 kitchens still not exact, 12 are on flat-per-floor buildings (their ground floors get no
+anchor-first layouts, and the flat-floor trees cannot fit the shared stair core and lobby at the room-area caps) and
+most of the rest are on south roads, where the south-east is the road side the car parking and entrance take. The next
+step is an anchor-first family for flat floors that places the shared stair core first and fits the flat round it.
+Evidence: `evidence/product-fixes-10/`. Tests: `app/tests/test_pinned_anchor.py`.
+
+**Found on the way: plan quality depends on machine speed.** The anchor-first stacking runs on time budgets (8% of the
+time limit, and a reserve before the deadline). On GitHub CI, and here with 6 runs at once, the 45×58 W two-storey house
+misses its south-west master bedroom on the **old code as well** (6 of 6 runs), while it is exact on an idle machine.
+So a busy or slower server (such as the Render instance) can return weaker Vastu plans for the same input. The budget
+test therefore checks the two budgets directly, not that case's outcome. A fix would count the budgets in solver work
+(CP-SAT deterministic time or branches) rather than wall-clock seconds; not done yet.
 
 ## F-011 – apartments with two flats per floor (fixed)
 

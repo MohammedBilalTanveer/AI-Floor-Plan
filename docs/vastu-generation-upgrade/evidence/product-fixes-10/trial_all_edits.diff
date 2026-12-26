@@ -1,0 +1,176 @@
+diff --git a/backend/app/planning/anchor_family.py b/backend/app/planning/anchor_family.py
+index d7cbe94..7eabef7 100644
+--- a/backend/app/planning/anchor_family.py
++++ b/backend/app/planning/anchor_family.py
+@@ -77,7 +77,7 @@ def _corner(zs, zone: str) -> tuple[str, str] | None:
+ 
+ 
+ def anchor_variants(rooms: list[RoomInstance], level: int, fp_w_mm: float, wall: WallSpec,
+-                    seeds: tuple[str, str, str], cap: int = ANCHOR_TREES_CAP):
++                    seeds: tuple[str, str, str], cap: int = ANCHOR_TREES_CAP, balanced: bool = False):
+     """The anchor-first slicing trees of a ground floor (LayoutVariant, family ``anchor``). Empty when the floor has
+     no hall, no kitchen and no bedroom to anchor, or is not a ground floor."""
+     import app.planning.topology as T
+@@ -153,13 +153,33 @@ def anchor_variants(rooms: list[RoomInstance], level: int, fp_w_mm: float, wall:
+         return len(out) < cap
+ 
+     free_keys = [k for k in items if k not in ("E", "K", "M")]
++    # each item's target floor area (m2): its group's rooms, or the core's
++    by_id = {r.id: r for r in rooms}
++    group_of = {"E": ge, "K": gk, "M": gm}
++    area: dict[str, float] = {}
++    for k in items:
++        g = group_of.get(k) or next((g for g in groups if g.ids[0] == k), None)
++        ids = g.ids if g is not None else ([entry.id] if k == "E" else [k])
++        area[k] = sum(by_id[i].spec.target_area_m2 for i in ids if i in by_id)
+ 
+     def lines(pins: dict[str, tuple[str, str]], axis_of_pin, ends: tuple[str, str], lanes: tuple[str, str],
+               e_lane_front: bool):
+         """Every distribution of the free items over the two lanes (bands or columns) with the pinned items at their
+         lane ends; yields (lane0 items, lane1 items) as ordered key lists."""
+         movable = [k for k in ("E", "K", "M") if k in items and k not in pins] + free_keys
+-        for mask in range(1 << len(movable)):
++        masks = range(1 << len(movable))
++        if balanced:
++            # (several storeys, F-017) the most even split of the rooms' floor area over the two lanes first: the cap is
++            # spent on arrangements that can fit, not on every room crowded into one band (bit order stays the tie-break)
++            fixed_area = [sum(area[k] for k, p in pins.items() if axis_of_pin(p)[0] == ln) for ln in lanes]
++
++            def imbalance(mask: int) -> float:
++                a = list(fixed_area)
++                for i, k in enumerate(movable):
++                    a[mask >> i & 1] += area[k]
++                return abs(a[0] - a[1])
++            masks = sorted(masks, key=lambda m: (imbalance(m), m))
++        for mask in masks:
+             lane_items = {lanes[0]: [], lanes[1]: []}
+             for i, k in enumerate(movable):
+                 lane_items[lanes[1] if mask >> i & 1 else lanes[0]].append(k)
+diff --git a/backend/app/planning/around_core.py b/backend/app/planning/around_core.py
+index 99451fc..82ebbe1 100644
+--- a/backend/app/planning/around_core.py
++++ b/backend/app/planning/around_core.py
+@@ -25,7 +25,7 @@ from __future__ import annotations
+ 
+ import itertools
+ 
+-from app.domain.footprint import HOME, unit_of
++from app.domain.footprint import COMMON, HOME, unit_of
+ from app.domain.plan import WallSpec
+ from app.planning.topology import (
+     HUB_TYPES, Group, LayoutVariant, _groups, auto_room, floor_unit, rooms_type,
+@@ -67,10 +67,20 @@ def around_core(rooms: list[RoomInstance], level: int, cell: tuple[int, int, int
+     if ground and any(unit_of(r.unit) != HOME for r in rooms):
+         return []
+     hubs = [r for r in rooms if r.type in HUB_TYPES]
+-    if not hubs or any(r.type == "lobby" for r in hubs):
++    # a home's own lobby is left to the usual families; the stair core's shared lobby (a flat on each floor) is placed
++    # like a hall, in a strip beside the staircase (F-017)
++    if not hubs or any(r.type == "lobby" and unit_of(r.unit) != COMMON for r in hubs):
+         return []
+     x, y, w, h = cell
+-    groups = [g for g in _groups([r for r in rooms if r.id != stair.id], set(), wall)
++    # the shared landing lobby stacks over the one below: across the staircase's end, as wide as the stairs (so its wall
++    # to the stairs is an inner wall, as on the floor below, and the pinned cell still holds them), the rest of the floor
++    # round them both. Only in columns (the staircase's own column holds it)
++    core_lobby = next((r for r in hubs if r.type == "lobby"), None)
++    if core_lobby is not None:
++        hubs = [r for r in hubs if r is not core_lobby]
++        if not hubs:
++            return []
++    groups = [g for g in _groups([r for r in rooms if r.id != stair.id and r is not core_lobby], set(), wall)
+               if rooms_type(rooms, g.ids[0]) != "staircase"]
+     items: list[tuple[str, float, float, list[Node]]] = []  # (key, least width mm, least area m2, forms)
+     by_id = {r.id: r for r in rooms}
+@@ -96,7 +106,7 @@ def around_core(rooms: list[RoomInstance], level: int, cell: tuple[int, int, int
+ 
+     out: list[LayoutVariant] = []
+     seen: set[str] = set()
+-    for kind in ("cols", "rows"):
++    for kind in ("cols",) if core_lobby is not None else ("cols", "rows"):
+         regs = strips(kind)
+         if not regs:
+             continue
+@@ -154,7 +164,9 @@ def around_core(rooms: list[RoomInstance], level: int, cell: tuple[int, int, int
+                         if ground and mode[i]:
+                             parts = [split("u", parts[:2])] + parts[2:]
+                         nodes.append(split(axis, parts) if len(parts) > 1 else parts[0])
+-                    if kind == "cols":
++                    if core_lobby is not None:
++                        tree = _cols(regs, nodes, stair.id, core_lobby.id)
++                    elif kind == "cols":
+                         tree = _cols(regs, nodes, stair.id)
+                     else:
+                         tree = _rows(regs, nodes, stair.id)
+@@ -176,9 +188,12 @@ def around_core(rooms: list[RoomInstance], level: int, cell: tuple[int, int, int
+     return out
+ 
+ 
+-def _cols(regs, nodes: list[Node], stair_id: str) -> Node:
++def _cols(regs, nodes: list[Node], stair_id: str, lobby_id: str | None = None) -> Node:
+     named = dict(zip([r[0] for r in regs], nodes))
+-    mid = [n for n in (named.get("F"), Leaf(stair_id), named.get("B")) if n is not None]
++    stair: Node = Leaf(stair_id)
++    if lobby_id is not None:  # the landing lobby in front of the stairs (behind them when they stand on the road)
++        stair = split("v", [Leaf(lobby_id), stair] if "F" in named else [stair, Leaf(lobby_id)])
++    mid = [n for n in (named.get("F"), stair, named.get("B")) if n is not None]
+     cols = [n for n in (named.get("L"), split("v", mid) if len(mid) > 1 else mid[0], named.get("R")) if n is not None]
+     return split("u", cols) if len(cols) > 1 else cols[0]
+ 
+diff --git a/backend/app/planning/generator.py b/backend/app/planning/generator.py
+index e00d149..12a143d 100644
+--- a/backend/app/planning/generator.py
++++ b/backend/app/planning/generator.py
+@@ -983,8 +983,8 @@ class LayoutGenerator:
+         if self.cuts:
+             variants = self._wing_variants(level, rooms, explicit) + self._shaped(variants)
+             fixed = {**(fixed or {}), **self.cut_pins}
+-        elif (fixed and (level > 0 or ground_core) and self.floor_use.get(level, "home") == "home" and not self.free_place
+-              and not linear):
++        elif (fixed and (level > 0 or ground_core) and self.floor_use.get(level, "home") in ("home", "flat")
++              and not self.free_place and not linear):
+             # an upper floor round the staircase the ground floor fixed: the floor cut round the stair's own cell
+             # (planning/around_core.py), the most promising few tried on top of the usual arrangements
+             stair_cell = next((c for rid, c in fixed.items() if any(r.id == rid and r.type == "staircase" for r in rooms)),
+@@ -1028,7 +1028,9 @@ class LayoutGenerator:
+ 
+         jobs = [j for j in (make_job(v) for v in variants) if j is not None]
+         caps = self._caps(level, ground_room_caps)
+-        if only is None and not fixed and not self.cuts:
++        if only is None and not self.cuts and (not fixed or (level == 0 and self._stair_only(rooms, fixed))):
++            # (F-017: also a ground floor whose staircase the floor above fixed; make_job drops the trees that cannot
++            # put it there)
+             jobs = self._anchor_jobs(level, rooms, n_floors, explicit, make_job, st, caps) + jobs
+ 
+         found = [0]
+@@ -1167,6 +1169,12 @@ class LayoutGenerator:
+         return any(stair_lobby(list(f.rooms)) is not None and any(unit_of(r.unit) != COMMON for r in f.rooms)
+                    for f in self.req.floors)
+ 
++    @staticmethod
++    def _stair_only(rooms: list[RoomInstance], fixed: dict) -> bool:
++        """Only the staircase is pinned (not a lift, a void, a wing's cut)."""
++        types = {r.id: r.type for r in rooms}
++        return bool(fixed) and all(types.get(k) == "staircase" for k in fixed)
++
+     def _anchor_jobs(self, level: int, rooms: list[RoomInstance], n_floors: int, explicit: bool, make_job,
+                      st: FloorStats, caps=None) -> list:
+         t = time.perf_counter()
+@@ -1188,7 +1196,7 @@ class LayoutGenerator:
+         prefs = self.req.preferences
+         if n_floors > 1 and self._anchor_clock[0] >= ANCHOR_TIME_SHARE * self.s.generation_timeout_seconds:
+             return []  # several storeys: this job's anchor budget is spent (each retry solves its own trees)
+-        if (level != 0 or not prefs.vastu_enabled or self.floor_use.get(level, "home") != "home"
++        if (level != 0 or not prefs.vastu_enabled or self.floor_use.get(level, "home") not in ("home", "flat")
+                 or self.entry_side != "front" or self.free_place):
+             return []
+         if not ranks_by_anchors(load_profile(prefs.vastu_profile)):
+@@ -1201,7 +1209,7 @@ class LayoutGenerator:
+             # building is graded flat by flat after placing them, and the anchor-first flats crowded out better ones
+             return []
+         seeds = (self.frame.world_direction("front"), self.frame.world_direction("left"), prefs.vastu_profile)
+-        variants = anchor_variants(rooms, level, self.wfp, self.wall, seeds)
++        variants = anchor_variants(rooms, level, self.wfp, self.wall, seeds, balanced=n_floors > 1)
+         if not variants:
+             return []
+         if explicit:  # without mirroring after solving, both hands are separate arrangements

@@ -571,6 +571,9 @@ class LayoutGenerator:
         # seconds spent solving anchor-first ground floors (planning/anchor_family.py), shared by every generator of one
         # job (its retries, halves and flats), so they get anchor trees until the shared budget is spent
         self._anchor_clock = anchor_clock if anchor_clock is not None else [0.0]
+        # anchor-first ground floors under a staircase the floor above fixed (F-017) keep their own budget: on the shared
+        # one they used up the time of the anchor ground floors stacked after them and lost those plans
+        self._pinned_clock = [0.0]
         # opt-in "free placement" mode: the ground floor comes only from the coarse CP-SAT proposer (planning/free_place.py),
         # upper floors from the usual search round the pinned stair, and none of the fallback chains runs. Off by default:
         # every default code path below is unchanged.
@@ -983,8 +986,8 @@ class LayoutGenerator:
         if self.cuts:
             variants = self._wing_variants(level, rooms, explicit) + self._shaped(variants)
             fixed = {**(fixed or {}), **self.cut_pins}
-        elif (fixed and (level > 0 or ground_core) and self.floor_use.get(level, "home") == "home" and not self.free_place
-              and not linear):
+        elif (fixed and (level > 0 or ground_core) and self.floor_use.get(level, "home") == "home"
+              and not self.free_place and not linear):
             # an upper floor round the staircase the ground floor fixed: the floor cut round the stair's own cell
             # (planning/around_core.py), the most promising few tried on top of the usual arrangements
             stair_cell = next((c for rid, c in fixed.items() if any(r.id == rid and r.type == "staircase" for r in rooms)),
@@ -1028,12 +1031,16 @@ class LayoutGenerator:
 
         jobs = [j for j in (make_job(v) for v in variants) if j is not None]
         caps = self._caps(level, ground_room_caps)
-        if only is None and not fixed and not self.cuts:
-            jobs = self._anchor_jobs(level, rooms, n_floors, explicit, make_job, st, caps) + jobs
+        if only is None and not self.cuts and (not fixed or (level == 0 and self._stair_only(rooms, fixed))):
+            # (F-017: also a ground floor whose staircase the floor above fixed; make_job drops the trees that cannot
+            # put it there)
+            jobs = self._anchor_jobs(level, rooms, n_floors, explicit, make_job, st, caps, pinned=bool(fixed)) + jobs
 
         found = [0]
 
         zoner = self._zoner(level, n_floors, explicit)
+
+        anchor_clock = self._pinned_clock if fixed else self._anchor_clock
 
         def run(job):
             v = job[0]
@@ -1042,7 +1049,7 @@ class LayoutGenerator:
                 try:
                     return run_one(job)
                 finally:
-                    self._anchor_clock[0] += time.perf_counter() - t
+                    anchor_clock[0] += time.perf_counter() - t
             return run_one(job)
 
         # a floor of shared rooms only (a storage floor) under floors where a home's rooms meet the shared stair core:
@@ -1167,16 +1174,22 @@ class LayoutGenerator:
         return any(stair_lobby(list(f.rooms)) is not None and any(unit_of(r.unit) != COMMON for r in f.rooms)
                    for f in self.req.floors)
 
+    @staticmethod
+    def _stair_only(rooms: list[RoomInstance], fixed: dict) -> bool:
+        """Only the staircase is pinned (not a lift, a void, a wing's cut)."""
+        types = {r.id: r.type for r in rooms}
+        return bool(fixed) and all(types.get(k) == "staircase" for k in fixed)
+
     def _anchor_jobs(self, level: int, rooms: list[RoomInstance], n_floors: int, explicit: bool, make_job,
-                     st: FloorStats, caps=None) -> list:
+                     st: FloorStats, caps=None, pinned: bool = False) -> list:
         t = time.perf_counter()
         try:
-            return self._anchor_jobs_timed(level, rooms, n_floors, explicit, make_job, st, caps)
+            return self._anchor_jobs_timed(level, rooms, n_floors, explicit, make_job, st, caps, pinned)
         finally:  # building and checking the trees counts towards the job's anchor budget as solving them does
-            self._anchor_clock[0] += time.perf_counter() - t
+            (self._pinned_clock if pinned else self._anchor_clock)[0] += time.perf_counter() - t
 
     def _anchor_jobs_timed(self, level: int, rooms: list[RoomInstance], n_floors: int, explicit: bool, make_job,
-                           st: FloorStats, caps=None) -> list:
+                           st: FloorStats, caps=None, pinned: bool = False) -> list:
         """Anchor-first arrangements of a ground floor (planning/anchor_family.py): built around the NE entrance, SE
         kitchen and SW master bedroom, filtered by the same structural and access checks, the most promising solved
         first. They come on top of the usual search (``alternative``: never counted towards its early stop), so they
@@ -1186,7 +1199,8 @@ class LayoutGenerator:
         when they led the walk, their upper floors failed to stack on wide, shallow plots and the fallbacks that followed
         cost 2-3x the time and fewer exact anchors (BUG_REGISTER.md, F-013)."""
         prefs = self.req.preferences
-        if n_floors > 1 and self._anchor_clock[0] >= ANCHOR_TIME_SHARE * self.s.generation_timeout_seconds:
+        clock = self._pinned_clock if pinned else self._anchor_clock
+        if n_floors > 1 and clock[0] >= ANCHOR_TIME_SHARE * self.s.generation_timeout_seconds:
             return []  # several storeys: this job's anchor budget is spent (each retry solves its own trees)
         if (level != 0 or not prefs.vastu_enabled or self.floor_use.get(level, "home") != "home"
                 or self.entry_side != "front" or self.free_place):
@@ -1201,7 +1215,10 @@ class LayoutGenerator:
             # building is graded flat by flat after placing them, and the anchor-first flats crowded out better ones
             return []
         seeds = (self.frame.world_direction("front"), self.frame.world_direction("left"), prefs.vastu_profile)
-        variants = anchor_variants(rooms, level, self.wfp, self.wall, seeds)
+        variants = anchor_variants(rooms, level, self.wfp, self.wall, seeds, balanced=pinned)
+        # (``pinned``: a ground floor under a staircase the floor above fixed, F-017. Most arrangements crowd the
+        # rooms into one band and cannot fit round the stairs, so the even splits are tried first; a free ground floor
+        # keeps its order)
         if not variants:
             return []
         if explicit:  # without mirroring after solving, both hands are separate arrangements
