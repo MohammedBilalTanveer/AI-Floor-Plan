@@ -2,7 +2,7 @@ name: E2E
 
 # Browser end-to-end tests (frontend/e2e): Playwright starts the FastAPI backend and the Vite dev server itself
 # (frontend/playwright.config.ts). The backend runs with LLM_PROVIDER=rules, a throwaway SQLite file and the Mongo
-# service below for logins, so the job needs no secrets and never calls OpenAI.
+# for logins, so the job needs no secrets and never calls OpenAI.
 on:
   push:
     branches: [main]
@@ -22,22 +22,34 @@ jobs:
     # a run takes about 15 minutes; on a slow runner every test takes about twice as long and 30 cut whole passing runs
     # short (cancelled at 30:00 on 89cabbf and product-fixes-5/-7 with no test failed)
     timeout-minutes: 45
-    services:
-      mongo:
-        # Docker's official mongo:7 (the same image digest), pulled from the AWS public mirror of Docker's official
-        # images: anonymous Docker Hub pulls from the runner can be refused ("authentication required"), which fails
-        # the job before any test runs
-        image: public.ecr.aws/docker/library/mongo:7
-        ports: ["27017:27017"]
-        options: >-
-          --health-cmd "mongosh --quiet --eval 'db.runCommand({ ping: 1 })'"
-          --health-interval 5s --health-timeout 5s --health-retries 20
     env:
       MONGODB_URL: mongodb://localhost:27017
       # no .env in CI: the backend uses its development defaults (random per-process JWT secret, no OpenAI key)
       CI: "true"
     steps:
       - uses: actions/checkout@v4
+
+      # Docker's official mongo:7 from the first registry that serves it. One fixed registry failed whole runs before any
+      # test: Docker Hub refused anonymous pulls ("authentication required"), then the AWS public mirror its anonymous
+      # quota ("Data limit exceeded"). A service container can only name one image, so it is started here instead.
+      - name: Start MongoDB
+        run: |
+          for img in mirror.gcr.io/library/mongo:7 public.ecr.aws/docker/library/mongo:7 docker.io/library/mongo:7; do
+            for try in 1 2; do
+              if docker pull -q "$img"; then
+                docker run -d --name mongo -p 27017:27017 \
+                  --health-cmd "mongosh --quiet --eval 'db.runCommand({ ping: 1 })'" \
+                  --health-interval 5s --health-timeout 5s --health-retries 20 "$img"
+                for i in $(seq 1 60); do
+                  [ "$(docker inspect -f '{{.State.Health.Status}}' mongo)" = healthy ] && { echo "mongo up from $img"; exit 0; }
+                  sleep 2
+                done
+                docker logs mongo; exit 1
+              fi
+              sleep $((try * 5))
+            done
+          done
+          echo "no registry served mongo:7"; exit 1
 
       - uses: actions/setup-python@v5
         with:
