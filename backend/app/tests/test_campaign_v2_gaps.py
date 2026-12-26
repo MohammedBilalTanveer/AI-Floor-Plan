@@ -88,7 +88,10 @@ def test_the_ground_floor_of_several_storeys_leaves_the_floors_above_their_time(
                    "floors": DIFF_TWIN["units"][0]["floors"]})
     assert v.status == "ok"
     assert 0 < GROUND_TIME_SHARE < 1
-    gen = LayoutGenerator(v.normalized, settings().model_copy(update={"generation_timeout_seconds": 8.0}))
+    # (the budget on the search's clock, paced as a machine half this one's speed (planning/workclock.py): a machine
+    # much faster than that finishes the whole ground floor inside its share, and the share is then never needed)
+    gen = LayoutGenerator(v.normalized, settings().model_copy(update={"generation_timeout_seconds": 8.0,
+                                                                      "generation_speed": 2.0}))
     out = gen.run()
     assert 1 in gen.stats and gen.stats[1].trees > 0  # the first floor was searched
     assert gen.stats[0].solver["SKIPPED_TIME_SHARE"] > 0

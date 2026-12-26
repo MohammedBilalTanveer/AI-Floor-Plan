@@ -74,17 +74,7 @@ def test_the_wall_clock_setting():
     assert c.elapsed() >= 0.1
 
 
-def test_a_busy_machine_gives_the_same_plan(monkeypatch):
-    """Every solve made 5 ms slower in wall time only, as when other jobs share the CPU: the 45 x 58 ft west-road house
-    keeps its south-west master bedroom and south-east kitchen (on the wall clock its anchor budgets ran out first)."""
-    real = solver_mod.solve_tree
-    import app.planning.generator as gen
-
-    def slow(*a, **k):
-        r = real(*a, **k)
-        time.sleep(0.005)
-        return r
-    monkeypatch.setattr(gen, "solve_tree", slow)
+def _house_45x58_west():
     v = validate_requirements(RequirementsInput.model_validate({
         "plot": {"width": 45, "length": 58, "unit": "ft", "facing": "west", "road_sides": ["west"]},
         "building": {"floors": 2, "house_type": "independent", "parking": True, "parking_required": False,
@@ -97,10 +87,29 @@ def test_a_busy_machine_gives_the_same_plan(monkeypatch):
         "preferences": {"vastu_enabled": True, "vastu_profile": "vastu-planwright-priority", "vastu_strength": "balanced"},
         "confirmed_assumptions": ["provisional_footprint"]}))
     assert v.status == "ok"
-    out = LayoutGenerator(v.normalized, settings()).run()
+    return v.normalized
+
+
+def _signature(out):
     best = out.candidates[0]
     assert best.validation.valid
-    statuses = {r.anchor: r.status for r in best.vastu.anchors.rooms}
-    assert statuses["master_bedroom"] == "exact"
-    assert statuses["kitchen"] == "exact"
+    return (best.vastu.score, tuple(sorted((r.anchor, r.status) for r in best.vastu.anchors.rooms)))
+
+
+def test_a_busy_machine_gives_the_same_plan(monkeypatch):
+    """Every solve made 5 ms slower in wall time only, as when other jobs share the CPU: the 45 x 58 ft west-road house
+    gets the same best plan as without the slowdown, on the same machine. (On the wall clock its anchor budgets ran out
+    first and the south-west master bedroom was lost; which plan the unslowed run reaches depends on the machine's own
+    speed, so the two runs are compared, not a fixed result.)"""
+    req = _house_45x58_west()
+    usual = _signature(LayoutGenerator(req, settings()).run())
+    real = solver_mod.solve_tree
+    import app.planning.generator as gen
+
+    def slow(*a, **k):
+        r = real(*a, **k)
+        time.sleep(0.005)
+        return r
+    monkeypatch.setattr(gen, "solve_tree", slow)
+    assert _signature(LayoutGenerator(req, settings()).run()) == usual
     assert wc.CURRENT.get() is None  # (the clock is the run's own, not left behind for the next search)
