@@ -77,7 +77,7 @@ def _corner(zs, zone: str) -> tuple[str, str] | None:
 
 
 def anchor_variants(rooms: list[RoomInstance], level: int, fp_w_mm: float, wall: WallSpec,
-                    seeds: tuple[str, str, str], cap: int = ANCHOR_TREES_CAP):
+                    seeds: tuple[str, str, str], cap: int = ANCHOR_TREES_CAP, balanced: bool = False):
     """The anchor-first slicing trees of a ground floor (LayoutVariant, family ``anchor``). Empty when the floor has
     no hall, no kitchen and no bedroom to anchor, or is not a ground floor."""
     import app.planning.topology as T
@@ -153,13 +153,33 @@ def anchor_variants(rooms: list[RoomInstance], level: int, fp_w_mm: float, wall:
         return len(out) < cap
 
     free_keys = [k for k in items if k not in ("E", "K", "M")]
+    # each item's target floor area (m2): its group's rooms, or the core's
+    by_id = {r.id: r for r in rooms}
+    group_of = {"E": ge, "K": gk, "M": gm}
+    area: dict[str, float] = {}
+    for k in items:
+        g = group_of.get(k) or next((g for g in groups if g.ids[0] == k), None)
+        ids = g.ids if g is not None else ([entry.id] if k == "E" else [k])
+        area[k] = sum(by_id[i].spec.target_area_m2 for i in ids if i in by_id)
 
     def lines(pins: dict[str, tuple[str, str]], axis_of_pin, ends: tuple[str, str], lanes: tuple[str, str],
               e_lane_front: bool):
         """Every distribution of the free items over the two lanes (bands or columns) with the pinned items at their
         lane ends; yields (lane0 items, lane1 items) as ordered key lists."""
         movable = [k for k in ("E", "K", "M") if k in items and k not in pins] + free_keys
-        for mask in range(1 << len(movable)):
+        masks = range(1 << len(movable))
+        if balanced:
+            # (several storeys, F-017) the most even split of the rooms' floor area over the two lanes first: the cap is
+            # spent on arrangements that can fit, not on every room crowded into one band (bit order stays the tie-break)
+            fixed_area = [sum(area[k] for k, p in pins.items() if axis_of_pin(p)[0] == ln) for ln in lanes]
+
+            def imbalance(mask: int) -> float:
+                a = list(fixed_area)
+                for i, k in enumerate(movable):
+                    a[mask >> i & 1] += area[k]
+                return abs(a[0] - a[1])
+            masks = sorted(masks, key=lambda m: (imbalance(m), m))
+        for mask in masks:
             lane_items = {lanes[0]: [], lanes[1]: []}
             for i, k in enumerate(movable):
                 lane_items[lanes[1] if mask >> i & 1 else lanes[0]].append(k)
