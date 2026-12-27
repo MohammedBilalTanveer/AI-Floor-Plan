@@ -29,7 +29,7 @@ Evidence files are in `evidence/`.
 | F-021 | Low | **Fixed: 10 of 10** | Wide, shallow plots (23–30 ft deep, about 2× as wide) with stilt parking and a lift, or a triplex: an upper floor no usual arrangement can size gets a linear arrangement (two rows of rooms beside the stair core, open terrace beyond), the stilt floor offers a core the floor's whole depth, and a short hall row ends in a terrace. All 10 campaign-v3 cases plan (13–216 s). |
 | F-025 | Medium | **Improved (product-fixes-11); open on hosts with hyperthreading under heavy load** | The same input could get a weaker plan on a busy machine: the search's budgets read the wall clock. They now count the CPU time of the search's own threads, so a CPU shared out in turns (Render's case) no longer changes the plan; a test making every solve 5 ms slower in wall time keeps the plan on the new clock and loses the master bedroom on the old. Not fixed: where processes share physical cores (hyperthreading), CPU time itself grows ~10%, and a plan sitting at a budget's edge still flips (45×58 W house, 3+ runs at once on 4 vCPUs). |
 | F-024 | Medium | **Fixed** | A big plot is first planned as a house sized to its rooms. If that try's best house was a door arrangement but a weaker usual house also planned, the whole plot was never searched (60×40 G+3, lift, ground-level basement parking: Vastu 62.2 instead of 84–85). Seen on Python 3.13; Render and CI run 3.12, which took the other path. |
-| F-022 | Medium | **Fixed (baths, kitchens, pooja rooms, lobbies); stores partly; partly open** | Spare floor area piled into service rooms (1.9 × 5.2 m baths, a 37 m² kitchen, 4.8 × 2.3 m pooja rooms, 4.8 × 3.4 m lobbies, 3 × 5.6 m stores). Such a room is cut back to a usual size; the rest joins a room beside it or becomes a store, kept only where the plan stays valid and no worse. Samples: baths/kitchens 58 → 9 of 48 plans; pooja rooms 10 → 1 and lobbies 3 → 1 of 60 plans; stores 15 → 14 of 60 plans (the rest are wedged by the layout, see product-fixes-6). |
+| F-022 | Medium | **Fixed (baths, kitchens, pooja rooms, lobbies); stores partly; partly open** | Spare floor area piled into service rooms (1.9 × 5.2 m baths, a 37 m² kitchen, 4.8 × 2.3 m pooja rooms, 4.8 × 3.4 m lobbies, 3 × 5.6 m stores). Such a room is cut back to a usual size; the rest joins a room beside it or becomes a store, kept only where the plan stays valid and no worse. Samples: baths/kitchens 58 → 9 of 48 plans; pooja rooms 10 → 1 and lobbies 3 → 1 of 60 plans; stores 15 → 14 of 60 plans (product-fixes-6); then, sizing an option's oversized store again held to 2× its target, 21 → 17 oversized stores over every option of 59 plans, no Vastu score or key placement worse and one option 0.1 lower overall (product-fixes-12). The rest are wedged by the layout. |
 | F-023 | Medium | **Mostly fixed (product-fixes-7, product-fixes-9); open on floors with storeys above** | Spare floor area piled into one hall (a 19'5" × 44'4" dining room beside 9 × 13 ft bedrooms, 40 × 60 ft). Surplus past 2× a room's size now weighs more (product-fixes-7), and a hall over 2.5× its size is cut back: the rest joins a bedroom or study beside it, or, on a top floor, becomes an open court with a gallery along one or both sides (product-fixes-9). 60 plans: halls over 4× 27 → 10, over 3× 51 → 26, no plan lost, Vastu of all options 65.1 → 65.2, overall score 75.9 → 76.4. |
 
 ## F-003 – identical twin with a lift (fixed)
@@ -823,6 +823,55 @@ These come from how the floor is divided in the first place (the store shares a 
 tied to the rooms beside them), so trimming afterwards cannot fix them. The fix would be a layout family that puts
 the store in a pocket of its own size (beside the kitchen or the stair), or letting a store open off the living room
 (a catalogue change for every plan). Not done in this round.
+
+### Fix (product-fixes-12): stores sized again, held to a usual size
+
+**Change** (`app/planning/generator.py`, `_held`). After the options are chosen, each option whose store or utility room
+is over 2.5× its target has that floor's own arrangement (the same slicing tree, mirror image, staircase and caps)
+sized again with the room held to 2× its target. The held version takes the option's place only where:
+
+- the floor alone is no worse: floor score, Vastu score, every key placement (exact / compromise), strict Vastu breaks,
+  and no bath, toilet, kitchen, pooja room, lobby, store or utility room is oversized that was not already;
+- the whole building still passes every check and scores no lower, overall and for Vastu (every rule graded as well,
+  every key placement as good).
+
+The options shown and their order are never changed. Houses only (twins and apartments are planned by other paths).
+
+**Measured** (60 sample plans, every option, `main` at `507965f` against new code, same machine; one case timed out on
+both; `evidence/product-fixes-12/sample60_main.jsonl` and `sample60_held_stores.jsonl`):
+
+| | `main` | Now |
+|---|---:|---:|
+| Stores and utility rooms over 2.5× their target | 21 | 17 |
+| Baths and kitchens / pooja rooms / lobbies over 2.5× | 14 / 4 / 1 | 14 / 4 / 1 |
+| Options (59 plans) | 156 | 156 |
+| Best plan: mean Vastu, exact key placements | 71.87, 102 | 71.87, 102 |
+| Plans unchanged | – | 56 of 59 |
+| Time, median ratio per case | – | 1.06 (1.04 on cases the step never touches: machine variation) |
+
+The 4 options changed (40 × 60 S twice, 40 × 60 E): each has a usual store, the same key placements, and Vastu equal or
+higher (one +0.5). One is 0.1 lower overall (83.7 → 83.6): the check is made before the later room trims, which then
+treated the two versions slightly differently.
+
+**Two earlier versions, rejected** (evidence kept): sizing every oversized store again *during* the search and letting
+both versions compete (`sample60_rejected_try_unguarded.jsonl`) fixed 21 → 14 stores, but one first plan lost its
+exact south-east kitchen (30 × 50 S, Vastu 96.1 → 95.1, because the overall score still rose), a third option was
+replaced by a much weaker one (40 × 60 S, Vastu 25.7 → 0), and a new oversized pooja room appeared. Guarding it
+inside the search (`sample60_rejected_try_in_search.jsonl`) still changed which third option was shown. On 30 × 50 W
+the held store only moved its spare area into the pooja room (cut into a "Pooja Store" later): the same storage under
+another name, so it is not counted as fixed and the guard now turns it down.
+
+**Still oversized (17), and why:**
+
+- 10 on the three 60 × 40 ft houses (W, N, S, every option): every held sizing of their arrangements is infeasible (the
+  store shares a column with rooms whose sizes fix it: 2.03 × 4.98 m beside the kitchen; 4.78 × 1.93 m between the
+  study and the pooja room). Holding to 2.45× instead found layouts for 60 × 40 N, but they rank lower and are never
+  shown.
+- 7 on other houses (30 × 50 S three options, 30 × 50 N, 30 × 50 W, 40 × 60 W, 40 × 60 E's third option): the held
+  version was infeasible or turned down. Traced: 30 × 50 S (its first option would lose the exact south-east kitchen)
+  and 30 × 50 W (the spare area would only move into the pooja room). The other five were not traced one by one. Splitting such a store into a "pantry" and a store off the same kitchen was considered and not done:
+it would put a wall through the same 10 m² of storage and change the count, not the house. What remains needs a layout
+that gives the store a pocket of its own size (beside the kitchen or the stair). Tests: `app/tests/test_held_store.py`.
 
 ## F-023 – spare floor area piled into one hall (mostly fixed; open on floors with storeys above)
 
