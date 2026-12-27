@@ -22,7 +22,7 @@ Evidence files are in `evidence/`.
 | F-014 | Medium | **Fixed** (product-fixes-2) | Most solver calls went to layouts whose rooms could never fit; multi-storey jobs ran 33–60% longer than needed. |
 | F-015 | Low | **Fixed** (product-fixes-2) | 60×40 ft flats G+2 with an 8 ft front setback and the 30×50 ft storage-floor triplex found no plan. |
 | F-016 | Feature | **Added** (product-fixes-2) | South/west roads: a north-east main door reached by a walkway along the east (or north) setback. |
-| F-017 | Low | **Improved slightly; open** | Multi-storey kitchens are exact in the south-east less often than single-storey ones (64% against 96% on the priority profile). Anchor-first ground floors now also plan round a staircase the floor above fixed: 62.5% → 63.9% exact on 60 cases, nothing lost. Flat-per-floor floors are the main remaining gap. |
+| F-017 | Low | **Improved slightly; open** | Multi-storey kitchens are exact in the south-east less often than single-storey ones (64% against 96% on the priority profile). Anchor-first ground floors now also plan round a staircase the floor above fixed (62.5% → 63.9%), and upper floors retry with the looser room-growth cap (→ 65.3% exact on the same 60 cases, mean Vastu 55.5 → 57.2, nothing lost). Flat-per-floor floors and south roads are the main remaining gap. |
 | F-018 | Medium | **Fixed** (product-fixes-2) | Anchor-first layouts that missed an anchor stopped the usual retries; on flats they crowded out apartment layouts (e.g. 20×40 N Vastu 70.4 → 92.9). |
 | F-019 | Low | **Fixed** (product-fixes-2) | A single-storey house with basement parking under a car lift (30×50 ft north) found no plan. |
 | F-020 | Medium | **Fixed** (product-fixes-2) | Twins of two different homes, G+1 (60×50 ft west): no plan; each home got a common stair lobby and its ground floor used the whole time limit. |
@@ -371,6 +371,58 @@ anchor-first layouts, and the flat-floor trees cannot fit the shared stair core 
 most of the rest are on south roads, where the south-east is the road side the car parking and entrance take. The next
 step is an anchor-first family for flat floors that places the shared stair core first and fits the flat round it.
 Evidence: `evidence/product-fixes-10/`. Tests: `app/tests/test_pinned_anchor.py`.
+
+**Fifth step (product-fixes-13, kept): upper floors retry with the looser room-growth cap.** A house sized to its
+rooms on a big plot keeps each room within 2.0x / 1.6x of its standard size (`ROOM_GROWTH`). When a ground floor finds
+no layout within that, it is planned again with the looser cap (`ROOM_GROWTH_LOOSE`). Upper floors re-applied the usual
+cap on their retry, so the retry was the first try over. Traced on `A2-DIMX-P-74x49-W-FPF-G+1-…` (2BHK below a 1BHK):
+the first floor pinned over each ground layout found nothing (739 and 1,478 trees, all infeasible at the cap), so the
+house came from the 4 layouts the free first floor gave (kitchen zones S, S, N, N), none with a south-east kitchen.
+With the looser cap the same pinned floor finds 4-9 layouts, kitchens in the south-east among them.
+
+- `generator._caps_base`: an upper floor's retry (`ground_room_caps` not True) takes the looser cap. It never drops the
+  cap altogether, as the next retry of a ground floor does.
+- Floors found on that retry are marked `loosened`. A house whose every stacking needed one also has its upper floor
+  lead (`_upper_led`, as when those floors found nothing), and the usual ranking picks between them. Without this the
+  four 2BHK-over-1BHK west buildings took a both-kitchens-exact plan scored 9.9 (master bedrooms off the south-west)
+  in place of the 32.8 one; with it the 32.8 plan stays first and the kitchens-exact plan is shown as an alternative.
+- A sized try whose best house has such a floor no longer returns at once: like the door houses it is held and ranked
+  beside the whole plot's houses (`_loosened_cands`, `_run`). Found by the full suite: on the 60 x 40 ft four-storey
+  building with a lift and a ground-level basement the sized house now planned (62.2 Vastu) and came back in place of
+  the whole plot's 83.2 (`test_multistorey_door`). Rooms grown past the sized house's cap defeat the point of sizing it.
+
+Same 60 cases, old and new code on this machine, 2 at a time:
+
+| | Before (`e278842`) | Looser retry only | + upper floor leading | Kept (+ sized try held) |
+|---|---:|---:|---:|---:|
+| Kitchens exact | 45/72 (62.5%) | 55/72 (76%) | 47/72 | 47/72 (65.3%) |
+| Master bedrooms exact | 54/72 | 45/72 | 52/72 | 53/72 |
+| All anchors exact | 117 | | | 120 |
+| Plans lost / gained | | 0 / 0 | 0 / 0 | 0 / 0 |
+| Mean Vastu score | 55.5 | 55.7 | 56.6 | 57.2 |
+| Total time | 1,943 s | 1,664 s | 1,759 s | 2,126 s (+9%) |
+
+The second column was not kept: its 10 extra exact kitchens cost 9 master bedrooms, and 4 buildings fell 32.8 -> 9.9.
+The third lost the 60 x 40 ft building's whole-plot plan. In the kept version 7 cases changed, each to a plan the
+engine's own ranking places higher:
+
+| Case | Score | Change |
+|---|---|---|
+| 72x46 S stilt G+2 | 25.5 -> 42.2 | kitchen not met -> compromise |
+| 73x39 N flats per floor | 67.8 -> 91.0 | entrance compromise -> exact |
+| 49x32 E duplex | 84.7 -> 75.1 | entrance compromise -> exact |
+| 80x60 N triplex | 15.5 -> 51.4 | master bedroom not met -> exact |
+| 70x32 S duplex | 31.7 -> 49.7 | kitchen not met -> exact; master bedroom exact -> compromise |
+| 64x46 S triplex | 65.3 -> 68.9 | kitchen compromise -> exact; master bedroom exact -> compromise |
+| 62x54 N triplex | 60.5 -> 73.5 | same anchors |
+
+The improved cases take 47-62 s longer (the whole plot is now searched after the sized try), all well inside the
+300 s limit.
+
+**Still open:** 25 of 72 kitchens are not exact. The flat-per-floor misses on west roads (4 buildings, 8 kitchens) now
+have a kitchens-exact alternative, but it loses both master bedrooms, so it is not the first option. The south-road
+misses remain where the parking and entrance take the south-east road side. Evidence: `evidence/product-fixes-13/`.
+Tests: `app/tests/test_upper_loose.py`, `app/tests/test_multistorey_door.py`.
 
 **Found on the way: plan quality depends on machine speed.** The anchor-first stacking runs on time budgets (8% of the
 time limit, and a reserve before the deadline). On GitHub CI, and here with 6 runs at once, the 45×58 W two-storey house
