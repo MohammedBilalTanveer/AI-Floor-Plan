@@ -52,6 +52,7 @@ from app.planning.selection import assemble_candidate, diverse, reorder, select_
 from app.planning.solver import (CORE_LOBBY_DEPTH_CAP, ROOM_GROWTH_CAP, STAIR_SOFT_WIDTH, STAIR_WASTE, JointPart,
                                  solve_joint, solve_tree)
 from app.planning.stretched import trim_candidate
+from app.planning.workclock import CURRENT, WorkClock
 from app.planning.topology import (
     LINEAR_RATIO,
     LayoutVariant,
@@ -550,8 +551,13 @@ class LayoutGenerator:
 
     @deadline.setter
     def deadline(self, value: float) -> None:
+        # never past the job's own end (a wall-clock time): the time left to it, on this search's clock (which also reads
+        # infinity once that end has passed)
         hard = self.s.job_deadline_at
-        self._deadline = min(value, hard) if hard else value
+        clock = getattr(self, "clock", None)
+        if hard and clock is not None:
+            value = min(value, clock.now() + (hard - time.monotonic()))
+        self._deadline = value
 
     def __init__(self, req: NormalizedRequirements, settings: Settings,
                  cancel: Callable[[], bool] | None = None,
@@ -662,7 +668,10 @@ class LayoutGenerator:
             context=None if self.context.is_default_for(req.road_side) else self.context,
             outline_mm=[self.frame.to_world_point(x, y) for x, y in req.plot_outline_mm] if req.plot_outline_mm else None,
         )
-        self.deadline = time.monotonic() + settings.generation_timeout_seconds
+        # the search's clock (planning/workclock.py, F-025): the searches this one starts share it
+        self.clock = CURRENT.get() or WorkClock(settings.generation_workers, settings.job_deadline_at,
+                                                cpu=settings.generation_clock == "cpu", pace=settings.generation_speed)
+        self.deadline = self.clock.now() + settings.generation_timeout_seconds
         self.wide_search_used = False  # F-004: the plans came from the last, wider search
         self.stats: dict[int, FloorStats] = {}
         # circulation caps apply on the first try; if a floor cannot be planned within them, the search is
@@ -956,7 +965,7 @@ class LayoutGenerator:
         lobby (the floors over a stilt floor's door arrangement). ``linear``: only the linear rows of a wide, shallow
         upper floor (topology._linear_family), tried by this method itself when no usual arrangement sizes (F-021)."""
         if (not linear and self._linear_ok(level, only) and self._usual_failed.get(level, 0) >= LINEAR_FIRST_AFTER
-                and level not in self._usual_found and time.monotonic() < self.deadline):
+                and level not in self._usual_found and self.clock.now() < self.deadline):
             # the usual arrangements of this wide, shallow floor already failed round LINEAR_FIRST_AFTER stair positions
             # and planned round none:
             # the linear rows first here, the usual search only where they find nothing (a floor whose usual search
@@ -1045,11 +1054,11 @@ class LayoutGenerator:
         def run(job):
             v = job[0]
             if v.alternative and v.family == ANCHOR_FAMILY:
-                t = time.perf_counter()
+                t = self.clock.thread_cpu()
                 try:
                     return run_one(job)
                 finally:
-                    anchor_clock[0] += time.perf_counter() - t
+                    anchor_clock[0] += self.clock.thread_cpu() - t
             return run_one(job)
 
         # a floor of shared rooms only (a storage floor) under floors where a home's rooms meet the shared stair core:
@@ -1059,7 +1068,7 @@ class LayoutGenerator:
 
         def run_one(job):
             v, all_rooms, access = job
-            if self.cancel() or time.monotonic() > self.deadline:
+            if self.cancel() or self.clock.now() > self.deadline:
                 return job, None
             rooms_map = {r.id: r for r in all_rooms}
             kwargs = dict(fixed=fixed, contain=contain, caps=caps, deterministic_time=self.s.solver_deterministic_time_per_tree,
@@ -1099,7 +1108,7 @@ class LayoutGenerator:
         # the door or anchor-first ones, which never stand alone, F-013), it stops at half the time left. Only a tight
         # budget (one home of a twin pair, a search late in its job) ever reaches this: with the usual time it has its
         # GROUND_ENOUGH_MULTI layouts long before, so the same request still gives the same plans
-        ground_stop = (time.monotonic() + GROUND_TIME_SHARE * max(0.0, self.deadline - time.monotonic())
+        ground_stop = (self.clock.now() + GROUND_TIME_SHARE * max(0.0, self.deadline - self.clock.now())
                        if level == 0 and n_floors > 1 and not fixed and enough is not None else None)
         with ThreadPoolExecutor(max_workers=max(1, self.s.generation_workers)) as pool:
             for bi, batch in enumerate(batches):
@@ -1108,22 +1117,22 @@ class LayoutGenerator:
                 keep_searching = (n_floors == 1 and out and out[0].anchor_key is not None
                                   and not any(c.anchor_key == (0, 0.0) for c in out)
                                   and enough is not None and found[0] < enough + 2 * SOLVE_BATCH
-                                  and time.monotonic() < self.deadline)
+                                  and self.clock.now() < self.deadline)
                 if enough is not None and found[0] >= enough and not keep_searching:
                     st.solver["SKIPPED_ENOUGH"] += sum(len(b) for b in batches[bi:])
                     break
-                if (ground_stop is not None and time.monotonic() > ground_stop
+                if (ground_stop is not None and self.clock.now() > ground_stop
                         and any(c.variant.family not in DOOR_FAMILIES and c.variant.family != ANCHOR_FAMILY for c in out)):
                     st.solver["SKIPPED_TIME_SHARE"] += sum(len(b) for b in batches[bi:])
                     break
-                results = list(pool.map(run, batch))
+                results = list(pool.map(self.clock.pooled(run), batch))
                 self._accept(results, level, n_floors, fixed, st, out, found)
             # Vastu: the best layouts again with two rooms swapped where that puts a room nearer its zone (a kitchen in the
             # north-west while a bath holds the south-east); originals stay, a swap wins only where it ranks better
-            swaps = self._swap_jobs(out, make_job, level, n_floors) if out and time.monotonic() < self.deadline else []
+            swaps = self._swap_jobs(out, make_job, level, n_floors) if out and self.clock.now() < self.deadline else []
             if swaps:
                 st.swaps += len(swaps)
-                self._accept(list(pool.map(run, swaps)), level, n_floors, fixed, st, out, found)
+                self._accept(list(pool.map(self.clock.pooled(run), swaps)), level, n_floors, fixed, st, out, found)
         st.seconds += time.perf_counter() - t0
         if not out and jobs:
             st.top_jobs = [(j, fixed, caps, contain, self.local_sides if level >= 0 else self.below_sides)
@@ -1131,7 +1140,7 @@ class LayoutGenerator:
         if (not any(c.variant.family not in DOOR_FAMILIES and c.variant.family != ANCHOR_FAMILY for c in out)
                 # (the door and anchor-first arrangements come on top: they never stop the retry, F-013)
                 and ground_room_caps and caps != self._caps(level, False) and not self.cancel()
-                and time.monotonic() < self.deadline):
+                and self.clock.now() < self.deadline):
             # no ground floor keeps its bathrooms and passages within bounds: the rooms allowed to grow further, then
             # planned as before, without those caps
             nxt: bool | str = "loose" if ground_room_caps is True and self._growth_cap() else False
@@ -1139,7 +1148,7 @@ class LayoutGenerator:
                                     ground_core=ground_core, beside_lobby=beside_lobby)
         if out and not linear and level > 0:
             self._usual_found.add(level)
-        if not out and not linear and self._linear_ok(level, only) and time.monotonic() < self.deadline:
+        if not out and not linear and self._linear_ok(level, only) and self.clock.now() < self.deadline:
             # no usual arrangement of a wide, shallow upper floor sizes: its home in two rows beside the stair core
             # (topology._linear_family), so a floor that plans today never sees them (F-021)
             self._usual_failed[level] = self._usual_failed.get(level, 0) + 1
@@ -1182,11 +1191,11 @@ class LayoutGenerator:
 
     def _anchor_jobs(self, level: int, rooms: list[RoomInstance], n_floors: int, explicit: bool, make_job,
                      st: FloorStats, caps=None, pinned: bool = False) -> list:
-        t = time.perf_counter()
+        t = self.clock.elapsed()
         try:
             return self._anchor_jobs_timed(level, rooms, n_floors, explicit, make_job, st, caps, pinned)
         finally:  # building and checking the trees counts towards the job's anchor budget as solving them does
-            (self._pinned_clock if pinned else self._anchor_clock)[0] += time.perf_counter() - t
+            (self._pinned_clock if pinned else self._anchor_clock)[0] += self.clock.elapsed() - t
 
     def _anchor_jobs_timed(self, level: int, rooms: list[RoomInstance], n_floors: int, explicit: bool, make_job,
                            st: FloorStats, caps=None, pinned: bool = False) -> list:
@@ -1255,7 +1264,7 @@ class LayoutGenerator:
         if key not in self._free_cache:
             from app.planning import free_place as FP
 
-            now = time.monotonic()
+            now = self.clock.now()
             left = max(0.0, self.deadline - now)
             if level == 0:
                 # floors with the same rooms copy the layout below (``_repeat``): they cost no search of their own, so
@@ -1506,6 +1515,13 @@ class LayoutGenerator:
 
     # ------------------------------------------------------------------ main
     def run(self) -> GenerationOutcome:
+        token = CURRENT.set(self.clock)
+        try:
+            return self._run_outer()
+        finally:
+            CURRENT.reset(token)
+
+    def _run_outer(self) -> GenerationOutcome:
         outer = _RUN_DEPTH.get() == 0
         token = _RUN_DEPTH.set(_RUN_DEPTH.get() + 1)
         try:
@@ -1577,7 +1593,7 @@ class LayoutGenerator:
         were the road (so every arrangement family, the anchor-first ones included, places the door), then put back on
         the real road, re-validated and re-graded. Both sets of plans are ranked together; the anchor-first ranking
         puts an exact north-east entrance first, and a plan that does not keep its promises is dropped."""
-        left = self.deadline - time.monotonic()
+        left = self.deadline - self.clock.now()
         if left < MIN_SIDE_PATH_S or self.cancel():
             return out
         true_frame = LocalFrame(req.road_side, req.frontage_mm, req.depth_mm)
@@ -1635,12 +1651,12 @@ class LayoutGenerator:
         tried: set[tuple] = set()
         held: list[Candidate] = []  # door-arrangement houses of a sized try, kept beside the searches that follow
         limit = self.s.generation_timeout_seconds
-        sizing_until = time.monotonic() + SIZING_BUDGET_SHARE * limit
+        sizing_until = self.clock.now() + SIZING_BUDGET_SHARE * limit
         for factor in ((SIZED_HOUSE_FACTORS[:1] if self.free_place else SIZED_HOUSE_FACTORS) if self._fallbacks else ()):
             sized = sized_footprint(self.req, self._own_context, factor)
             if sized is None or tuple(sorted(sized.setbacks_mm.items())) in tried:
                 continue
-            left = sizing_until - time.monotonic()
+            left = sizing_until - self.clock.now()
             if left < MIN_SIZING_TRY_S:
                 break
             tried.add(tuple(sorted(sized.setbacks_mm.items())))
@@ -1657,7 +1673,7 @@ class LayoutGenerator:
                     continue
                 return self._with_held(alt, held)
         if tried and not self.free_place:  # (a free-placement run keeps its one time limit, the sized try included)
-            self.deadline = time.monotonic() + limit  # the whole plot's own search: its full time, after the tries
+            self.deadline = self.clock.now() + limit  # the whole plot's own search: its full time, after the tries
         if self.req.house_type == "twin":
             return self._with_held(self._run_twin_units() if self.req.units else self._run_twin(), held)
         if self.req.apartment is not None:
@@ -2051,13 +2067,13 @@ class LayoutGenerator:
             for g in walk:
                 if home_led and combos:
                     break
-                if time.monotonic() > self.deadline:
+                if self.clock.now() > self.deadline:
                     break
                 if len(combos) >= want:
                     # strict Vastu: a few more houses while one of them could still break fewer placements
                     # (only in the first part of the time budget: a fallback run must keep its time)
                     if (not strict or best is None or house_breaks(g) >= best or extra >= STRICT_EXTRA_STACKS
-                            or self.deadline - time.monotonic() < STRICT_EXTRA_RESERVE * self.s.generation_timeout_seconds):
+                            or self.deadline - self.clock.now() < STRICT_EXTRA_RESERVE * self.s.generation_timeout_seconds):
                         break
                     extra += 1
                 cell = self._core(g)
@@ -2076,15 +2092,15 @@ class LayoutGenerator:
                 # were measured to keep more of the Vastu placements
                 return any(not any(f.variant.turned_core for f in c) for c in combos)
 
-            if not usual() and not home_led and not self.free_place and time.monotonic() < self.deadline:
+            if not usual() and not home_led and not self.free_place and self.clock.now() < self.deadline:
                 combos += self._upper_led(floors_req, n_floors, want)
-            if not usual() and not self.free_place and time.monotonic() < self.deadline:
+            if not usual() and not self.free_place and self.clock.now() < self.deadline:
                 combos += self._joint(floors_req, n_floors, want, ground)
             if (not self.free_place and self._stair_first_ok(floors_req, below, home_led) and self._stair_unplaced(combos)
-                    and time.monotonic() < self.deadline):
+                    and self.clock.now() < self.deadline):
                 combos += self._stair_first(floors_req, n_floors, stack)
             for g in door_walk[:DOOR_STACKS]:
-                if time.monotonic() > self.deadline:
+                if self.clock.now() > self.deadline:
                     break
                 chain = stack(g)
                 if chain:
@@ -2093,15 +2109,15 @@ class LayoutGenerator:
             for g in sorted(anchor_ground, key=lambda g: (g.anchor_key or (3, 0.0), -g.score)):
                 if (len(anchor_cells) >= ANCHOR_STACKS
                         or self._anchor_clock[0] >= ANCHOR_TIME_SHARE * self.s.generation_timeout_seconds
-                        or self.deadline - time.monotonic() < ANCHOR_STACK_RESERVE * self.s.generation_timeout_seconds):
+                        or self.deadline - self.clock.now() < ANCHOR_STACK_RESERVE * self.s.generation_timeout_seconds):
                     break
                 cell = self._core(g)
                 if cell in anchor_cells:
                     continue
                 anchor_cells.add(cell)
-                t = time.perf_counter()
+                t = self.clock.elapsed()
                 chain = stack(g)
-                self._anchor_clock[0] += time.perf_counter() - t
+                self._anchor_clock[0] += self.clock.elapsed() - t
                 if chain:
                     combos.append(chain)
         if self._strict_vastu() and combos:
@@ -2109,7 +2125,7 @@ class LayoutGenerator:
             built = {id(c[0]) for c in combos}
             added = 0
             for g in sorted(ground, key=lambda g: -g.functional):
-                if added >= LAYOUT_FIRST_STACKS or time.monotonic() > self.deadline:
+                if added >= LAYOUT_FIRST_STACKS or self.clock.now() > self.deadline:
                     break
                 if id(g) in built:
                     continue
@@ -2314,7 +2330,7 @@ class LayoutGenerator:
             "setbacks_mm": {**sb, "left": left_mm, "right": self.req.frontage_mm - left_mm - half_mm}})
         ctx = FootprintSpec(sides={self.frame.world_direction("left"): "party"},
                             entrances=[Entrance(direction=self.req.road_side)])
-        budget = self.deadline - time.monotonic()
+        budget = self.deadline - self.clock.now()
         if budget < MIN_TWIN_RUN_S:
             return []
         s = self.s.model_copy(update={"generation_timeout_seconds": budget})
@@ -2375,7 +2391,7 @@ class LayoutGenerator:
                 party = self.frame.world_direction("right" if side == "left" else "left")
                 ctx = FootprintSpec(sides={party: "party"}, entrances=[Entrance(direction=self.req.road_side)])
                 pending = sum(1 for x in keys if x not in runs)
-                budget = max(MIN_TWIN_RUN_S, (self.deadline - time.monotonic()) / max(1, pending))
+                budget = max(MIN_TWIN_RUN_S, (self.deadline - self.clock.now()) / max(1, pending))
                 s = self.s.model_copy(update={"generation_timeout_seconds": budget})
                 self.progress("generating_candidates", {"home": uid.upper()})
                 runs[key] = LayoutGenerator(req, s, self.cancel, self.progress, anchor_clock=self._anchor_clock, context=ctx).run()
@@ -2390,7 +2406,7 @@ class LayoutGenerator:
         tried = []
         for k, a_left in configs:
             self._check()
-            if out and time.monotonic() > self.deadline:
+            if out and self.clock.now() > self.deadline:
                 break
             sides = ("left", "right") if a_left else ("right", "left")
             ra = plan_home("a", k, sides[0])
@@ -2536,7 +2552,7 @@ class LayoutGenerator:
         combos: list[list[FloorCandidate]] = []
         tried: set[tuple] = set()
         for u in leads:
-            if len(combos) >= want or time.monotonic() > self.deadline or len(tried) >= LEAD_STAIR_POSITIONS:
+            if len(combos) >= want or self.clock.now() > self.deadline or len(tried) >= LEAD_STAIR_POSITIONS:
                 break
             cell = self._core(u)
             if cell is None or cell in tried:
@@ -2643,14 +2659,14 @@ class LayoutGenerator:
         reps = 1
         while reps < n_floors and program(floors_req[reps]) == program(floors_req[reps - 1]):
             reps += 1
-        now = time.monotonic()
+        now = self.clock.now()
         real_deadline = self.deadline
         self.deadline = min(real_deadline, now + STAIR_FIRST_SHARE * (real_deadline - now))
         combos: list[list[FloorCandidate]] = []
         houses = 0  # cells that gave a house
         try:
             for cell in self._stair_cells(stair, STAIR_FIRST_TRIES):
-                if time.monotonic() > self.deadline or houses >= STAIR_FIRST_CELLS:
+                if self.clock.now() > self.deadline or houses >= STAIR_FIRST_CELLS:
                     break
                 self.progress("generating_candidates", {"floor": 0, "stair_first": True})
                 ground = self.solve_floor(0, floors_req[0], n_floors, fixed={stair.id: cell}, enough=PINNED_ENOUGH,
@@ -2659,7 +2675,7 @@ class LayoutGenerator:
                                                      -(g.score + self._stair_bonus(g, n_floors))))
                 taken = 0
                 for g in walk:
-                    if taken >= STAIR_FIRST_PER_CELL or time.monotonic() > self.deadline:
+                    if taken >= STAIR_FIRST_PER_CELL or self.clock.now() > self.deadline:
                         break
                     chain = stack(g)
                     if chain:
@@ -2712,7 +2728,7 @@ class LayoutGenerator:
         cache: dict[tuple, list[FloorCandidate]] = {}
         seen_cells: set[tuple] = set()
         for _, _, _, gc, gt, uc, ut in pairs[:MAX_JOINT_PAIRS]:
-            if len(combos) >= want or time.monotonic() > self.deadline:
+            if len(combos) >= want or self.clock.now() > self.deadline:
                 break
             g_rooms = gc.rooms
             u_rooms = uc.rooms
@@ -2832,7 +2848,7 @@ class LayoutGenerator:
         again with every constraint family of every room behind an assumption, and what the solver names as the cause of
         the infeasibility in most of them is the reason (a plain sentence per floor). Only runs for a brief that failed."""
         out: list[str] = []
-        end = time.monotonic() + EXPLAIN_BUDGET_S
+        end = self.clock.now() + EXPLAIN_BUDGET_S
         for lvl, rooms in sorted(floors_req.items()):
             st = self.stats.get(lvl)
             if st is None or st.valid or not st.top_jobs:
@@ -2844,7 +2860,7 @@ class LayoutGenerator:
             seen: dict[tuple[str, str], list[str]] = {}
             infeasible = 0
             for job, fixed, caps, contain, sides in st.top_jobs[:EXPLAIN_TREES]:
-                left = end - time.monotonic()
+                left = end - self.clock.now()
                 if left <= 0.05 or self.cancel():
                     break
                 v, all_rooms, access = job
