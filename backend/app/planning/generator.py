@@ -48,8 +48,8 @@ from app.planning.prerank import (
     wasted_passages,
 )
 from app.planning.scoring import score_candidate
-from app.planning.selection import assemble_candidate, diverse, reorder, select_final
-from app.planning.solver import (CORE_LOBBY_DEPTH_CAP, ROOM_GROWTH_CAP, STAIR_SOFT_WIDTH, STAIR_WASTE, JointPart,
+from app.planning.selection import LEAD_NOTE, assemble_candidate, diverse, reorder, select_final
+from app.planning.solver import (CORE_LOBBY_DEPTH_CAP, ROOM_GROWTH_CAP, STAIR_SOFT_WIDTH, STAIR_WASTE, JointPart, SizingResult,
                                  solve_joint, solve_tree)
 from app.planning.stretched import trim_candidate
 from app.planning.workclock import CURRENT, WorkClock
@@ -98,6 +98,9 @@ MAX_STAIR_POSITIONS = 40
 # On several storeys the anchor-first ground floors (planning/anchor_family.py) are stacked only after the usual walk,
 # as extra options: at most this many, each with its own staircase position, and only while this share of the time
 # budget is still left. They can add houses, never take the usual ones' places or their time (F-013).
+STORE_HELD_OVER = 2.5  # (F-022) a store or utility room sized over this many times its target ...
+STORE_HELD_TO = 2.0  # ... is sized again held to this many times it, kept only where no worse in every respect
+HELD_WATCH = ("store", "utility", "bathroom", "toilet", "kitchen", "pooja", "lobby")  # none of these grows oversized
 ANCHOR_STACKS = 6
 ANCHOR_TIME_SHARE = 0.08  # of the generation time limit, for anchor-first trees per job on several storeys
 ANCHOR_STACK_RESERVE = 0.35
@@ -248,6 +251,10 @@ class FloorCandidate:
     stair_breaks: int = 0
     anchor_key: tuple[int, float] | None = None
     exact_anchors: tuple[str, ...] = ()
+    vastu_score: float | None = None  # this floor alone (Vastu on)
+    resize: object = None  # (F-022) the same arrangement sized again with extra caps (None: not available)
+    all_rooms: list | None = None  # the rooms it was sized with (the program and what the topology added)
+    anchor_states: tuple[tuple[str, str], ...] = ()  # (anchor, status) of this floor alone, ranked by or not
 
     def with_car_lift(self, at: Rect) -> "FloorCandidate":
         """This floor with a car lift's platform at ``at`` (world mm): a copy, the floor may be shared."""
@@ -266,6 +273,7 @@ class FloorStats:
     seconds: float = 0.0
     pulled: int = 0  # strict Vastu: arrangements also sized with the rooms pulled towards their zones
     swaps: int = 0  # Vastu: layouts tried again with two rooms swapped
+    held: int = 0  # (F-022) options shown whose oversized store or utility room was sized again to a usual size
     anchor_trees: int = 0  # anchor-first arrangements solved on top of the usual search (planning/anchor_family.py)
     # the last call that gave this floor no layout: (job, fixed, caps, contain, sides) of its best-ranked arrangements,
     # kept so the report can say what clashed (``_explain``)
@@ -728,6 +736,9 @@ class LayoutGenerator:
         # does for that profile; the extra rules steer it through the estimate and grade the finished plans)
         vastu = evaluate_vastu(tmp, prefs.vastu_enabled, parent_profile_id(prefs.vastu_profile) or prefs.vastu_profile,
                                prefs.vastu_strength)
+        fc.vastu_score = vastu.score if vastu.enabled else None
+        if vastu.anchors:
+            fc.anchor_states = tuple(sorted((r.anchor, r.status) for r in vastu.anchors.rooms))
         if vastu.anchors and vastu.anchors.ranking_active:
             anchors = vastu.anchors
             fc.anchor_key = (anchors.violations, anchors.deviation_cost)
@@ -838,6 +849,93 @@ class LayoutGenerator:
         best served, as before."""
         sized = any(a.id == SIZED_NOTE_ID for a in self.req.assumptions)
         return {ROOM_GROWTH_CAP: ROOM_GROWTH_LOOSE if loose else ROOM_GROWTH} if sized else {}
+
+    def _held(self, cand: Candidate, chain: list[FloorCandidate] | None, n_floors: int, assumptions, required,
+              dropped: list[str]) -> Candidate:
+        """(F-022) An option shown whose store or utility room the sizing left far over its target: the same
+        arrangement of each such floor sized again with it held to a usual size. Taken only where that floor is no worse
+        in any respect and the whole building still passes every check and scores no lower, overall or for Vastu; the
+        options shown and their order stay as they are."""
+        if not chain or self.cancel() or self.clock.now() == float("inf"):
+            return cand
+        new_chain, changed = list(chain), False
+        for i, fc in enumerate(chain):
+            if fc.resize is None or fc.all_rooms is None:
+                continue
+            rooms_map = {r.id: r for r in fc.all_rooms}
+            caps = self._store_caps(rooms_map, SizingResult("OPTIMAL", rects=fc.cells_g))
+            if not caps:
+                continue
+            res = fc.resize(caps)
+            if not res.rects:
+                continue
+            tried: list[FloorCandidate] = []
+            # (both mirror images are built where the layout's may be mirrored; the one matching the option's is taken)
+            self._accept_one(fc.variant, fc.all_rooms, res, fc.level, n_floors, None, FloorStats(fc.level), tried, [0],
+                             count=False)
+            h = next((t for t in tried if t.mirrored == fc.mirrored), None)
+            if h is not None and self._held_no_worse(h, fc):
+                h.resize, h.all_rooms = fc.resize, fc.all_rooms
+                new_chain[i], changed = h, True
+        if not changed:
+            return cand
+        built = self._built(new_chain, assumptions, required)
+        if built is None:
+            return cand
+        prefs = self.req.preferences
+        alt = assemble_candidate(*built, prefs, dropped)
+        if alt.score.total < cand.score.total - 1e-9:
+            return cand
+        if prefs.vastu_enabled:
+            rank = {"exact": 0, "compromise": 1}
+            before = {r.anchor: r.status for r in (cand.vastu.anchors.rooms if cand.vastu.anchors else [])}
+            after = {r.anchor: r.status for r in (alt.vastu.anchors.rooms if alt.vastu.anchors else [])}
+            if (alt.vastu.score < cand.vastu.score - 1e-9 or not _vastu_no_worse(alt.vastu, cand.vastu)
+                    or any(rank.get(after.get(k, ""), 2) > rank.get(v, 2) for k, v in before.items())):
+                return cand
+        for fc in new_chain:
+            if fc.level in self.stats and fc not in chain:
+                self.stats[fc.level].held += 1
+        # (the notes the selection added to the option stay with it: its ranking reasons, and the lead and Vastu notes)
+        added = [x for x in cand.compromises if x in cand.ranking]
+        return alt.model_copy(update={
+            "rank": cand.rank, "label": cand.label, "group": cand.group, "ranking": cand.ranking,
+            "highlights": ([LEAD_NOTE] if LEAD_NOTE in cand.highlights else []) + alt.highlights,
+            "compromises": list(dict.fromkeys([*added, *alt.compromises]))[:10]})
+
+    def _held_no_worse(self, held: FloorCandidate, orig: FloorCandidate) -> bool:
+        """(F-022) The held sizing of a layout may replace it: no lower floor score or Vastu score, no key placement
+        worse, no more Vastu breaks, and no service room oversized that was not already."""
+        rank = {"exact": 0, "compromise": 1}
+        if held.score < orig.score - 1e-9 or held.room_breaks > orig.room_breaks:
+            return False
+        if orig.vastu_score is not None and (held.vastu_score is None or held.vastu_score < orig.vastu_score - 1e-9):
+            return False
+        if orig.anchor_key is not None and (held.anchor_key is None or held.anchor_key > orig.anchor_key):
+            return False
+        before, after = dict(orig.anchor_states), dict(held.anchor_states)
+        if any(rank.get(after.get(k, ""), 2) > rank.get(st, 2) for k, st in before.items()):
+            return False
+
+        def oversized(fc: FloorCandidate) -> set[str]:
+            return {r.id for r in fc.floor.rooms if r.type in HELD_WATCH and r.spec is not None
+                    and r.rect.w * r.rect.h / 1e6 > STORE_HELD_OVER * max(r.spec.target_area_m2, r.spec.min_area_m2)}
+        return oversized(held) < oversized(orig)
+
+    def _store_caps(self, rooms_map: dict[str, RoomInstance], res) -> dict[str, tuple[float | None, float | None]]:
+        """(F-022) Area caps for the stores and utility rooms a sizing left over STORE_HELD_OVER times their target:
+        each type held to STORE_HELD_TO times its largest target. Empty when none is."""
+        out: dict[str, tuple[float | None, float | None]] = {}
+        g = self.grid
+        for rid, (_x, _y, w, h) in (res.rects or {}).items():
+            r = rooms_map.get(rid)
+            if r is None or r.type not in ("store", "utility"):
+                continue
+            target = max(r.spec.target_area_m2, r.spec.min_area_m2)
+            if w * h * g * g / 1e6 > STORE_HELD_OVER * target:
+                cap = STORE_HELD_TO * target
+                out[r.type] = (max(cap, (out.get(r.type) or (0.0, None))[0] or 0.0), None)
+        return out
 
     def _caps(self, level: int, ground_room_caps: bool | str = True) -> dict[str, tuple[float | None, float | None]] | None:
         caps = self._caps_base(level, ground_room_caps)
@@ -1098,7 +1196,15 @@ class LayoutGenerator:
             pulled = solve(zones) if zones else None
             if pulled is not None and (not pulled.rects or pulled.rects == res.rects):
                 pulled = None
-            return job, res, pulled
+            # (F-022) the same arrangement sized again with extra caps, for the options finally shown (_held)
+            def resize(extra_caps):
+                return solve_tree(v.tree, rooms_map, access, self.W, self.D, self.grid, self.wall,
+                                  snap_units=None if fixed else self.snap,
+                                  **{**kwargs, "caps": {**(caps or {}), **extra_caps}, "core_party": core_party,
+                                     "stairs_any_way": v.family in (STILT_PORCH, REAR_CORE) or beside_lobby
+                                     or (v.family == CORE_DOOR_FAMILY and self.floor_use.get(level) == "parking")
+                                     or (v.family == BASEMENT_DOOR_FAMILY and level < 0 and self.req.basement_parking)})
+            return job, res, pulled, resize
 
         out: list[FloorCandidate] = []
         # Early stop is checked between fixed-size batches, never mid-batch, so which arrangements are solved
@@ -1286,11 +1392,15 @@ class LayoutGenerator:
         for (v, all_rooms, _access), *solved in results:
             self._check()
             res, pulled = solved[0], (solved[1] if len(solved) > 1 else None)
+            resize = solved[2] if len(solved) > 2 else None
             if res is None:
                 st.solver["SKIPPED_TIMEOUT"] += 1
                 continue
             st.solver[res.status] += 1
+            n0 = len(out)
             self._accept_one(v, all_rooms, res, level, n_floors, fixed, st, out, found, count=not v.alternative)
+            for fc in out[n0:]:
+                fc.resize, fc.all_rooms = resize, all_rooms
             if pulled is not None:
                 st.pulled += 1
                 self._accept_one(v, all_rooms, pulled, level, n_floors, fixed, st, out, found, count=False)
@@ -2140,6 +2250,7 @@ class LayoutGenerator:
             floors_req = {-1: below, **floors_req}
         self.progress("validating_candidates", {"combinations": len(combos)})
         out: list[Candidate] = []
+        chains: dict[int, list[FloorCandidate]] = {}
         required = {lvl: [r.id for r in rs if r.spec.required] for lvl, rs in floors_req.items()}
         for chain in combos:
             self._check()
@@ -2149,18 +2260,21 @@ class LayoutGenerator:
             # a passage laid as a strip along the living room, merged into it (planning/halls.py): taken only when the
             # whole building still passes every check and scores no lower for Vastu, so no plan is lost or made worse
             merged = self._strip_merged(chain, n_floors)
+            used = chain
             if merged is not None:
                 alt = self._built(merged, assumptions, required)
                 if alt is not None and (not prefs.vastu_enabled or _vastu_no_worse(alt[2], built[2])):
-                    built = alt
+                    built, used = alt, merged
             cand = assemble_candidate(*built, prefs, dropped)
+            chains[id(cand)] = used
             if any(fc.variant.family in DOOR_FAMILIES for fc in chain):
                 self._door_cands.append(cand)
             if any(fc.variant.turned_core for fc in chain):
                 self._turned_cands.append(cand)
             out.append(cand)
         self.progress("scoring", {"valid": len(out)})
-        return select_final(self._door_guard(out), self.s.max_candidates)
+        final = select_final(self._door_guard(out), self.s.max_candidates)
+        return [self._held(c, chains.get(id(c)), n_floors, assumptions, required, dropped) for c in final]
 
     def _is_door(self, c: Candidate) -> bool:
         """Whether the house is built on a stair-row-with-entry-lobby ground floor (topology "core-door")."""
