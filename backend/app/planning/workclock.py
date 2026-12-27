@@ -122,7 +122,9 @@ class WorkClock:
             return wall
         with self._lock:
             pool = self._pool_cpu
-        work = (self._main() - self._main0 + pool / self.overlap) * self.scale  # type: ignore[misc]
+        # (never ahead of the wall clock before the pace is applied: an idle machine searches exactly as long as on the
+        # wall clock, whatever the workers' real overlap; only time the search did not get is given back)
+        work = min(self._main() - self._main0 + pool / self.overlap, wall) * self.scale  # type: ignore[misc]
         return max(work, wall / WALL_SLACK)
 
     def now(self) -> float:

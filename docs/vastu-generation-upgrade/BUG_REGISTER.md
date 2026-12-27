@@ -603,7 +603,11 @@ Render runs one worker on a shared CPU with two plans at once, so it is exposed 
 thread, plus the pool workers' CPU time divided by their measured overlap, ~1.4 for two workers); every budget in
 `generator.py` and `apartment.py` reads it (33 places). Kept on the wall clock: the job's own end
 (`job_time_limit_seconds`; past it the clock reads infinity, and no deadline is set past it) and a backstop (the clock
-never reads less than a third of the wall time elapsed). Settings: `GENERATION_CLOCK=wall` restores the old behaviour;
+never reads less than a third of the wall time elapsed). The CPU reading is capped at the wall time before the pace
+is applied, so an idle machine searches exactly as long as before and only time the search did not get is given back.
+Without the cap, one GitHub CI run of four returned a smaller sized-house plan (`test_multistorey_door.py`); the
+likely cause, not proven, is solver threads overlapping more there than the 1.4 measured here, which runs the clock
+ahead of the wall. Settings: `GENERATION_CLOCK=wall` restores the old behaviour;
 `GENERATION_SPEED` scales CPU seconds for a host much faster or slower than the reference (default 1, exactly
 repeatable; 0 times a benchmark at start-up, which spreads about ±15% between processes). Without per-thread CPU clocks
 (Windows) it is the wall clock.
@@ -623,7 +627,12 @@ with six at once), so the CPU clock drifts ~10% and a plan this close to an edge
 (solver calls, layouts checked) would remove it; a first fit of such costs to the wall time was off by up to 5× per
 case, so it is not done yet.
 
-Tests: `app/tests/test_workclock.py` (7). Evidence: `evidence/product-fixes-11/`.
+Tests: `app/tests/test_workclock.py` (8). The busy-machine test compares the same house with and without the
+slowdown on one machine, since which plan an unslowed run reaches depends on the machine's own speed; it fails on the
+wall clock. The ground-floor time-share test (`test_campaign_v2_gaps.py`) now runs at a set half-speed pace: a
+machine twice as fast as this one finishes that ground floor inside its share (measured), so whether the share was
+used depended on the CI runner. Evidence: `evidence/product-fixes-11/` (measured before the wall-time cap, with one
+worker, where the CPU reading stays below the wall time anyway).
 
 **Found on the way:** while wrapping `run()`, a method name clash made it skip the side walkway, the "why no plan"
 explanation and the oversized-room trims; 7 tests caught it, fixed before any commit.

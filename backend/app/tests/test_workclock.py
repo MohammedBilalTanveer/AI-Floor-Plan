@@ -46,13 +46,28 @@ def test_pool_workers_count_divided_by_their_overlap():
     if not c.cpu:
         return
     work = c.pooled(_burn)
-    ts = [threading.Thread(target=work, args=(0.2,)) for _ in range(2)]
+    for _ in range(2):  # (one after the other, so the wall clock (0.4 s) is no cap)
+        t = threading.Thread(target=work, args=(0.2,))
+        t.start()
+        t.join()
+    # two workers' 0.4 s of CPU, counted as the work of 1.4 workers
+    assert abs(c.elapsed() - 0.4 / c.overlap * c.scale) < 0.08 * c.scale + 0.05
+
+
+def test_workers_side_by_side_never_run_the_clock_ahead_of_the_wall_clock():
+    """Two workers side by side: however much they overlap (the 1.4 assumed was measured on one machine; where the
+    solver's threads overlap more, the uncapped clock ran ahead of the wall), the clock reads at most the wall time, so an idle machine never searches
+    less than it did on the wall clock."""
+    c = wc.WorkClock(2)
+    if not c.cpu:
+        return
+    work = c.pooled(_burn)
+    ts = [threading.Thread(target=work, args=(0.3,)) for _ in range(2)]
     for t in ts:
         t.start()
     for t in ts:
         t.join()
-    # two workers side by side, 0.2 s each: 0.4 s of CPU, counted as the work of 1.4 workers
-    assert abs(c.elapsed() - 0.4 / c.overlap * c.scale) < 0.08 * c.scale + 0.05
+    assert c.elapsed() <= (time.monotonic() - c.wall0) * c.scale + 1e-6
 
 
 def test_the_jobs_own_end_stops_every_budget():
