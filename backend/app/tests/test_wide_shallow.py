@@ -112,7 +112,10 @@ def test_f021_a_76x23_ft_stilt_house_plans_on_its_first_search():
     steps: list[dict] = []
     out = LayoutGenerator(req, settings(), progress=lambda k, d: steps.append(d)).run()
     assert out.candidates, out.infeasibility
-    assert not [d for d in steps if "retry" in d]  # the first search, no retry
+    # the first search plans the house: houses scored before any retry (the retries may still run after it, looking for
+    # one that meets more Vastu anchors than the linear rows do: test_linear_houses_still_let_the_retries_run)
+    first_retry = next((i for i, d in enumerate(steps) if "retry" in d), len(steps))
+    assert any(d.get("valid") for d in steps[:first_retry])
     for c in out.candidates:
         assert c.validation.valid
         assert len([f for f in c.plan.floors if f.level >= 0]) == 3
@@ -144,3 +147,27 @@ def test_a_sized_try_whose_best_house_is_a_door_arrangement_still_searches_the_w
     out = gen._run()
     assert searched  # the whole plot was searched
     assert out.candidates[:2] == [door, usual]  # the held houses stand alone where it found nothing
+
+
+def test_linear_houses_still_let_the_retries_run():
+    """Campaign v4 Vastu drop: a 73 x 30 ft two-storey house, west road, planned at 57.9 Vastu (kitchen and master bedroom
+    exact) with the staircase inside the home, a retry. Once the linear rows of a wide, shallow floor (F-021) stacked an
+    upper floor, those houses (11.4, the master bedroom out of zone) ended the search and the retries never ran. Linear
+    houses that miss an anchor are now kept and the retries still run (one time limit for them), the best shown first."""
+    req = validate_requirements(RequirementsInput.model_validate({
+        "plot": {"width": 73, "length": 30, "unit": "ft", "facing": "west", "road_sides": ["west"]},
+        "building": {"floors": 2, "house_type": "independent", "parking": True, "parking_required": False,
+                     "lift": False, "stair_type": "internal"},
+        "floors": [{"level": 0, "rooms": TWO_BHK},
+                   {"level": 1, "rooms": [{"type": "family_lounge"},
+                                          {"type": "bedroom", "count": 2, "attached_bathroom": True}]}],
+        "preferences": {"vastu_enabled": True, "vastu_profile": "vastu-planwright-priority",
+                        "vastu_strength": "balanced"},
+        "confirmed_assumptions": ["provisional_footprint"]})).normalized
+    out = LayoutGenerator(req, settings()).run()
+    assert out.candidates, out.infeasibility
+    lead = out.candidates[0]
+    assert lead.validation.valid
+    assert lead.vastu.score >= 55.0, [(c.label, c.vastu.score) for c in out.candidates]
+    status = {a.anchor: a.status for a in lead.vastu.anchors.rooms}
+    assert status.get("kitchen") == "exact" and status.get("master_bedroom") == "exact", status

@@ -80,7 +80,16 @@ def _lead(pool: list[Candidate]) -> Candidate:
         return top
     high = top.vastu.strength == "high"
     tie, margin = (NEAR_TIE_HIGH, VASTU_TIE_MARGIN_HIGH) if high else (NEAR_TIE, VASTU_TIE_MARGIN)
-    close = [c for c in pool if top.score.total - c.score.total <= tie and c.vastu.score is not None]
+
+    def within(c: Candidate) -> bool:
+        # the tie widens with the Vastu lead: ``tie`` overall points for each ``margin`` Vastu points, up to
+        # NEAR_TIE_HIGH (a plan 1.5 points behind with 11.4 more Vastu, 98.8 against 87.4, used to lose on a 1-point tie)
+        gain = c.vastu.score - top.vastu.score
+        return top.score.total - c.score.total <= max(tie, min(NEAR_TIE_HIGH, tie * gain / margin))
+
+    close = [c for c in pool if c.vastu.score is not None and within(c)]
+    if not close:
+        return top
     best = max(close, key=lambda c: (c.vastu.score, c.score.total))
     return best if best.vastu.score - top.vastu.score >= margin else top
 
