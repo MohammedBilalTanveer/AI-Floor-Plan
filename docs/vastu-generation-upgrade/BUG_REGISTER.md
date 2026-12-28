@@ -424,6 +424,12 @@ have a kitchens-exact alternative, but it loses both master bedrooms, so it is n
 misses remain where the parking and entrance take the south-east road side. Evidence: `evidence/product-fixes-13/`.
 Tests: `app/tests/test_upper_loose.py`, `app/tests/test_multistorey_door.py`.
 
+**Full campaign v4 (all 14,319 cases, `5d14728`, against v3 at `a85bea7`):** kitchens exact 85.9% -> 86.8% of feasible,
+master bedrooms 88.8% -> 90.1%, entrances 82.4% -> 83.4%; on G+2 kitchens 60.3% -> 66.8%, on G+4 27.4% -> 43.2%. These
+numbers include PRs #9-#13 as well. One case dropped because of this change: 65x57 S flats per floor, 46.9 -> 20.6, the
+whole plot's plan ranked over the held sized house by anchor deviation cost (same 3 exact anchors). See
+`docs/full-test-campaign-v4/evidence/investigation.md`.
+
 **Found on the way: plan quality depends on machine speed.** The anchor-first stacking runs on time budgets (8% of the
 time limit, and a reserve before the deadline). On GitHub CI, and here with 6 runs at once, the 45×58 W two-storey house
 misses its south-west master bedroom on the **old code as well** (6 of 6 runs), while it is exact on an idle machine.
