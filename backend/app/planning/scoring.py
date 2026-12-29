@@ -1,6 +1,8 @@
 """Explainable soft-preference scoring for *valid* candidates only."""
 from __future__ import annotations
 
+from contextvars import ContextVar
+
 from app.domain.catalog import CATALOG, PRIORITY_WEIGHT
 from app.domain.findings import CandidateScore, ScoreComponent, ValidationReport, VastuReport
 from app.domain.metrics import LayoutMetrics
@@ -51,6 +53,9 @@ OVER_FACTOR = 0.75
 # a linear measure scored the two alike
 FAR_OVER_STEP = 2.0
 FAR_OVER_FACTOR = 2.0
+# (F-026) set while a stage that is not the final ranking scores plans (an apartment's flats, planned on their own before
+# the building is put together and scored as a whole): every score in it uses the linear room-size measure
+LINEAR_SIZES: ContextVar[bool] = ContextVar("linear_sizes", default=False)
 
 
 def area_fit(plan: BuildingPlan, far_surplus: bool = True) -> tuple[float, str]:
@@ -71,7 +76,8 @@ def area_fit(plan: BuildingPlan, far_surplus: bool = True) -> tuple[float, str]:
             d = max(0.0, a - t) if cat.category == "circulation" else abs(a - t)
             # the part of a room's surplus past FAR_OVER_STEP x its target (rooms only: passages and lobbies keep their
             # linear measure; the stretched-room step and the halls' caps see to them)
-            far = 0.0 if cat.category == "circulation" or not far_surplus else max(0.0, a - FAR_OVER_STEP * t)
+            far = (0.0 if cat.category == "circulation" or not far_surplus or LINEAR_SIZES.get()
+                   else max(0.0, a - FAR_OVER_STEP * t))
             near = 1.0 if cat.category == "circulation" else UNDER_FACTOR if a < t else OVER_FACTOR
             dev_sum += w * ((d - far) * near + far * FAR_OVER_FACTOR)
             # (the extra weight on far surplus counts in the base too, so one swollen room cannot pin the measure at 0)

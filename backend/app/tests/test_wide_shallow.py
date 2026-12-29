@@ -77,22 +77,28 @@ def test_f021_an_80x25_ft_stilt_house_with_a_lift_plans_its_home_in_two_rows_wit
     """Campaign v3: no plan (the first floor had no arrangement a 7.6 m deep floor could hold, and stretched its rooms
     past their proportions across the 24 m width). The home now stands in two rows beside the stair core, which sits on
     the stilt floor's, and the spare width is an open terrace, not stretched rooms."""
+    # (F-026: the relaxed pass now also runs after the linear rows, and its usual first floor leads, at 83.0 Vastu against
+    # 56.8; the linear plan with its open terrace is still among the options. Every option keeps sensible sizes and the
+    # stilt floor's core.)
     out = LayoutGenerator(_stilt_80x25(), settings()).run()
     assert out.candidates, out.infeasibility
-    best = out.candidates[0]
-    assert best.validation.valid
-    first = next(f for f in best.plan.floors if f.level == 1)
-    ground = next(f for f in best.plan.floors if f.level == 0)
-    by_type: dict[str, list] = {}
-    for r in first.rooms:
-        by_type.setdefault(r.type, []).append(r)
-    assert "terrace" in by_type and max(r.rect.w * r.rect.h for r in by_type["terrace"]) / 1e6 >= 30.0
-    for t in ("bathroom", "kitchen", "bedroom"):  # sensible sizes: nothing stretched to the floor's width
-        for r in by_type[t]:
-            assert r.rect.w * r.rect.h / 1e6 <= 2.5 * r.spec.target_area_m2, (t, r.rect)
-    for t in ("staircase", "lift"):  # the core stands where the stilt floor's does
-        up, down = by_type[t][0].rect, next(r for r in ground.rooms if r.type == t).rect
-        assert (round(up.x), round(up.y), round(up.w), round(up.h)) == (round(down.x), round(down.y), round(down.w), round(down.h))
+    terraced = False
+    for c in out.candidates:
+        assert c.validation.valid
+        first = next(f for f in c.plan.floors if f.level == 1)
+        ground = next(f for f in c.plan.floors if f.level == 0)
+        by_type: dict[str, list] = {}
+        for r in first.rooms:
+            by_type.setdefault(r.type, []).append(r)
+        terraced |= "terrace" in by_type and max(r.rect.w * r.rect.h for r in by_type["terrace"]) / 1e6 >= 30.0
+        for t in ("bathroom", "kitchen", "bedroom"):  # sensible sizes: nothing stretched to the floor's width
+            for r in by_type[t]:
+                assert r.rect.w * r.rect.h / 1e6 <= 2.5 * r.spec.target_area_m2, (c.label, t, r.rect)
+        for t in ("staircase", "lift"):  # the core stands where the stilt floor's does
+            up, down = by_type[t][0].rect, next(r for r in ground.rooms if r.type == t).rect
+            assert ((round(up.x), round(up.y), round(up.w), round(up.h))
+                    == (round(down.x), round(down.y), round(down.w), round(down.h)))
+    assert terraced, [c.label for c in out.candidates]
 
 
 def test_f021_a_76x23_ft_stilt_house_plans_on_its_first_search():
@@ -171,3 +177,44 @@ def test_linear_houses_still_let_the_retries_run():
     assert lead.vastu.score >= 55.0, [(c.label, c.vastu.score) for c in out.candidates]
     status = {a.anchor: a.status for a in lead.vastu.anchors.rooms}
     assert status.get("kitchen") == "exact" and status.get("master_bedroom") == "exact", status
+
+
+def test_linear_houses_get_the_relaxed_pass():
+    """Campaign v4 Vastu drop: a 54 x 27 ft stilt house with a lift, east road, planned at 82.1 Vastu with ordinary upper
+    floors and a wider passage (the relaxed pass). Once the linear rows (F-021) stacked its upper floors at strict sizes
+    (71.2), the relaxed pass never ran. Houses with a floor in the linear rows now get it, like the door and turned-stair
+    houses, and are kept beside what it finds."""
+    req = validate_requirements(RequirementsInput.model_validate({
+        "plot": {"width": 54, "length": 27, "unit": "ft", "facing": "east", "road_sides": ["east"]},
+        "building": {"floors": 3, "house_type": "stilt", "parking": True, "parking_required": True, "lift": True,
+                     "stair_type": "internal"},
+        "floors": [{"level": 0, "rooms": []}, {"level": 1, "rooms": TWO_BHK},
+                   {"level": 2, "rooms": [{"type": "family_lounge"},
+                                          {"type": "bedroom", "count": 2, "attached_bathroom": True}]}],
+        "preferences": {"vastu_enabled": True, "vastu_profile": "vastu-planwright-priority",
+                        "vastu_strength": "balanced"},
+        "confirmed_assumptions": ["provisional_footprint"]})).normalized
+    out = LayoutGenerator(req, settings()).run()
+    assert out.candidates, out.infeasibility
+    assert all(c.validation.valid for c in out.candidates)
+    assert out.candidates[0].vastu.score >= 78.0, [(c.label, c.vastu.score) for c in out.candidates]
+
+
+def test_relaxed_houses_after_the_linear_rows_still_let_the_retries_run():
+    """A 42 x 21 ft two-storey house, west road: its upper floor plans at usual sizes only in the linear rows (37.5), the
+    relaxed pass plans it the usual way (44.9), and the staircase inside the home, a retry, plans 60.3. The relaxed pass's
+    houses no longer end the search on their own when the first pass planned only linear houses."""
+    req = validate_requirements(RequirementsInput.model_validate({
+        "plot": {"width": 42, "length": 21, "unit": "ft", "facing": "west", "road_sides": ["west"]},
+        "building": {"floors": 2, "house_type": "independent", "parking": True, "parking_required": False,
+                     "lift": False, "stair_type": "internal"},
+        "floors": [{"level": 0, "rooms": TWO_BHK},
+                   {"level": 1, "rooms": [{"type": "family_lounge"},
+                                          {"type": "bedroom", "count": 2, "attached_bathroom": True}]}],
+        "preferences": {"vastu_enabled": True, "vastu_profile": "vastu-planwright-priority",
+                        "vastu_strength": "balanced"},
+        "confirmed_assumptions": ["provisional_footprint"]})).normalized
+    out = LayoutGenerator(req, settings()).run()
+    assert out.candidates, out.infeasibility
+    assert all(c.validation.valid for c in out.candidates)
+    assert out.candidates[0].vastu.score >= 55.0, [(c.label, c.vastu.score) for c in out.candidates]

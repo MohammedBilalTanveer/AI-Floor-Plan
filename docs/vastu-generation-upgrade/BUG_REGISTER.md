@@ -31,7 +31,7 @@ Evidence files are in `evidence/`.
 | F-024 | Medium | **Fixed** | A big plot is first planned as a house sized to its rooms. If that try's best house was a door arrangement but a weaker usual house also planned, the whole plot was never searched (60×40 G+3, lift, ground-level basement parking: Vastu 62.2 instead of 84–85). Seen on Python 3.13; Render and CI run 3.12, which took the other path. |
 | F-022 | Medium | **Fixed (baths, kitchens, pooja rooms, lobbies); stores partly; partly open** | Spare floor area piled into service rooms (1.9 × 5.2 m baths, a 37 m² kitchen, 4.8 × 2.3 m pooja rooms, 4.8 × 3.4 m lobbies, 3 × 5.6 m stores). Such a room is cut back to a usual size; the rest joins a room beside it or becomes a store, kept only where the plan stays valid and no worse. Samples: baths/kitchens 58 → 9 of 48 plans; pooja rooms 10 → 1 and lobbies 3 → 1 of 60 plans; stores 15 → 14 of 60 plans (product-fixes-6); then, sizing an option's oversized store again held to 2× its target, 21 → 17 oversized stores over every option of 59 plans, no Vastu score or key placement worse and one option 0.1 lower overall (product-fixes-12). The rest are wedged by the layout. |
 | F-023 | Medium | **Mostly fixed (product-fixes-7, product-fixes-9); open on floors with storeys above** | Spare floor area piled into one hall (a 19'5" × 44'4" dining room beside 9 × 13 ft bedrooms, 40 × 60 ft). Surplus past 2× a room's size now weighs more (product-fixes-7), and a hall over 2.5× its size is cut back: the rest joins a bedroom or study beside it, or, on a top floor, becomes an open court with a gallery along one or both sides (product-fixes-9). 60 plans: halls over 4× 27 → 10, over 3× 51 → 26, no plan lost, Vastu of all options 65.1 → 65.2, overall score 75.9 → 76.4. |
-| F-026 | High | **Partly fixed (product-fixes-14, -15)** | Campaign v4: 150 cases scored 5+ Vastu points lower than in v3. Five causes fixed (the ranking tie, the wide-plot fallbacks in two steps, the looser upper-floor retry's timing, the room-size measure in the floor search); on a same-machine rerun of the 150 the mean rose 64.1 -> 67.8 and the cases within 5 points of v3 went 20 -> 70, with 0 plans lost and no change on 300 random cases. Not fixed: 80 still 5+ lower: 59 offer the v3-quality plan but rank another first by the ranking rules, 21 multi-storey plans are not found (see the entry). |
+| F-026 | High | **Partly fixed (product-fixes-14, -15, -16)** | Campaign v4: 150 cases scored 5+ Vastu points lower than in v3. Fixed in three rounds (ranking tie, wide-plot fallbacks, upper-floor retry timing, room-size measure in the search, the door guard and apartment flats on the linear measure, the relaxed pass after linear rows). Of the 15 multi-storey plans "not found" after round 2: 5 recovered, 3 are not lower when run alone on the same machine, 4 now lead with a plan meeting more critical anchors, 3 still lower (70 x 21 W, 75 x 23 S and 77 x 22 W triplex). Cost: wide stilt plots take about twice as long (median 85 -> 163 s, slowest 284 s). |
 
 ## F-003 – identical twin with a lift (fixed)
 
@@ -1161,6 +1161,43 @@ first-option Vastu 71.65 -> 71.79; no plan lost.
   ones; not traced further.
 - *Load:* five 40 x 60 ft north stilt buildings reach an 80+ plan only when the machine is slow (about 100 s); alone,
   old and new code both stop at about 44 s with 72-73 (F-025).
+
+### Round 3 (product-fixes-16): the 15 multi-storey plans not found
+
+Each of the 15 was traced on main and on the engine before F-023 (`573825a` worktree). Evidence:
+`evidence/product-fixes-16/isolated_reruns.txt`.
+
+1. *Door guard on the heavier measure* (`generator._door_guard`): the stair-row-with-entry-lobby houses are kept only
+   within DOOR_TOTAL_SLACK (1 point) of the best usual house's overall score, compared before the trims cut swollen rooms
+   back. With F-023's measure, a door house with 13 more Vastu was 1.4 points behind. The guard now compares with the
+   linear measure. 30 x 50 ft north, basement store: 77.8 -> 89.2.
+2. *Apartment flats on the heavier measure* (`apartment._solve_class`, `scoring.LINEAR_SIZES`): each flat is planned on
+   its own and its layouts ranked before the building is put together. The flats are now ranked with the linear
+   measure; the building is scored as a whole with the final one. 78 x 55 ft east: 61.9 -> 69.3; 70 x 59 ft east: 62.2 ->
+   69.5.
+3. *Linear houses get the relaxed pass* (`generator._run_house`): a first pass whose houses all have a floor in the
+   linear rows (F-021) now also gets the relaxed pass (a larger lobby, a wider passage), as door and turned-stair houses
+   do. Its houses never end the search on their own either, since the usual search failed on that floor at usual sizes
+   (42 x 21 ft west: the relaxed pass's 44.9 would otherwise stop the retry that plans 60.3). 54 x 27 ft east stilt 71.2
+   -> 83.5, 79 x 25 ft north stilt 50.9 -> 68.9, 79 x 32 ft west stilt 6.4 -> 63.2.
+
+**Measured.** 450 cases (4 at a time; `set450_round3a_*`, before the relaxed-after-linear rule): the 150 drops' mean
+Vastu 67.75 -> 68.90, within 5 points of v3 70 -> 78, the 43 multi-storey drops within 5 of v3 18 -> 24, exact anchors
+309 -> 312, 0 plans lost. 300 random: 0 lost, 4 changed; the 4 drops there were rerun alone and are the same on both
+versions (load). The 35 wide multi-storey cases of the 450 on the final code (`wide35_final.jsonl`): 0 lost, none 3+
+lower, 7 higher, mean 49.2 -> 54.1; **median time 85 -> 163 s, slowest 284 s** against the 300 s limit.
+
+**Not fixed.**
+
+- *Anchor ranking (4):* 64 x 29 E stilt builds an 84.8 plan, ranked below 73.1 for missing one more critical anchor; 60 x
+  23 W, 74 x 34 N triplex and 79 x 24 W now lead with plans meeting all three critical anchors, where v3's higher-Vastu
+  plans missed one. These follow the documented ranking.
+- *Still lower (3):* 70 x 21 W (37.4 vs 43.4, same anchors), 75 x 23 S triplex (27.2 vs 52.4) and 77 x 22 W triplex (46.6
+  vs 48.2). v3 planned their first floor the usual way at a later staircase position; the linear rows now take that
+  floor after LINEAR_FIRST_AFTER (2) failed positions. Never switching to the linear rows first restores 75 x 23 S (53.5),
+  but at 297 s, and undoes F-021's time saving, so it was not kept.
+- *Time:* the relaxed pass doubles the search on wide stilt plots. Bounding it (for example, only the floors the linear
+  rows took) is the next step.
 
 ## Not changed, by design
 

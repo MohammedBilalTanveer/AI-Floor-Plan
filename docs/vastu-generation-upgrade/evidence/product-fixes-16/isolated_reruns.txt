@@ -1,0 +1,17 @@
+Cases that looked lower in the 4-at-a-time 450 run (round 3a), rerun alone on main (64c8258) and on this branch.
+Alone, three of them are the same on both: the 450-run drops were machine load (F-025).
+
+case                                   main (64c8258)   this branch
+63x50 E triplex                        87.3 (126 s)     87.3 (124 s)
+72x49 E triplex                        83.4 (111 s)     83.4 (111 s)
+60x40 N stilt G+1 (r55)                71.5 (61 s)      71.5 (62 s)
+42x21 W two storeys                    60.3 (66 s)      44.9 (28 s)   <- real; fixed by the relaxed-after-linear rule: 60.3 (66 s)
+
+Where the 15 "not found" plans stand, alone on this machine (v3 here = a85bea7 run alone):
+- fixed (search):  30x50 N basement store 77.8 -> 89.2; 70x59 E apartment 62.2 -> 69.5; 78x55 E apartment 61.9 -> 69.3;
+                   54x27 E stilt 71.2 -> 83.5; 79x25 N stilt 50.9 -> 68.9
+- not lower here:  64x52 N (64.9 = v3 here), 39x41 N triplex (50.4 = v3 here), 42x21 W (60.3, above v3's 42.5)
+- anchor ranking:  64x29 E stilt (an 84.8 plan is built but misses one more critical anchor than the 73.1 lead),
+                   60x23 W duplex (42.0, all three anchors exact; v3's 47.6 missed one), 74x34 N triplex (57.2, all
+                   three exact; v3's 65.7 missed one), 79x24 W duplex (a plan with all three exact; v3's 45.3 missed one)
+- still lower:     70x21 W (37.4 vs 43.4, same anchors), 75x23 S triplex (27.2 vs 52.4), 77x22 W triplex (46.6 vs 48.2)

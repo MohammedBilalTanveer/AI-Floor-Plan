@@ -31,6 +31,7 @@ from app.domain.plan import ApartmentFlat, ApartmentSummary, BuildingPlan, Floor
 from app.domain.units import format_area, format_length_with_unit
 from app.planning.assemble import build_floor
 from app.planning.selection import assemble_candidate, select_final
+from app.planning.scoring import LINEAR_SIZES
 from app.planning.topology import snapshot
 from app.planning.openings import MAIN_DOOR_CORNER_GAP_MM
 from app.rules.vastu import door_spot, entrance_grade, evaluate_vastu, load_profile
@@ -306,7 +307,13 @@ class ApartmentPlanner:
             left = end - gen.clock.now()
             settings = gen.s.model_copy(update={"generation_timeout_seconds": max(5.0, left / (len(tries) - i)),
                                                 "max_candidates": SUB_CANDIDATES})
-            out = LayoutGenerator(sub, settings, gen.cancel, gen.progress, context=ctx).run()
+            # (F-026) the flats are ranked on the linear room-size measure: the building they make is scored as a whole
+            # after, and the heavier measure here dropped the flat layout of a 69.3-Vastu building (78 x 55 ft: 61.9)
+            token = LINEAR_SIZES.set(True)
+            try:
+                out = LayoutGenerator(sub, settings, gen.cancel, gen.progress, context=ctx).run()
+            finally:
+                LINEAR_SIZES.reset(token)
             for st in out.stats.get("floors", {}).values():
                 for k in ("trees", "valid_floor_layouts", "seconds"):
                     self.searched[k] = self.searched.get(k, 0) + st.get(k, 0)

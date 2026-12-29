@@ -1,0 +1,27 @@
+== 150 drop cases 150
+ plans: before 150 now 150
+ lost [] gained 0
+ mean vastu before 67.75 now 68.90
+ exact anchors before 309 now 312
+ up5+ 13 down5+ 2 changed 21
+ anchors fewer 1 more 4
+ time total 5672 -> 7576 s, median 13.1 -> 18.1, p95 148.7 -> 214.6
+ within 5 of v3: before 70 now 78
+   worst -17.8 A2-DIMX-P-42x21-W-IND-G+1-L0-PK10-B0-SB-UNK-VPP-2BHK_U-LOUNGE2
+   worst -15.0 B-PW-P-60x40-N-STL-G+1-L1-PK11-B0-SB-UNK-VPP-STILT-EMPTY_3BHK-r55
+   worst -4.8 A2-DIMX-P-63x52-W-APT-G+3-U2-LA-PKA-B0-SB-UNK-VPP-2BHK
+   worst -2.2 B-BSMT-P-40x60-E-TRI-G+2-L1-PKA-BBS[BSMT-STORE2]-SB-UNK-VB-3BHK_U-LOUN
+   worst -1.3 A2-DIMX-P-79x24-W-DUP-G+1-L0-PK10-B0-SB-UNK-VPP-2BHK_U-LOUNGE2
+== 300 random cases 300
+ plans: before 300 now 300
+ lost [] gained 0
+ mean vastu before 75.12 now 74.84
+ exact anchors before 703 now 698
+ up5+ 0 down5+ 2 changed 4
+ anchors fewer 2 more 1
+ time total 4108 -> 4506 s, median 9.2 -> 10.0, p95 46.2 -> 44.5
+   worst -44.8 A2-DIMX-P-63x50-E-TRI-G+2-L0-PK00-B0-SB-UNK-VPP-3BHK_U-LOUNGE2_U-1BED
+   worst -40.9 A2-DIMX-P-72x49-E-TRI-G+2-L0-PK00-B0-SB-UNK-VPP-3BHK_U-LOUNGE2_U-1BED
+   worst -0.5 B-LP-P-80x60-S-APT-G+3-U2-LA-PKA-B0-SB-UNK-VB-2BHK
+   worst 0.0 A1-DIM-P-20x30-E-IND-G-L0-PK00-B0-SB-UNK-VPP-2BHK
+   worst 0.0 A1-DIM-P-20x31-N-IND-G-L0-PK00-B0-SB-UNK-VPP-2BHK

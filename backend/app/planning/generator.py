@@ -2080,12 +2080,20 @@ class LayoutGenerator:
             self._check()
             candidates = self._attempt(floors_req, dropped)
             if held:  # the door arrangements of the first pass, back beside what the relaxed pass found
+                if candidates and all(c.id in self._linear_ids for c in held):
+                    # (F-026) a floor the usual search planned only in the linear rows at usual sizes: the relaxed pass's
+                    # houses, with a larger lobby or a wider passage, never end the search on their own either; the
+                    # retries found better ones (42 x 21 ft, west road: 44.9 relaxed, 60.3 with the staircase inside)
+                    self._linear_ids |= {c.id for c in candidates}
                 candidates = select_final(self._door_guard(candidates + held), self.s.max_candidates) if candidates else held
                 held = []
             if (self.strict_caps and self._ground_ok
-                    and all(self._is_door(c) or any(c is t for t in self._turned_cands) for c in candidates)):
+                    and all(self._is_door(c) or any(c is t for t in self._turned_cands) or c.id in self._linear_ids
+                            for c in candidates)):
                 # (the door arrangements come on top of the usual ones: they never stand in for them; nor do the houses
-                # with a stair core turned on a shallow floor, which the relaxed pass may still plan the usual way)
+                # with a stair core turned on a shallow floor, or with a floor in the linear rows, which the relaxed pass
+                # may still plan the usual way: F-026, 54 x 27 ft east, stilt + lift, 71.2 on the linear rows, 82.1 with a
+                # wider passage)
                 held = candidates
                 self.strict_caps = False  # same program again, allowing a larger lobby / wider passage
                 self.progress("generating_candidates", {"retry": "relaxed circulation"})
@@ -2380,8 +2388,17 @@ class LayoutGenerator:
         rest = [c for c in out if not self._is_door(c)]
         if not door or not rest:
             return out
-        vastu, total = max(c.vastu.score for c in rest), max(c.score.total for c in rest)
-        return rest + [c for c in door if c.vastu.score >= vastu and c.score.total >= total - DOOR_TOTAL_SLACK]
+        # (F-026) overall scores on the linear room-size measure: this runs before the trims cut swollen rooms back, and the
+        # heavier measure for them (F-023) dropped a door house 1.4 points behind with 13 more Vastu (30 x 50 ft, north
+        # road, basement store: 89.2 -> 77.8)
+        totals = {id(c): self._linear_total(c) for c in out}
+        vastu, total = max(c.vastu.score for c in rest), max(totals[id(c)] for c in rest)
+        return rest + [c for c in door if c.vastu.score >= vastu and totals[id(c)] >= total - DOOR_TOTAL_SLACK]
+
+    def _linear_total(self, c: Candidate) -> float:
+        """``c``'s overall score with the linear room-size measure (scoring.area_fit, far_surplus=False)."""
+        return score_candidate(c.plan, c.validation, c.vastu, self.req.preferences, metrics=c.metrics,
+                               analyses=False, far_surplus=False).total
 
     def _built(self, chain: list[FloorCandidate], assumptions, required):
         """(plan, validation report, Vastu report) for one stack of floor layouts, or None when the building fails."""
