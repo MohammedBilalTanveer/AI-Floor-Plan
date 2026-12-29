@@ -142,7 +142,14 @@ UPPER_ENOUGH = 24
 # share of the time limit (never past the job's end): they planned such houses before the linear rows existed (73 x 30
 # ft, two storeys: 57.9 Vastu against 11.4), and took that long to (90-290 s); a quarter of it found none of them
 LINEAR_FALLBACK_SHARE = 1.0
+# (F-027) ... and the whole plot's search with those retries ends this share of the time limit after it began: where the
+# search itself took its whole limit (58 x 25, 74 x 24, 79 x 25 ft stilt houses) a further full limit of retries found
+# nothing better, while where they did (79 x 32, 78 x 29 ft stilt, 73 x 30 ft) the search had ended early
+LINEAR_TOTAL_SHARE = 1.6
 MIN_LINEAR_RETRY_S = 10.0  # a retry after linear houses runs only with at least this much time left
+USUAL_AFTER_LINEAR_MAX = 3  # (F-027) times in a row the usual search may fail where the linear rows went first and found
+# nothing, before a wide, shallow upper floor stops trying it there (it planned 3 of 558 such stair positions on the 35 wide
+# multi-storey benchmark cases, none of them over a stilt floor, at about 1.3 s for each failure)
 LINEAR_FIRST_AFTER = 2  # stair positions a wide, shallow upper floor's usual search may fail round before the linear rows go first (F-021)
 WIDE_SEARCH_FACTOR = 4
 WIDE_SEARCH_TREES_MAX = 960
@@ -705,6 +712,7 @@ class LayoutGenerator:
         self._ground_ok = False  # the ground floor had layouts (so a relaxed retry of the upper floors can help)
         self._ground_cache: dict[tuple, list[FloorCandidate]] = {}
         self._core_margin = False  # the retry sizing a shared floor's stair core for the walls upstairs (_run_house)
+        self._usual_after_linear: dict[int, int] = {}  # (F-027) the usual search's failures in a row after the linear rows
         self._usual_found: set[int] = set()  # upper floors whose usual search planned round some stair position
         self._usual_failed: dict[int, int] = {}  # upper floors whose usual search found nothing, per level (F-021)
         self._turn_cores = False  # the last retry, with the stair core also turned on a shallow floor (_turned_search)
@@ -1075,14 +1083,15 @@ class LayoutGenerator:
                     enough: int | None = None, ground_room_caps: bool | str = True,
                     contain: dict[str, tuple[int, int, int, int]] | None = None,
                     ground_core: bool = False, only: list[LayoutVariant] | None = None,
-                    beside_lobby: bool = False, linear: bool = False) -> list[FloorCandidate]:
+                    beside_lobby: bool = False, linear: bool = False, after_linear: bool = False) -> list[FloorCandidate]:
         """Size every candidate topology of one floor. With ``enough``, stop solving new topologies once
         that many valid floor layouts exist (arrangements are interleaved across families, so the
         early ones are already diverse). ``only``: these arrangements instead of the enumerated ones
         (the Vastu ceiling check, planning/ceiling.py). ``beside_lobby``: a staircase may run front to back beside its
         lobby (the floors over a stilt floor's door arrangement). ``linear``: only the linear rows of a wide, shallow
-        upper floor (topology._linear_family), tried by this method itself when no usual arrangement sizes (F-021)."""
-        if (not linear and self._linear_ok(level, only) and self._usual_failed.get(level, 0) >= LINEAR_FIRST_AFTER
+        upper floor (topology._linear_family), tried by this method itself when no usual arrangement sizes (F-021).
+        ``after_linear``: the usual search where the linear rows went first and found nothing (no linear rows again)."""
+        if (not linear and not after_linear and self._linear_ok(level, only) and self._usual_failed.get(level, 0) >= LINEAR_FIRST_AFTER
                 and level not in self._usual_found and self.clock.now() < self.deadline):
             # the usual arrangements of this wide, shallow floor already failed round LINEAR_FIRST_AFTER stair positions
             # and planned round none:
@@ -1092,6 +1101,14 @@ class LayoutGenerator:
                                    contain=contain, ground_core=ground_core, beside_lobby=beside_lobby, linear=True)
             if got:
                 return got
+            # (F-027) the usual search here once more, unless it has failed USUAL_AFTER_LINEAR_MAX times in a row after the
+            # linear rows on this floor: a failed search costs about 1.3 s, and over a stilt floor it never planned
+            if self._usual_after_linear.get(level, 0) >= USUAL_AFTER_LINEAR_MAX:
+                return []
+            out = self.solve_floor(level, rooms, n_floors, fixed, enough, ground_room_caps=ground_room_caps,
+                                   contain=contain, ground_core=ground_core, beside_lobby=beside_lobby, after_linear=True)
+            self._usual_after_linear[level] = 0 if out else self._usual_after_linear.get(level, 0) + 1
+            return out
         t0 = time.perf_counter()
         st = self.stats.setdefault(level, FloorStats(level))
         # without mirroring after solving, both orientations are searched as separate arrangements
@@ -1281,7 +1298,7 @@ class LayoutGenerator:
             return got
         if out and not linear and level > 0:
             self._usual_found.add(level)
-        if not out and not linear and self._linear_ok(level, only) and self.clock.now() < self.deadline:
+        if not out and not linear and not after_linear and self._linear_ok(level, only) and self.clock.now() < self.deadline:
             # no usual arrangement of a wide, shallow upper floor sizes: its home in two rows beside the stair core
             # (topology._linear_family), so a floor that plans today never sees them (F-021)
             self._usual_failed[level] = self._usual_failed.get(level, 0) + 1
@@ -1824,6 +1841,7 @@ class LayoutGenerator:
             from app.planning.apartment import ApartmentPlanner
 
             return self._with_held(ApartmentPlanner(self).run(), held)
+        house_start = self.clock.now()
         out = self._run_house()
         for c in out.candidates:
             c.trace = explain(c, self.explored)
@@ -1838,7 +1856,9 @@ class LayoutGenerator:
             # only houses whose upper floor stacked with the linear rows of a wide, shallow floor: held the same way, the
             # retries running with one time limit (F-021, F-026)
             anchored, out = out.candidates, self._without_candidates(out)
-            self.deadline = self.clock.now() + LINEAR_FALLBACK_SHARE * self.s.generation_timeout_seconds
+            limit = self.s.generation_timeout_seconds
+            self.deadline = max(min(self.clock.now() + LINEAR_FALLBACK_SHARE * limit, house_start + LINEAR_TOTAL_SHARE * limit),
+                                self.clock.now() + MIN_LINEAR_RETRY_S)
         if out.candidates or not self._fallbacks or self.free_place:
             return out
         return self._with_anchored(self._fallback_chain(out), anchored)

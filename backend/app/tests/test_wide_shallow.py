@@ -218,3 +218,27 @@ def test_relaxed_houses_after_the_linear_rows_still_let_the_retries_run():
     assert out.candidates, out.infeasibility
     assert all(c.validation.valid for c in out.candidates)
     assert out.candidates[0].vastu.score >= 55.0, [(c.label, c.vastu.score) for c in out.candidates]
+
+
+def test_the_usual_search_after_the_linear_rows_stops_after_repeated_failures(monkeypatch):
+    """F-027: where the linear rows of a wide, shallow upper floor went first and found nothing, the usual search ran
+    again at every stair position (558 times over the 35 wide benchmark cases, 3 successes, none over a stilt floor, about
+    1.3 s each). It now stops on a floor after USUAL_AFTER_LINEAR_MAX failures in a row; a success resets the count."""
+    runs: dict[tuple[int, int], list[bool]] = {}
+    real = LayoutGenerator.solve_floor
+
+    def spy(self, level, *a, **k):
+        out = real(self, level, *a, **k)
+        if k.get("after_linear"):
+            runs.setdefault((id(self), level), []).append(bool(out))
+        return out
+
+    monkeypatch.setattr(LayoutGenerator, "solve_floor", spy)
+    out = LayoutGenerator(_stilt_80x25(), settings()).run()
+    assert out.candidates, out.infeasibility
+    assert runs  # the case reaches the usual search after the linear rows
+    for seq in runs.values():
+        streak = 0
+        for ok in seq:
+            streak = 0 if ok else streak + 1
+            assert streak <= G.USUAL_AFTER_LINEAR_MAX, seq

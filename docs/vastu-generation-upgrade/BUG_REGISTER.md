@@ -32,6 +32,7 @@ Evidence files are in `evidence/`.
 | F-022 | Medium | **Fixed (baths, kitchens, pooja rooms, lobbies); stores partly; partly open** | Spare floor area piled into service rooms (1.9 × 5.2 m baths, a 37 m² kitchen, 4.8 × 2.3 m pooja rooms, 4.8 × 3.4 m lobbies, 3 × 5.6 m stores). Such a room is cut back to a usual size; the rest joins a room beside it or becomes a store, kept only where the plan stays valid and no worse. Samples: baths/kitchens 58 → 9 of 48 plans; pooja rooms 10 → 1 and lobbies 3 → 1 of 60 plans; stores 15 → 14 of 60 plans (product-fixes-6); then, sizing an option's oversized store again held to 2× its target, 21 → 17 oversized stores over every option of 59 plans, no Vastu score or key placement worse and one option 0.1 lower overall (product-fixes-12). The rest are wedged by the layout. |
 | F-023 | Medium | **Mostly fixed (product-fixes-7, product-fixes-9); open on floors with storeys above** | Spare floor area piled into one hall (a 19'5" × 44'4" dining room beside 9 × 13 ft bedrooms, 40 × 60 ft). Surplus past 2× a room's size now weighs more (product-fixes-7), and a hall over 2.5× its size is cut back: the rest joins a bedroom or study beside it, or, on a top floor, becomes an open court with a gallery along one or both sides (product-fixes-9). 60 plans: halls over 4× 27 → 10, over 3× 51 → 26, no plan lost, Vastu of all options 65.1 → 65.2, overall score 75.9 → 76.4. |
 | F-026 | High | **Partly fixed (product-fixes-14, -15, -16)** | Campaign v4: 150 cases scored 5+ Vastu points lower than in v3. Fixed in three rounds (ranking tie, wide-plot fallbacks, upper-floor retry timing, room-size measure in the search, the door guard and apartment flats on the linear measure, the relaxed pass after linear rows). Of the 15 multi-storey plans "not found" after round 2: 5 recovered, 3 are not lower when run alone on the same machine, 4 now lead with a plan meeting more critical anchors, 3 still lower (70 x 21 W, 75 x 23 S and 77 x 22 W triplex). Cost: wide stilt plots take about twice as long (median 85 -> 163 s, slowest 284 s). |
+| F-027 | Medium | **Partly fixed (product-fixes-17)** | Wide stilt plots took about twice as long after F-026 round 3 (median 85 -> 163 s on the 35 wide multi-storey benchmark cases, slowest 284 s). Two causes cut: the usual search repeated after the linear rows found nothing (558 runs, 3 successes), and the whole plot's search plus its retries running a full time limit each. On the 35 cases the median is now 122 s and no plan was lost; the slowest is still about 290 s, because the search runs until its deadline. |
 
 ## F-003 – identical twin with a lift (fixed)
 
@@ -1198,6 +1199,46 @@ lower, 7 higher, mean 49.2 -> 54.1; **median time 85 -> 163 s, slowest 284 s** a
   but at 297 s, and undoes F-021's time saving, so it was not kept.
 - *Time:* the relaxed pass doubles the search on wide stilt plots. Bounding it (for example, only the floors the linear
   rows took) is the next step.
+
+## F-027: wide stilt plots slow (after F-026 round 3)
+
+**Measured first** (`evidence/product-fixes-17/`): each wide stilt case runs the whole plot's search (a first pass and a
+relaxed pass, 50-70 s each), then up to three retries, each doing both passes again, until the deadline. Two parts did no
+useful work:
+
+1. *The usual search after the linear rows found nothing* (`generator.solve_floor`). Once a wide, shallow upper floor's
+   usual search has failed at LINEAR_FIRST_AFTER stair positions, the linear rows go first; where they find nothing, the
+   usual search ran again, then the linear rows a second time. Over the 35 wide multi-storey benchmark cases that usual
+   search ran 558 times and planned 3 (42 x 21 W, 66 x 23 E, 53 x 20 E, none over a stilt floor), about 1.3 s for each
+   failure, 30-70 s on each wide stilt case. It now stops on a floor after USUAL_AFTER_LINEAR_MAX (3) failures in a row (a
+   success resets the count), and the linear rows are not searched twice at one stair position.
+2. *Retries after a full search* (`generator._run`). When the whole plot planned only linear houses, the retries got a
+   further full time limit. Where the search itself had used its whole limit (51 x 25 N, 58 x 25 W, 74 x 24 S, 79 x 25 N
+   stilt) those retries found nothing better. The search and its retries now end LINEAR_TOTAL_SHARE (1.6) time limits
+   after the whole plot's search began, still at least MIN_LINEAR_RETRY_S. Where retries helped (79 x 32 W, 78 x 29 W,
+   73 x 30 W) the search ended early and they keep their time.
+
+**Results**, 35 wide multi-storey cases, 4 at a time, against product-fixes-16:
+
+| | product-fixes-16 | Change 1 | Changes 1 + 2 |
+|---|---:|---:|---:|
+| Plans lost | – | 0 | 0 |
+| Mean Vastu | 54.05 | 54.53 | 53.83 |
+| Total time | 4,711 s | 4,522 s | 4,141 s |
+| Median / P90 / max | 163 / 245 / 284 s | 132 / 236 / 289 s | 122 / 225 / 287 s |
+
+Every case that moved 5+ points in the 4-at-a-time runs was rerun alone:
+
+- 78 x 29 W stilt: 55.2 on both versions (product-fixes-16 also gave 63.5 in an earlier lone run; the result depends on
+  where its last retry stands at the deadline). Change 1: 240 -> 221 s.
+- 79 x 32 W stilt: 55.9 on both versions.
+- 59 x 28 W stilt: 61.4 with and without change 2.
+- Change 2 alone, on the four cases it applies to: 51 x 25 N 65.2 (134 s), 79 x 25 N 68.9 (185 s), 74 x 24 S 39.3 (194 s),
+  58 x 25 W 18.2 (193 s); product-fixes-16 gave 65.2, 68.9, 25.5 and 16.3 at 193-246 s.
+
+**Not fixed.** The slowest wide cases still take 220-290 s: the search uses the time it is given. A pass over a wide stilt
+floor is 50-70 s, about half of it stacking the upper floor on each of the 10-28 layouts the linear rows return.
+Limiting that, or giving each retry its own share, would cut further, at some risk to the plans these retries find.
 
 ## Not changed, by design
 
