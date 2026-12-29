@@ -35,3 +35,25 @@ def test_a_close_plan_with_far_better_vastu_leads():
     assert lead.vastu.score >= 98.0, [(c.label, c.vastu.score, c.score.total) for c in cands]
     assert max(c.score.total for c in cands if c.group == "main") - lead.score.total <= NEAR_TIE_HIGH
 
+
+
+def test_floors_are_ranked_without_the_swollen_room_weight():
+    """F-026: weighing a swollen room's surplus more (F-023) when the search ranks single floors dropped good-Vastu
+    layouts before any plan was assembled (43 x 31 ft, two storeys, south road: 46.6 -> 23.8). The search ranks floors
+    with the linear measure; the final ranking keeps the heavier one."""
+    from app.planning.scoring import area_fit
+    from app.schemas.requirements import RequirementsInput as R
+
+    req = validate_requirements(R.model_validate({
+        "plot": {"width": 43, "length": 31, "unit": "ft", "facing": "south", "road_sides": ["south"]},
+        "building": {"floors": 2, "house_type": "independent", "parking": True, "parking_required": False,
+                     "lift": False, "stair_type": "internal"},
+        "floors": [{"level": 0, "rooms": TWO_BHK},
+                   {"level": 1, "rooms": [{"type": "family_lounge"},
+                                          {"type": "bedroom", "count": 2, "attached_bathroom": True}]}],
+        "preferences": PRIORITY, "confirmed_assumptions": ["provisional_footprint"]})).normalized
+    cands = LayoutGenerator(req, settings()).run().candidates
+    assert cands and cands[0].validation.valid
+    assert cands[0].vastu.score >= 45.0, [(c.label, c.vastu.score) for c in cands]
+    plan = cands[0].plan
+    assert area_fit(plan)[0] <= area_fit(plan, far_surplus=False)[0]  # the final measure is the heavier one

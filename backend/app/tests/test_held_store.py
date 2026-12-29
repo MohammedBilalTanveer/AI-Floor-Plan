@@ -53,7 +53,9 @@ def test_the_40x60_east_house_keeps_its_options_and_its_first_has_a_usual_store(
     after = LayoutGenerator(req, settings()).run().candidates
     assert len(after) == len(before) and [c.label for c in after] == [c.label for c in before]
     assert all(c.validation.valid for c in after)
-    assert any(a > STORE_HELD_OVER * 3.0 for a in _stores(before[0]))  # the store it was
+    # (F-026: since the search ranks floors with the linear room-size measure, this house's first option is a better plan,
+    # Vastu 84.8 -> 93.6, whose store is already a usual size, so the step may have nothing to cut back; where it does,
+    # the first option's store ends a usual size, as it must either way)
     assert all(a <= STORE_HELD_OVER * 3.0 for a in _stores(after[0]))
     assert after[0].vastu.score >= before[0].vastu.score
     assert after[0].score.total >= before[0].score.total

@@ -53,9 +53,10 @@ FAR_OVER_STEP = 2.0
 FAR_OVER_FACTOR = 2.0
 
 
-def area_fit(plan: BuildingPlan) -> tuple[float, str]:
+def area_fit(plan: BuildingPlan, far_surplus: bool = True) -> tuple[float, str]:
     """1 - (weighted area deviation / weighted area). Area-weighted, so one room swallowing surplus space is penalised
-    in proportion to the space involved; shortfalls weigh UNDER_FACTOR, surplus OVER_FACTOR."""
+    in proportion to the space involved; shortfalls weigh UNDER_FACTOR, surplus OVER_FACTOR. ``far_surplus``: surplus
+    past FAR_OVER_STEP x a room's target weighs FAR_OVER_FACTOR (else OVER_FACTOR, a linear measure)."""
     dev_sum = base_sum = 0.0
     worst = None
     for fl in plan.floors:
@@ -70,7 +71,7 @@ def area_fit(plan: BuildingPlan) -> tuple[float, str]:
             d = max(0.0, a - t) if cat.category == "circulation" else abs(a - t)
             # the part of a room's surplus past FAR_OVER_STEP x its target (rooms only: passages and lobbies keep their
             # linear measure; the stretched-room step and the halls' caps see to them)
-            far = 0.0 if cat.category == "circulation" else max(0.0, a - FAR_OVER_STEP * t)
+            far = 0.0 if cat.category == "circulation" or not far_surplus else max(0.0, a - FAR_OVER_STEP * t)
             near = 1.0 if cat.category == "circulation" else UNDER_FACTOR if a < t else OVER_FACTOR
             dev_sum += w * ((d - far) * near + far * FAR_OVER_FACTOR)
             # (the extra weight on far surplus counts in the base too, so one swollen room cannot pin the measure at 0)
@@ -351,12 +352,14 @@ def structure_score(plan: BuildingPlan) -> tuple[float, str] | None:
 
 
 def score_candidate(plan: BuildingPlan, report: ValidationReport, vastu: VastuReport, prefs: Preferences,
-                    metrics: LayoutMetrics | None = None, analyses: bool = True) -> CandidateScore:
+                    metrics: LayoutMetrics | None = None, analyses: bool = True,
+                    far_surplus: bool = True) -> CandidateScore:
     """Two stages. Functional quality (how well the building works) is a weighted mean of its components; user
     preferences (Vastu) then take their share on top. A major deficiency subtracts a fixed penalty from the result,
     so a good Vastu score or a big living room can never pay for an unusable layout. ``metrics``: the plan's
     measurements, when the caller already has them. ``analyses``: add the professional analyses (sun path, ...);
-    the generator's search turns them off when it only ranks floors."""
+    the generator's search turns them off when it only ranks floors. ``far_surplus``: weigh a room's surplus past twice
+    its target more (area_fit); the search ranks floors without it (see LayoutGenerator._floor_score)."""
     if not report.valid:
         raise ValueError("Only valid candidates may be scored")
     m = metrics or analyse(plan, sum(1 for f in report.findings if f.code == "DOOR_BLOCKS_WAY"))
@@ -366,7 +369,7 @@ def score_candidate(plan: BuildingPlan, report: ValidationReport, vastu: VastuRe
         s, e = fn_result
         comps.append(ScoreComponent(key=key, label=label, score=round(s, 1), weight=round(weight, 3), explanation=e))
 
-    add("area_fit", "Room size fit", area_fit(plan), 0.25)
+    add("area_fit", "Room size fit", area_fit(plan, far_surplus), 0.25)
     add("daylight", "Daylight & ventilation", daylight(plan), 0.15 * LEVEL_FACTOR[prefs.ventilation_priority])
     add("circulation", "Circulation efficiency", circulation(m), 0.15 * LEVEL_FACTOR[prefs.circulation_priority])
     add("space_use", "Space use", space_use(m), 0.12)

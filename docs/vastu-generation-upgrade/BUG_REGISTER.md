@@ -31,7 +31,7 @@ Evidence files are in `evidence/`.
 | F-024 | Medium | **Fixed** | A big plot is first planned as a house sized to its rooms. If that try's best house was a door arrangement but a weaker usual house also planned, the whole plot was never searched (60×40 G+3, lift, ground-level basement parking: Vastu 62.2 instead of 84–85). Seen on Python 3.13; Render and CI run 3.12, which took the other path. |
 | F-022 | Medium | **Fixed (baths, kitchens, pooja rooms, lobbies); stores partly; partly open** | Spare floor area piled into service rooms (1.9 × 5.2 m baths, a 37 m² kitchen, 4.8 × 2.3 m pooja rooms, 4.8 × 3.4 m lobbies, 3 × 5.6 m stores). Such a room is cut back to a usual size; the rest joins a room beside it or becomes a store, kept only where the plan stays valid and no worse. Samples: baths/kitchens 58 → 9 of 48 plans; pooja rooms 10 → 1 and lobbies 3 → 1 of 60 plans; stores 15 → 14 of 60 plans (product-fixes-6); then, sizing an option's oversized store again held to 2× its target, 21 → 17 oversized stores over every option of 59 plans, no Vastu score or key placement worse and one option 0.1 lower overall (product-fixes-12). The rest are wedged by the layout. |
 | F-023 | Medium | **Mostly fixed (product-fixes-7, product-fixes-9); open on floors with storeys above** | Spare floor area piled into one hall (a 19'5" × 44'4" dining room beside 9 × 13 ft bedrooms, 40 × 60 ft). Surplus past 2× a room's size now weighs more (product-fixes-7), and a hall over 2.5× its size is cut back: the rest joins a bedroom or study beside it, or, on a top floor, becomes an open court with a gallery along one or both sides (product-fixes-9). 60 plans: halls over 4× 27 → 10, over 3× 51 → 26, no plan lost, Vastu of all options 65.1 → 65.2, overall score 75.9 → 76.4. |
-| F-026 | High | **Partly fixed (product-fixes-14)** | Campaign v4: 150 cases scored 5+ Vastu points lower than in v3. Three causes fixed (the ranking tie, the wide-plot fallbacks, the looser upper-floor retry's timing); on a same-machine rerun of the 150 the mean rose 64.1 -> 66.2 and the cases within 5 points of v3 went 20 -> 49, with 0 plans lost and no change on 300 random cases. Not fixed: 101 still 5+ lower, most by design of the current ranking (see the entry). |
+| F-026 | High | **Partly fixed (product-fixes-14, -15)** | Campaign v4: 150 cases scored 5+ Vastu points lower than in v3. Five causes fixed (the ranking tie, the wide-plot fallbacks in two steps, the looser upper-floor retry's timing, the room-size measure in the floor search); on a same-machine rerun of the 150 the mean rose 64.1 -> 67.8 and the cases within 5 points of v3 went 20 -> 70, with 0 plans lost and no change on 300 random cases. Not fixed: 80 still 5+ lower: 59 offer the v3-quality plan but rank another first by the ranking rules, 21 multi-storey plans are not found (see the entry). |
 
 ## F-003 – identical twin with a lift (fixed)
 
@@ -1120,6 +1120,47 @@ and new code on this machine, Python 3.12, 4 at a time):
   at 22.2 (v3 53.5) and runs at the 300 s limit.
 - *Load:* on wide multi-storey plots the result still varies with machine load (F-025): 79×32 W stilt gave 37.0 alone and
   6.4 with 4 runs at once (before: 33.4).
+
+### Round 2 (product-fixes-15): the multi-storey drops
+
+After round 1, 43 of the remaining drops were multi-storey. All 43 were run at each engine commit since v3 (first four
+versions complete: `evidence/product-fixes-15/bisect_multistorey_43.txt`). Causes: the room-size measure `573825a` 19,
+the wide-plot change `323abbf` 11, the hall trim and reordering `efcf885` 8.
+
+1. *Room-size measure in the search* (`scoring.area_fit`, `generator._floor_score`): since F-023 a room's surplus past
+   twice its target weighs 2.0, and the search ranked single floors with it too, so good-Vastu layouts with one large
+   room were dropped before any plan was assembled. The trims after selection now cut swollen halls back, so the search
+   ranks floors with the linear measure again; the final ranking keeps the heavier one. 43 x 31 ft, two storeys, south
+   road: 23.8 -> 46.6 (v3 46.6).
+2. *Linear houses never end the search* (`generator._linear_only`): round 1 held them only when they missed an anchor; a
+   linear house that meets every anchor it can also stopped the retries that found better plans. 42 x 21 ft west: 37.5
+   -> 60.3 (v3 44.9); 76 x 26 ft triplex 24.2 -> 44.4. Cost: some wide plots take longer (77 x 22 W 90 -> 265 s, no gain).
+
+**Measured** (`evidence/product-fixes-15/set450_comparison.txt`, same 450 cases, same machine, 4 at a time):
+
+| | `5d14728` (v4) | product-fixes-14 | Now |
+|---|---:|---:|---:|
+| 150 drops: mean Vastu | 64.05 | 66.16 | 67.75 |
+| 150 drops: within 5 points of v3 | 20 | 49 | 70 |
+| 150 drops: exact anchors | 299 | 303 | 309 |
+| 43 multi-storey drops within 5 of v3 | – | 0 | 18 |
+| 300 random: plans / mean Vastu / exact anchors | 300 / 75.11 / 702 | 300 / 75.13 / 702 | 300 / 75.12 / 703 |
+| 300 random: median / P95 time | 10.3 / 61.7 s | 9.9 / 54.7 s | 9.2 / 46.2 s |
+
+Oversized halls, 60-plan sample (`halls_sample60_*`): halls over 4x their target 13 -> 15 options, over 3x 31 -> 34;
+first-option Vastu 71.65 -> 71.79; no plan lost.
+
+**Still lower: 25 multi-storey cases.**
+
+- *10: the v3-quality plan is offered but ranked lower* by the existing rules: another option breaks fewer strict
+  placements (the 30 x 50 ft north houses with a basement: 72.9 first, the 85.9 plan second, with a bathroom in the
+  south-west), or scores higher overall. Changing that is a ranking decision.
+- *15: not found.* Wide plots (54 x 27 E, 64 x 29 E, 79 x 24 W, 79 x 25 N stilt, 75 x 23 S and 77 x 22 W triplex, 60 x 23
+  and 61 x 26 W duplex, 70 x 21 W), two apartment buildings (70 x 59 E, 78 x 55 E), 39 x 41 N and 74 x 34 N triplex, 64 x
+  52 N, 30 x 50 N with a basement store. Turning off "linear rows first" (`LINEAR_FIRST_AFTER`) did not help the wide
+  ones; not traced further.
+- *Load:* five 40 x 60 ft north stilt buildings reach an 80+ plan only when the machine is slow (about 100 s); alone,
+  old and new code both stop at about 44 s with 72-73 (F-025).
 
 ## Not changed, by design
 

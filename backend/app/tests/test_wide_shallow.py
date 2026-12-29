@@ -153,7 +153,7 @@ def test_linear_houses_still_let_the_retries_run():
     """Campaign v4 Vastu drop: a 73 x 30 ft two-storey house, west road, planned at 57.9 Vastu (kitchen and master bedroom
     exact) with the staircase inside the home, a retry. Once the linear rows of a wide, shallow floor (F-021) stacked an
     upper floor, those houses (11.4, the master bedroom out of zone) ended the search and the retries never ran. Linear
-    houses that miss an anchor are now kept and the retries still run (one time limit for them), the best shown first."""
+    houses are now kept and the retries still run (one time limit for them), the best shown first."""
     req = validate_requirements(RequirementsInput.model_validate({
         "plot": {"width": 73, "length": 30, "unit": "ft", "facing": "west", "road_sides": ["west"]},
         "building": {"floors": 2, "house_type": "independent", "parking": True, "parking_required": False,

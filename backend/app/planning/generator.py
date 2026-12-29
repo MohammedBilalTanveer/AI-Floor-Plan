@@ -138,7 +138,7 @@ UPPER_ENOUGH = 24
 # many times the layout trees (up to WIDE_SEARCH_TREES_MAX) in the time the job has left. Only then: plans found today
 # cost nothing more (measured: widening the first search instead made such houses 2-4x slower and lost one to the
 # deadline).
-# (F-021) a house stacked only with the linear rows that misses a critical anchor still lets the retries run, with this
+# (F-021) a house stacked only with the linear rows still lets the retries run, with this
 # share of the time limit (never past the job's end): they planned such houses before the linear rows existed (73 x 30
 # ft, two storeys: 57.9 Vastu against 11.4), and took that long to (90-290 s); a quarter of it found none of them
 LINEAR_FALLBACK_SHARE = 1.0
@@ -759,7 +759,10 @@ class LayoutGenerator:
             if anchors.entrance and anchors.entrance.exact_target_met:
                 exact.append("main_entrance")
             fc.exact_anchors = tuple(sorted(exact))
-        sc = score_candidate(tmp, rep, vastu, prefs, analyses=False)
+        # (F-026) floors are ranked with the linear room-size measure: weighing a swollen room's surplus more here
+        # dropped good-Vastu layouts before the plans were assembled (43 x 31 ft, two storeys, south road: 46.6 ->
+        # 23.8), where the final ranking still weighs it and the trims after selection cut swollen halls back
+        sc = score_candidate(tmp, rep, vastu, prefs, analyses=False, far_surplus=False)
         fc.functional = sc.functional if sc.functional is not None else sc.total
         breaks = violations(vastu.outcomes) if vastu.enabled and vastu.strict else []
         fc.stair_breaks = sum(1 for o in breaks if o.rule_id == STAIR_RULE)
@@ -1832,8 +1835,8 @@ class LayoutGenerator:
             # often find every anchor exact, with larger bedrooms) and the best of both is kept
             anchored, out = out.candidates, self._without_candidates(out)
         elif self._linear_only(out.candidates) and self._fallbacks and not self.free_place:
-            # only houses whose upper floor stacked with the linear rows of a wide, shallow floor, and they miss an
-            # anchor: held the same way, the retries running for a limited time (F-021)
+            # only houses whose upper floor stacked with the linear rows of a wide, shallow floor: held the same way, the
+            # retries running with one time limit (F-021, F-026)
             anchored, out = out.candidates, self._without_candidates(out)
             self.deadline = self.clock.now() + LINEAR_FALLBACK_SHARE * self.s.generation_timeout_seconds
         if out.candidates or not self._fallbacks or self.free_place:
@@ -1841,10 +1844,11 @@ class LayoutGenerator:
         return self._with_anchored(self._fallback_chain(out), anchored)
 
     def _linear_only(self, cands: list[Candidate]) -> bool:
-        """Every house has a floor laid out in the linear rows of a wide, shallow floor (topology._linear_family) and
-        each misses a critical anchor it could meet."""
-        return bool(cands) and bool(self._linear_ids) and all(c.id in self._linear_ids for c in cands) and all(
-            c.vastu.anchors is not None and c.vastu.anchors.violations > 0 for c in cands)
+        """Every house has a floor laid out in the linear rows of a wide, shallow floor (topology._linear_family). Such
+        houses never end the search on their own, even when they meet every anchor they can: the retries found better
+        ones before the linear rows existed (42 x 21 ft, two storeys, west road: 37.5 Vastu on the linear rows, 60.3
+        with the retries; 76 x 26 ft triplex 24.2 -> 44.4)."""
+        return bool(cands) and bool(self._linear_ids) and all(c.id in self._linear_ids for c in cands)
 
     def _anchor_only(self, cands: list[Candidate]) -> bool:
         """Every house is built on an anchor-first ground floor (planning/anchor_family.py) and each misses a critical
