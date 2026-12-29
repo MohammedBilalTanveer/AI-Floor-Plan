@@ -22,7 +22,7 @@ Evidence files are in `evidence/`.
 | F-014 | Medium | **Fixed** (product-fixes-2) | Most solver calls went to layouts whose rooms could never fit; multi-storey jobs ran 33–60% longer than needed. |
 | F-015 | Low | **Fixed** (product-fixes-2) | 60×40 ft flats G+2 with an 8 ft front setback and the 30×50 ft storage-floor triplex found no plan. |
 | F-016 | Feature | **Added** (product-fixes-2) | South/west roads: a north-east main door reached by a walkway along the east (or north) setback. |
-| F-017 | Low | **Improved slightly; open** | Multi-storey kitchens are exact in the south-east less often than single-storey ones (64% against 96% on the priority profile). Anchor-first ground floors now also plan round a staircase the floor above fixed: 62.5% → 63.9% exact on 60 cases, nothing lost. Flat-per-floor floors are the main remaining gap. |
+| F-017 | Low | **Improved slightly; open** | Multi-storey kitchens are exact in the south-east less often than single-storey ones (64% against 96% on the priority profile). Anchor-first ground floors now also plan round a staircase the floor above fixed (62.5% → 63.9%), and upper floors retry with the looser room-growth cap (→ 65.3% exact on the same 60 cases, mean Vastu 55.5 → 57.2, nothing lost). Flat-per-floor floors and south roads are the main remaining gap. |
 | F-018 | Medium | **Fixed** (product-fixes-2) | Anchor-first layouts that missed an anchor stopped the usual retries; on flats they crowded out apartment layouts (e.g. 20×40 N Vastu 70.4 → 92.9). |
 | F-019 | Low | **Fixed** (product-fixes-2) | A single-storey house with basement parking under a car lift (30×50 ft north) found no plan. |
 | F-020 | Medium | **Fixed** (product-fixes-2) | Twins of two different homes, G+1 (60×50 ft west): no plan; each home got a common stair lobby and its ground floor used the whole time limit. |
@@ -31,6 +31,7 @@ Evidence files are in `evidence/`.
 | F-024 | Medium | **Fixed** | A big plot is first planned as a house sized to its rooms. If that try's best house was a door arrangement but a weaker usual house also planned, the whole plot was never searched (60×40 G+3, lift, ground-level basement parking: Vastu 62.2 instead of 84–85). Seen on Python 3.13; Render and CI run 3.12, which took the other path. |
 | F-022 | Medium | **Fixed (baths, kitchens, pooja rooms, lobbies); stores partly; partly open** | Spare floor area piled into service rooms (1.9 × 5.2 m baths, a 37 m² kitchen, 4.8 × 2.3 m pooja rooms, 4.8 × 3.4 m lobbies, 3 × 5.6 m stores). Such a room is cut back to a usual size; the rest joins a room beside it or becomes a store, kept only where the plan stays valid and no worse. Samples: baths/kitchens 58 → 9 of 48 plans; pooja rooms 10 → 1 and lobbies 3 → 1 of 60 plans; stores 15 → 14 of 60 plans (product-fixes-6); then, sizing an option's oversized store again held to 2× its target, 21 → 17 oversized stores over every option of 59 plans, no Vastu score or key placement worse and one option 0.1 lower overall (product-fixes-12). The rest are wedged by the layout. |
 | F-023 | Medium | **Mostly fixed (product-fixes-7, product-fixes-9); open on floors with storeys above** | Spare floor area piled into one hall (a 19'5" × 44'4" dining room beside 9 × 13 ft bedrooms, 40 × 60 ft). Surplus past 2× a room's size now weighs more (product-fixes-7), and a hall over 2.5× its size is cut back: the rest joins a bedroom or study beside it, or, on a top floor, becomes an open court with a gallery along one or both sides (product-fixes-9). 60 plans: halls over 4× 27 → 10, over 3× 51 → 26, no plan lost, Vastu of all options 65.1 → 65.2, overall score 75.9 → 76.4. |
+| F-026 | High | **Partly fixed (product-fixes-14, -15)** | Campaign v4: 150 cases scored 5+ Vastu points lower than in v3. Five causes fixed (the ranking tie, the wide-plot fallbacks in two steps, the looser upper-floor retry's timing, the room-size measure in the floor search); on a same-machine rerun of the 150 the mean rose 64.1 -> 67.8 and the cases within 5 points of v3 went 20 -> 70, with 0 plans lost and no change on 300 random cases. Not fixed: 80 still 5+ lower: 59 offer the v3-quality plan but rank another first by the ranking rules, 21 multi-storey plans are not found (see the entry). |
 
 ## F-003 – identical twin with a lift (fixed)
 
@@ -371,6 +372,64 @@ anchor-first layouts, and the flat-floor trees cannot fit the shared stair core 
 most of the rest are on south roads, where the south-east is the road side the car parking and entrance take. The next
 step is an anchor-first family for flat floors that places the shared stair core first and fits the flat round it.
 Evidence: `evidence/product-fixes-10/`. Tests: `app/tests/test_pinned_anchor.py`.
+
+**Fifth step (product-fixes-13, kept): upper floors retry with the looser room-growth cap.** A house sized to its
+rooms on a big plot keeps each room within 2.0x / 1.6x of its standard size (`ROOM_GROWTH`). When a ground floor finds
+no layout within that, it is planned again with the looser cap (`ROOM_GROWTH_LOOSE`). Upper floors re-applied the usual
+cap on their retry, so the retry was the first try over. Traced on `A2-DIMX-P-74x49-W-FPF-G+1-…` (2BHK below a 1BHK):
+the first floor pinned over each ground layout found nothing (739 and 1,478 trees, all infeasible at the cap), so the
+house came from the 4 layouts the free first floor gave (kitchen zones S, S, N, N), none with a south-east kitchen.
+With the looser cap the same pinned floor finds 4-9 layouts, kitchens in the south-east among them.
+
+- `generator._caps_base`: an upper floor's retry (`ground_room_caps` not True) takes the looser cap. It never drops the
+  cap altogether, as the next retry of a ground floor does.
+- Floors found on that retry are marked `loosened`. A house whose every stacking needed one also has its upper floor
+  lead (`_upper_led`, as when those floors found nothing), and the usual ranking picks between them. Without this the
+  four 2BHK-over-1BHK west buildings took a both-kitchens-exact plan scored 9.9 (master bedrooms off the south-west)
+  in place of the 32.8 one; with it the 32.8 plan stays first and the kitchens-exact plan is shown as an alternative.
+- A sized try whose best house has such a floor no longer returns at once: like the door houses it is held and ranked
+  beside the whole plot's houses (`_loosened_cands`, `_run`). Found by the full suite: on the 60 x 40 ft four-storey
+  building with a lift and a ground-level basement the sized house now planned (62.2 Vastu) and came back in place of
+  the whole plot's 83.2 (`test_multistorey_door`). Rooms grown past the sized house's cap defeat the point of sizing it.
+
+Same 60 cases, old and new code on this machine, 2 at a time:
+
+| | Before (`e278842`) | Looser retry only | + upper floor leading | Kept (+ sized try held) |
+|---|---:|---:|---:|---:|
+| Kitchens exact | 45/72 (62.5%) | 55/72 (76%) | 47/72 | 47/72 (65.3%) |
+| Master bedrooms exact | 54/72 | 45/72 | 52/72 | 53/72 |
+| All anchors exact | 117 | | | 120 |
+| Plans lost / gained | | 0 / 0 | 0 / 0 | 0 / 0 |
+| Mean Vastu score | 55.5 | 55.7 | 56.6 | 57.2 |
+| Total time | 1,943 s | 1,664 s | 1,759 s | 2,126 s (+9%) |
+
+The second column was not kept: its 10 extra exact kitchens cost 9 master bedrooms, and 4 buildings fell 32.8 -> 9.9.
+The third lost the 60 x 40 ft building's whole-plot plan. In the kept version 7 cases changed, each to a plan the
+engine's own ranking places higher:
+
+| Case | Score | Change |
+|---|---|---|
+| 72x46 S stilt G+2 | 25.5 -> 42.2 | kitchen not met -> compromise |
+| 73x39 N flats per floor | 67.8 -> 91.0 | entrance compromise -> exact |
+| 49x32 E duplex | 84.7 -> 75.1 | entrance compromise -> exact |
+| 80x60 N triplex | 15.5 -> 51.4 | master bedroom not met -> exact |
+| 70x32 S duplex | 31.7 -> 49.7 | kitchen not met -> exact; master bedroom exact -> compromise |
+| 64x46 S triplex | 65.3 -> 68.9 | kitchen compromise -> exact; master bedroom exact -> compromise |
+| 62x54 N triplex | 60.5 -> 73.5 | same anchors |
+
+The improved cases take 47-62 s longer (the whole plot is now searched after the sized try), all well inside the
+300 s limit.
+
+**Still open:** 25 of 72 kitchens are not exact. The flat-per-floor misses on west roads (4 buildings, 8 kitchens) now
+have a kitchens-exact alternative, but it loses both master bedrooms, so it is not the first option. The south-road
+misses remain where the parking and entrance take the south-east road side. Evidence: `evidence/product-fixes-13/`.
+Tests: `app/tests/test_upper_loose.py`, `app/tests/test_multistorey_door.py`.
+
+**Full campaign v4 (all 14,319 cases, `5d14728`, against v3 at `a85bea7`):** kitchens exact 85.9% -> 86.8% of feasible,
+master bedrooms 88.8% -> 90.1%, entrances 82.4% -> 83.4%; on G+2 kitchens 60.3% -> 66.8%, on G+4 27.4% -> 43.2%. These
+numbers include PRs #9-#13 as well. One case dropped because of this change: 65x57 S flats per floor, 46.9 -> 20.6, the
+whole plot's plan ranked over the held sized house by anchor deviation cost (same 3 exact anchors). See
+`docs/full-test-campaign-v4/evidence/investigation.md`.
 
 **Found on the way: plan quality depends on machine speed.** The anchor-first stacking runs on time budgets (8% of the
 time limit, and a reserve before the deadline). On GitHub CI, and here with 6 runs at once, the 45×58 W two-storey house
@@ -1006,6 +1065,103 @@ area never moves into another hall or swells a bedroom past 2×; and the 40 × 6
 valid with every hall at most 2.6× its target. The existing ranking, privacy and repeated-floor tests
 (`test_selection`, `test_generator_validator`, `test_privacy_passage`, `test_tall_houses`) caught the three problems
 above and pass unchanged.
+## F-026 – the 150 Vastu score drops between campaigns v3 and v4 (partly fixed)
+
+**What.** Campaign v4 (engine `5d14728`) against v3 (`a85bea7`): 150 cases scored 5 or more Vastu points lower. 107 kept the
+same critical anchors, 32 lost one, 11 gained one.
+
+**How it was traced.** The 16 largest drops and 8 single-storey ones were run at every engine commit between the two
+campaigns (`evidence/product-fixes-14/bisect_16_largest.txt`). The drops came from four changes:
+
+| Commit | Change | Effect |
+|---|---|---|
+| `573825a` | room sizes (F-023 part 1) | overall scores moved; a plan 1.5 points behind with 11.4 more Vastu (39×31 N, 98.8) stopped leading |
+| `323abbf` | linear rows for wide, shallow floors (F-021) | 6 wide two- and three-storey plots: the linear houses ended the search, so the retries that planned their better houses never ran (73×30 W: 57.9 -> 11.4) |
+| `efcf885` | hall trim, options ordered again | a trim removed a strict break on another option, which then led by the rule "fewer strict breaks first" (six 48×23 S plots: 64.5 -> 53.4) |
+| `5d14728` | looser upper-floor retry (F-017 round 5) | its retries ran first and used the time the fallbacks had (60×40 N stilt: 71.5 -> 57.2; 65×57 S flats) |
+
+**Fixed.**
+
+1. *Ranking tie* (`selection._lead`): a plan with clearly more Vastu may lead when it is behind overall by up to 1 point per
+   5 Vastu points of lead (at most `NEAR_TIE_HIGH`, 4 points), not a flat 1 point. 39×31 N is back to 98.8.
+2. *Wide-plot fallbacks* (`generator._run`, `_fallback_chain`): houses whose upper floor stacked only with the linear rows
+   and that miss a critical anchor are kept, and the retries still run (one full time limit for them, never past the job's
+   end), the best of all shown. 73×30 W is back to 57.9, 59×28 W to 31.9; 54×27 E 51.6 -> 71.2, 64×29 E 66.4 -> 73.1.
+   Cost: these plots take 80-180 s instead of 10-30 s (v3 took 90-290 s). All 10 F-021 plots still plan; 9 keep or
+   raise their Vastu, 75×27 S drops 27.0 -> 18.2.
+3. *Looser retry timing* (`generator._attempt`): an upper floor that finds nothing at the room-growth cap is no longer
+   retried at the looser cap during the stacking; the retries run once the usual stacks and fallbacks are done. 60×40 N
+   stilt is back to 71.5 (the kitchen fix's tests still pass: 74×49 W flats 32.8, 70×32 S duplex 49.7).
+
+**Measured** (`evidence/product-fixes-14/set450_comparison.txt`; the 150 drop cases and 300 random valid v4 cases, old
+and new code on this machine, Python 3.12, 4 at a time):
+
+| | Before (`5d14728`) | After |
+|---|---:|---:|
+| 150 drops: plans | 150 | 150 |
+| 150 drops: mean Vastu | 64.05 | 66.16 |
+| 150 drops: within 5 points of v3 | 20 | 49 |
+| 150 drops: up / down 5+ | – | 31 / 4 |
+| 150 drops: exact anchors | 299 | 303 |
+| 300 random: plans, mean Vastu, exact anchors | 300, 75.11, 702 | 300, 75.13, 702 |
+| 300 random: up / down 5+ | – | 1 / 1 |
+| P95 time, drops / random | 119 / 62 s | 157 / 55 s |
+
+**Not fixed: 101 still 5+ points below v3.**
+
+- *49 single-storey houses* (mostly 21-25 ft deep south plots and 28-52 ft north plots): the v3 plan is still found and
+  offered, but another option now scores higher overall, because the hall cut back to an open court raised its score
+  (30×50 N: the 98.8 plan is Option C at 87.6 overall, Option A 91.4 Vastu at 89.9). On the south plots the leading option
+  breaks fewer strict placements, which the ranking puts first by design. Changing either is a ranking decision, not a
+  defect; it was left as it is.
+- *Tried and reverted:* keeping the old lead when a trimmed option overtakes it (restored six 48×23 S plots) broke the rule
+  that options breaking fewer strict placements come first (`test_selection`), so it was not kept.
+- *About 50 multi-storey cases* (triplexes, stilt, two-storey houses, flats): not traced one by one. 75×23 S triplex stays
+  at 22.2 (v3 53.5) and runs at the 300 s limit.
+- *Load:* on wide multi-storey plots the result still varies with machine load (F-025): 79×32 W stilt gave 37.0 alone and
+  6.4 with 4 runs at once (before: 33.4).
+
+### Round 2 (product-fixes-15): the multi-storey drops
+
+After round 1, 43 of the remaining drops were multi-storey. All 43 were run at each engine commit since v3 (first four
+versions complete: `evidence/product-fixes-15/bisect_multistorey_43.txt`). Causes: the room-size measure `573825a` 19,
+the wide-plot change `323abbf` 11, the hall trim and reordering `efcf885` 8.
+
+1. *Room-size measure in the search* (`scoring.area_fit`, `generator._floor_score`): since F-023 a room's surplus past
+   twice its target weighs 2.0, and the search ranked single floors with it too, so good-Vastu layouts with one large
+   room were dropped before any plan was assembled. The trims after selection now cut swollen halls back, so the search
+   ranks floors with the linear measure again; the final ranking keeps the heavier one. 43 x 31 ft, two storeys, south
+   road: 23.8 -> 46.6 (v3 46.6).
+2. *Linear houses never end the search* (`generator._linear_only`): round 1 held them only when they missed an anchor; a
+   linear house that meets every anchor it can also stopped the retries that found better plans. 42 x 21 ft west: 37.5
+   -> 60.3 (v3 44.9); 76 x 26 ft triplex 24.2 -> 44.4. Cost: some wide plots take longer (77 x 22 W 90 -> 265 s, no gain).
+
+**Measured** (`evidence/product-fixes-15/set450_comparison.txt`, same 450 cases, same machine, 4 at a time):
+
+| | `5d14728` (v4) | product-fixes-14 | Now |
+|---|---:|---:|---:|
+| 150 drops: mean Vastu | 64.05 | 66.16 | 67.75 |
+| 150 drops: within 5 points of v3 | 20 | 49 | 70 |
+| 150 drops: exact anchors | 299 | 303 | 309 |
+| 43 multi-storey drops within 5 of v3 | – | 0 | 18 |
+| 300 random: plans / mean Vastu / exact anchors | 300 / 75.11 / 702 | 300 / 75.13 / 702 | 300 / 75.12 / 703 |
+| 300 random: median / P95 time | 10.3 / 61.7 s | 9.9 / 54.7 s | 9.2 / 46.2 s |
+
+Oversized halls, 60-plan sample (`halls_sample60_*`): halls over 4x their target 13 -> 15 options, over 3x 31 -> 34;
+first-option Vastu 71.65 -> 71.79; no plan lost.
+
+**Still lower: 25 multi-storey cases.**
+
+- *10: the v3-quality plan is offered but ranked lower* by the existing rules: another option breaks fewer strict
+  placements (the 30 x 50 ft north houses with a basement: 72.9 first, the 85.9 plan second, with a bathroom in the
+  south-west), or scores higher overall. Changing that is a ranking decision.
+- *15: not found.* Wide plots (54 x 27 E, 64 x 29 E, 79 x 24 W, 79 x 25 N stilt, 75 x 23 S and 77 x 22 W triplex, 60 x 23
+  and 61 x 26 W duplex, 70 x 21 W), two apartment buildings (70 x 59 E, 78 x 55 E), 39 x 41 N and 74 x 34 N triplex, 64 x
+  52 N, 30 x 50 N with a basement store. Turning off "linear rows first" (`LINEAR_FIRST_AFTER`) did not help the wide
+  ones; not traced further.
+- *Load:* five 40 x 60 ft north stilt buildings reach an 80+ plan only when the machine is slow (about 100 s); alone,
+  old and new code both stop at about 44 s with 72-73 (F-025).
+
 ## Not changed, by design
 
 The stilt parking's columns, infill walls and gate are drawn in the 3D view only. `viewer3d/structure.ts` calls them a

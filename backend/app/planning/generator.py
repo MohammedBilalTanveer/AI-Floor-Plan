@@ -54,6 +54,7 @@ from app.planning.solver import (CORE_LOBBY_DEPTH_CAP, ROOM_GROWTH_CAP, STAIR_SO
 from app.planning.stretched import trim_candidate
 from app.planning.workclock import CURRENT, WorkClock
 from app.planning.topology import (
+    LINEAR,
     LINEAR_RATIO,
     LayoutVariant,
     access_requirements,
@@ -137,6 +138,11 @@ UPPER_ENOUGH = 24
 # many times the layout trees (up to WIDE_SEARCH_TREES_MAX) in the time the job has left. Only then: plans found today
 # cost nothing more (measured: widening the first search instead made such houses 2-4x slower and lost one to the
 # deadline).
+# (F-021) a house stacked only with the linear rows still lets the retries run, with this
+# share of the time limit (never past the job's end): they planned such houses before the linear rows existed (73 x 30
+# ft, two storeys: 57.9 Vastu against 11.4), and took that long to (90-290 s); a quarter of it found none of them
+LINEAR_FALLBACK_SHARE = 1.0
+MIN_LINEAR_RETRY_S = 10.0  # a retry after linear houses runs only with at least this much time left
 LINEAR_FIRST_AFTER = 2  # stair positions a wide, shallow upper floor's usual search may fail round before the linear rows go first (F-021)
 WIDE_SEARCH_FACTOR = 4
 WIDE_SEARCH_TREES_MAX = 960
@@ -252,6 +258,7 @@ class FloorCandidate:
     anchor_key: tuple[int, float] | None = None
     exact_anchors: tuple[str, ...] = ()
     vastu_score: float | None = None  # this floor alone (Vastu on)
+    loosened: bool = False  # (F-017) an upper floor found only once its rooms could grow further (the cap's retry)
     resize: object = None  # (F-022) the same arrangement sized again with extra caps (None: not available)
     all_rooms: list | None = None  # the rooms it was sized with (the program and what the topology added)
     anchor_states: tuple[tuple[str, str], ...] = ()  # (anchor, status) of this floor alone, ranked by or not
@@ -685,6 +692,12 @@ class LayoutGenerator:
         # circulation caps apply on the first try; if a floor cannot be planned within them, the search is
         # repeated without caps and the plan carries a CIRCULATION_OVERSIZED warning instead of failing
         self._door_cands: list[Candidate] = []  # the houses built on a door arrangement (see _is_door)
+        self._loosened_cands: list[Candidate] = []  # (F-017) houses with an upper floor found only at the looser cap
+        self._linear_ids: set[str] = set()  # (F-021) houses (by id, kept by the trims) with a floor in the linear rows
+        # (F-017) while set, an upper floor that finds nothing at the room-growth cap is not retried at the looser one
+        # (the retry waits for the end of the stacking, _attempt), and _loose_deferred records that one was skipped
+        self._defer_loose = False
+        self._loose_deferred = False
         self._turned_cands: list[Candidate] = []  # houses with a floor whose stair core is turned (topology._turned_first)
         self.strict_caps = True
         self._rank_cache: dict[tuple, float] = {}  # pre-ranking of trees, kept across stair positions
@@ -746,7 +759,10 @@ class LayoutGenerator:
             if anchors.entrance and anchors.entrance.exact_target_met:
                 exact.append("main_entrance")
             fc.exact_anchors = tuple(sorted(exact))
-        sc = score_candidate(tmp, rep, vastu, prefs, analyses=False)
+        # (F-026) floors are ranked with the linear room-size measure: weighing a swollen room's surplus more here
+        # dropped good-Vastu layouts before the plans were assembled (43 x 31 ft, two storeys, south road: 46.6 ->
+        # 23.8), where the final ranking still weighs it and the trims after selection cut swollen halls back
+        sc = score_candidate(tmp, rep, vastu, prefs, analyses=False, far_surplus=False)
         fc.functional = sc.functional if sc.functional is not None else sc.total
         breaks = violations(vastu.outcomes) if vastu.enabled and vastu.strict else []
         fc.stair_breaks = sum(1 for o in breaks if o.rule_id == STAIR_RULE)
@@ -977,8 +993,12 @@ class LayoutGenerator:
                 "bathroom": (BATH_CAP_M2, None), CORE_LOBBY_DEPTH_CAP: (None, CORE_LOBBY_DEPTH_MM)} |             (tight if ground_room_caps else vertical)  # (a stilt floor's retry drops the stair's width cap too)
         if level > 0 and self.floor_use.get(level) != "parking" and any(a.id == SIZED_NOTE_ID for a in self.req.assumptions):
             # upstairs a floor with few rooms leaves its spare space as an open terrace; only a house sized to its
-            # rooms (whose floors are all of a size with the rooms) keeps them from growing without bound
-            caps |= self._growth_cap()
+            # rooms (whose floors are all of a size with the rooms) keeps them from growing without bound. (F-017) On
+            # the retry of a floor that found no layout, as on a ground floor, its rooms may grow further: with the
+            # usual cap again the retry was the first try over (a pinned first floor of a 1BHK over a 2BHK found none,
+            # and the house was planned from the 4 layouts the free floor gave, none with a south-east kitchen)
+            # (the retry stops there: never without a cap, which the next retry of a ground floor drops)
+            caps |= self._growth_cap(loose=ground_room_caps is not True)
         if level < 0:  # basement: rooms keep a sensible size and the open storage takes the rest (the hall the
             # stairs open into - a lounge or home theatre - may stay large: it is the basement's main space)
             caps |= {t: (BASEMENT_ROOM_CAP * CATALOG[t].target_area_m2, None)
@@ -1250,8 +1270,15 @@ class LayoutGenerator:
             # no ground floor keeps its bathrooms and passages within bounds: the rooms allowed to grow further, then
             # planned as before, without those caps
             nxt: bool | str = "loose" if ground_room_caps is True and self._growth_cap() else False
-            return self.solve_floor(level, rooms, n_floors, fixed, enough, ground_room_caps=nxt, contain=contain,
-                                    ground_core=ground_core, beside_lobby=beside_lobby)
+            if level > 0 and self._defer_loose:
+                self._loose_deferred = True
+                return out
+            got = self.solve_floor(level, rooms, n_floors, fixed, enough, ground_room_caps=nxt, contain=contain,
+                                   ground_core=ground_core, beside_lobby=beside_lobby)
+            if level > 0:
+                for fc in got:
+                    fc.loosened = True
+            return got
         if out and not linear and level > 0:
             self._usual_found.add(level)
         if not out and not linear and self._linear_ok(level, only) and self.clock.now() < self.deadline:
@@ -1781,6 +1808,13 @@ class LayoutGenerator:
                     # used to stop there, and the whole plot, 85.0 Vastu against 62.2, was never searched)
                     held += alt.candidates
                     continue
+                if any(c is d for c in alt.candidates[:1] for d in self._loosened_cands):
+                    # (F-017) its best house stacked only once an upper floor's rooms could grow past the sized
+                    # house's cap: the point of sizing the house is lost, so like the door houses it stands beside
+                    # the whole plot's houses, never in their place (60 x 40 ft, four storeys and a basement: the
+                    # sized house, 62.2 Vastu, came back at once where the whole plot plans at 83.2)
+                    held += alt.candidates
+                    continue
                 return self._with_held(alt, held)
         if tried and not self.free_place:  # (a free-placement run keeps its one time limit, the sized try included)
             self.deadline = self.clock.now() + limit  # the whole plot's own search: its full time, after the tries
@@ -1800,9 +1834,21 @@ class LayoutGenerator:
             # usual ones, never in their place, so the retries below still run (on narrow plots the compact room sizes
             # often find every anchor exact, with larger bedrooms) and the best of both is kept
             anchored, out = out.candidates, self._without_candidates(out)
+        elif self._linear_only(out.candidates) and self._fallbacks and not self.free_place:
+            # only houses whose upper floor stacked with the linear rows of a wide, shallow floor: held the same way, the
+            # retries running with one time limit (F-021, F-026)
+            anchored, out = out.candidates, self._without_candidates(out)
+            self.deadline = self.clock.now() + LINEAR_FALLBACK_SHARE * self.s.generation_timeout_seconds
         if out.candidates or not self._fallbacks or self.free_place:
             return out
         return self._with_anchored(self._fallback_chain(out), anchored)
+
+    def _linear_only(self, cands: list[Candidate]) -> bool:
+        """Every house has a floor laid out in the linear rows of a wide, shallow floor (topology._linear_family). Such
+        houses never end the search on their own, even when they meet every anchor they can: the retries found better
+        ones before the linear rows existed (42 x 21 ft, two storeys, west road: 37.5 Vastu on the linear rows, 60.3
+        with the retries; 76 x 26 ft triplex 24.2 -> 44.4)."""
+        return bool(cands) and bool(self._linear_ids) and all(c.id in self._linear_ids for c in cands)
 
     def _anchor_only(self, cands: list[Candidate]) -> bool:
         """Every house is built on an anchor-first ground floor (planning/anchor_family.py) and each misses a critical
@@ -1852,19 +1898,35 @@ class LayoutGenerator:
         tight = compact_rooms(compact or self.req, code_minimum=True) if self._own_context else None
         narrow = landing_stair(tight) if tight is not None and self.wfp <= PORCH_MAX_WIDTH_MM else None
         furthest, furthest_why = out, None
+        linear: list[Candidate] = []  # (F-021) retries' houses stacked only with the linear rows, missing an anchor
         for alt_req, why, share in ((compact, "compact staircase", 1.0), (inside, "staircase inside the home", 1.0),
                                     (small, "compact room sizes", 1.0), (small_inside, "compact room sizes", 1.0),
                                     (narrow, "homes off the stair landing", 1.0)):
             if alt_req is None:
                 continue
+            if linear:
+                # once a retry planned linear houses, the next ones only get the time left of the fallbacks' share
+                share = (self.deadline - self.clock.now()) / self.s.generation_timeout_seconds
+                if share * self.s.generation_timeout_seconds < MIN_LINEAR_RETRY_S:
+                    break
             self.progress("generating_candidates", {"retry": why})
             alt = self._retry(alt_req, share)
             if alt.candidates:
                 for c in alt.candidates:
                     c.plan.requirements_fingerprint = self.fingerprint
+                if self._linear_only(alt.candidates) and not self.free_place:
+                    # like the whole plot's own linear houses (_run): kept, and the next retry still runs (the staircase
+                    # inside the home planned 73 x 30 ft at 57.9 Vastu, the compact staircase's linear rows 16.0)
+                    linear += alt.candidates
+                    continue
+                if linear:
+                    return dataclasses.replace(alt, candidates=select_final(alt.candidates + linear,
+                                                                            self.s.max_candidates))
                 return alt
             if _floors_solved(alt.infeasibility) > _floors_solved(furthest.infeasibility):
                 furthest, furthest_why = alt, why
+        if linear:
+            return dataclasses.replace(out, candidates=select_final(linear, self.s.max_candidates), infeasibility=None)
         # an open kitchen that fits nowhere on this plot: the kitchen as a room of its own (the whole chain again), so
         # choosing an open kitchen never loses a brief that plans with an ordinary kitchen
         closed = closed_kitchen(self.req) if self._fallbacks else None
@@ -2002,6 +2064,8 @@ class LayoutGenerator:
         alt = sub.run()
         self.free_reports += sub.free_reports
         self._door_cands += sub._door_cands  # (so _is_door still knows them here)
+        self._loosened_cands += sub._loosened_cands
+        self._linear_ids |= sub._linear_ids
         self._turned_cands += sub._turned_cands
         for c in alt.candidates:
             c.plan.requirements_fingerprint = self.fingerprint
@@ -2172,6 +2236,10 @@ class LayoutGenerator:
             # an open stilt behind the plot gate: the parking floor fits round any staircase at the back, so the home
             # floors choose where it stands (as an architect plans the typical floor first), not the parking
             home_led = any(a.id == GATED_STILT_NOTE_ID for a in self.req.assumptions) and not self.free_place
+            # (F-017) the looser room-growth cap upstairs comes last (below): run first, its retries took the time the
+            # fallbacks had before (a 60 x 40 ft stilt house: 14.5 s left for the upper floor leading, not 24.9, and
+            # it found none of the stair-row houses, Vastu 71.5, that it found before)
+            self._defer_loose, self._loose_deferred = True, False
             if home_led:
                 combos = self._upper_led(floors_req, n_floors, want, behind_car=True)
             for g in walk:
@@ -2199,8 +2267,10 @@ class LayoutGenerator:
             def usual() -> bool:
                 # houses whose floors all keep the usual stair core: a house stacked only by turning the core across
                 # the road on a shallow floor (topology._turned_first) still lets the fallbacks look for one, which
-                # were measured to keep more of the Vastu placements
-                return any(not any(f.variant.turned_core for f in c) for c in combos)
+                # were measured to keep more of the Vastu placements. So does a house whose upper floor stacked only
+                # with the linear rows of a wide, shallow floor (F-021): before them those fallbacks planned the house
+                # (73 x 30 ft, west road, two storeys: 57.9 Vastu, against 11.4 on the linear rows alone)
+                return any(not any(f.variant.turned_core or f.variant.family == LINEAR for f in c) for c in combos)
 
             if not usual() and not home_led and not self.free_place and self.clock.now() < self.deadline:
                 combos += self._upper_led(floors_req, n_floors, want)
@@ -2230,6 +2300,23 @@ class LayoutGenerator:
                 self._anchor_clock[0] += self.clock.elapsed() - t
                 if chain:
                     combos.append(chain)
+            self._defer_loose = False
+            if self._loose_deferred and not self.free_place and self.clock.now() < self.deadline:
+                # (F-017) upper floors that found nothing at the room-growth cap, planned again at the looser one: the
+                # ground layouts already walked whose stack failed are stacked again, beside what was found so far
+                for key in [k for k, v in upper_cache.items() if not v]:
+                    del upper_cache[key]
+                stacked = {id(c[0]) for c in combos}
+                added = 0
+                for g in walk:
+                    if self.clock.now() > self.deadline or added >= want:
+                        break
+                    if id(g) in stacked or self._core(g) not in positions_tried:
+                        continue
+                    chain = stack(g)
+                    if chain:
+                        combos.append(chain)
+                        added += 1
         if self._strict_vastu() and combos:
             # the best layouts on how they work alone (stairs near the door, little passage), whatever Vastu says
             built = {id(c[0]) for c in combos}
@@ -2274,7 +2361,13 @@ class LayoutGenerator:
             out.append(cand)
         self.progress("scoring", {"valid": len(out)})
         final = select_final(self._door_guard(out), self.s.max_candidates)
-        return [self._held(c, chains.get(id(c)), n_floors, assumptions, required, dropped) for c in final]
+        held = [self._held(c, chains.get(id(c)), n_floors, assumptions, required, dropped) for c in final]
+        for c, h in zip(final, held):
+            if any(fc.loosened for fc in chains.get(id(c)) or []):
+                self._loosened_cands.append(h)
+            if any(fc.variant.family == LINEAR for fc in chains.get(id(c)) or []):
+                self._linear_ids.add(h.id)
+        return held
 
     def _is_door(self, c: Candidate) -> bool:
         """Whether the house is built on a stair-row-with-entry-lobby ground floor (topology "core-door")."""

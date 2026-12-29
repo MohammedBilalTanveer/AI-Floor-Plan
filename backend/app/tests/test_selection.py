@@ -1,5 +1,6 @@
 """Which plans are shown: at most 4, best first, close to the best, and genuinely different."""
-from app.planning.selection import LEAD_NOTE, NEAR_TIE, SCORE_WINDOW, VASTU_TIE_MARGIN, similarity, vastu_tier
+from app.planning.selection import (LEAD_NOTE, NEAR_TIE, NEAR_TIE_HIGH, SCORE_WINDOW, VASTU_TIE_MARGIN, similarity,
+                                    vastu_tier)
 
 
 def _check(outcome):
@@ -12,7 +13,8 @@ def _check(outcome):
     scores = [c.score.total for c in cands]
     assert scores[1:] == sorted(scores[1:], reverse=True)
     if scores[0] < max(scores):  # a near-tie promoted for clearly better Vastu, and it says so
-        assert max(scores) - scores[0] <= NEAR_TIE and cands[0].highlights[0] == LEAD_NOTE
+        # (the tie widens with the Vastu lead: NEAR_TIE per VASTU_TIE_MARGIN points of Vastu, up to NEAR_TIE_HIGH)
+        assert max(scores) - scores[0] <= NEAR_TIE_HIGH and cands[0].highlights[0] == LEAD_NOTE
         assert all(cands[0].vastu.score - c.vastu.score >= VASTU_TIE_MARGIN for c in cands
                    if c.score.total > scores[0])
     everyone = outcome.candidates

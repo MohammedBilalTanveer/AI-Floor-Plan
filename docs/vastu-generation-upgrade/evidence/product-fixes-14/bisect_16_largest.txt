@@ -1,0 +1,19 @@
+Vastu score of the 16 largest remaining drops at each engine commit since campaign v3 (one run each, Python 3.12, 4 at a time)
+a85bea7 = campaign v3; 573825a room sizes (F-023 part 1); 323abbf wide plots (F-021) + sized try (F-024); efcf885 hall trim + reorder; 39b07dc kitchen (F-017 round 4); 507965f work clock (F-025); e278842 stores (F-022); 5d14728 kitchen (F-017 round 5) = campaign v4
+case                                          a85bea7  573825a  323abbf  efcf885  39b07dc  507965f  e278842  5d14728
+A2-DIMX-P-73x30-W-IND-G+1-L0-PK10-B0-SB-UNK-     57.9     57.9     11.4     11.4     11.4     11.4     11.4     11.4
+A2-DIMX-P-75x23-S-TRI-G+2-L0-PK00-B0-SB-UNK-     53.5     53.5     22.2     22.2     22.2     22.2     22.2     22.2
+A2-DIMX-P-54x27-E-STL-G+2-L1-PK11-B0-SB-UNK-     82.1     82.1     51.6     51.6     51.6     51.6     51.6     51.6
+A2-DIMX-P-47x31-S-FPF-G+1-L0-PK00-B0-SB-UNK-     38.5     10.0     10.0      9.0      9.0      9.0      9.0      9.0
+A2-DIMX-P-65x57-S-FPF-G+1-L0-PK00-B0-SB-UNK-     47.9     47.9     47.9     46.9     46.9     46.9     46.9     20.6
+A2-DIMX-P-43x31-S-IND-G+1-L0-PK10-B0-SB-UNK-     46.6     23.8     23.8     23.8     23.8     23.8     23.8     23.8
+B-VMULTI-P-40x60-N-FPF-G+2-LA-PK10-B0-SB-UNK     87.9     68.7     68.7     68.7     68.7     68.7     68.7     68.7
+A2-DIMX-P-39x41-N-TRI-G+2-L0-PK00-B0-SB-UNK-     73.8     55.0     67.1     55.0     55.0     55.0     55.0     55.0
+A1-DIM-P-22x59-S-IND-G-L0-PK00-B0-SB-UNK-VPP     41.8     23.8     23.8     23.8     23.8     23.8     23.8     23.8
+A2-DIMX-P-64x29-E-STL-G+2-L1-PK11-B0-SB-UNK-     84.2     84.2     66.4     66.4     66.4     66.4     66.4     66.4
+A2-DIMX-P-59x28-W-STL-G+2-L1-PK11-B0-SB-UNK-     31.7     31.7     15.7     15.7     15.7     15.7     15.7     15.7
+B-PW-P-80x60-N-STL-G+1-L1-PK11-B0-SB-TYP-VH-     82.8     82.2     82.2     82.2     82.2     82.2     82.2     69.2
+B-PW-P-60x40-N-STL-G+1-L1-PK11-B0-SB-UNK-VPP     71.5     71.5     71.5     71.5     71.5     72.4     71.5     57.2
+B-PW-P-80x60-N-STL-G+1-L1-PK11-B0-SB-UNK-VPP     71.4     71.4     71.4     71.4     71.4     71.4     71.4     57.2
+B-BSMT-P-30x50-N-IND-G+1-L0-PKA-BBS[BSMT-STO     89.2     77.2     77.2     77.2     77.2     77.2     77.2     77.2
+A2-DIMX-P-74x24-S-STL-G+2-L1-PK11-B0-SB-UNK-     26.8     26.8     15.2     15.2     15.2     15.2     15.2     15.2

@@ -1,0 +1,14 @@
+{
+ "campaign_id": "FTC-2026-12-27",
+ "branch": "product-fixes-13",
+ "sha": "5d14728",
+ "env": "isolated cloud container (no production service, no network calls by the engine); LLM_PROVIDER=rules, AUTH_STORE=memory, in-memory SQLite",
+ "python": "3.13.18 (local venv, as in campaign v3; CI and Render use 3.12)",
+ "os": "Linux 6.18.44 x86_64 (glibc 2.39)",
+ "cpu": "x86_64, 4 vCPU",
+ "ram": "15.7 GB total, 15.2 GB available at campaign start",
+ "node": "v22.23.5",
+ "previous_campaign": "FTC-2026-12-24 (engine a85bea7), docs/full-test-campaign-v3/",
+ "fixes": {},
+ "note": "Nothing else ran on the machine during the campaign, so its runtimes are comparable. 93 cases were dropped by a harness bug (a worker recycled after 150 cases lost the case already handed to it); the bug was fixed in scripts/coverage_runner.py and the 93 cases were run with --resume on the same engine commit."
+}

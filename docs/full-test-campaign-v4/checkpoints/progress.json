@@ -1,0 +1,13 @@
+{
+ "completed_this_run": 93,
+ "remaining_this_run": 0,
+ "statuses_this_run": {
+  "PARTIAL": 57,
+  "PASS": 28,
+  "EXPECTED_INFEASIBLE": 7,
+  "EXPECTED_INVALID": 1
+ },
+ "elapsed_s": 309,
+ "at": "2026-12-28 06:03:40",
+ "finished": true
+}

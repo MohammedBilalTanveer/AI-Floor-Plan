@@ -463,6 +463,10 @@ def run_batch(cases: list[dict], out_dir: Path, workers: int = 3, timeout: float
             except queue.Empty:
                 wid, payload = None, None
             if payload == "RECYCLE":
+                # the case handed to this worker after its last result, before the RECYCLE was read, goes back to the
+                # front of the queue: the old worker never takes it (it was lost, one case per recycle, 93 in a run)
+                if slots[wid]["case"] is not None:
+                    pending.insert(0, slots[wid]["case"])
                 slots[wid]["p"].join(timeout=5)
                 spawn(wid)
                 continue
