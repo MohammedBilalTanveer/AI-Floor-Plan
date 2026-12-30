@@ -33,6 +33,8 @@ Evidence files are in `evidence/`.
 | F-023 | Medium | **Mostly fixed (product-fixes-7, product-fixes-9); open on floors with storeys above** | Spare floor area piled into one hall (a 19'5" × 44'4" dining room beside 9 × 13 ft bedrooms, 40 × 60 ft). Surplus past 2× a room's size now weighs more (product-fixes-7), and a hall over 2.5× its size is cut back: the rest joins a bedroom or study beside it, or, on a top floor, becomes an open court with a gallery along one or both sides (product-fixes-9). 60 plans: halls over 4× 27 → 10, over 3× 51 → 26, no plan lost, Vastu of all options 65.1 → 65.2, overall score 75.9 → 76.4. |
 | F-026 | High | **Partly fixed (product-fixes-14, -15, -16)** | Campaign v4: 150 cases scored 5+ Vastu points lower than in v3. Fixed in three rounds (ranking tie, wide-plot fallbacks, upper-floor retry timing, room-size measure in the search, the door guard and apartment flats on the linear measure, the relaxed pass after linear rows). Of the 15 multi-storey plans "not found" after round 2: 5 recovered, 3 are not lower when run alone on the same machine, 4 now lead with a plan meeting more critical anchors, 3 still lower (70 x 21 W, 75 x 23 S and 77 x 22 W triplex). Cost: wide stilt plots take about twice as long (median 85 -> 163 s, slowest 284 s). |
 | F-027 | Medium | **Partly fixed (product-fixes-17)** | Wide stilt plots took about twice as long after F-026 round 3 (median 85 -> 163 s on the 35 wide multi-storey benchmark cases, slowest 284 s). Two causes cut: the usual search repeated after the linear rows found nothing (558 runs, 3 successes), and the whole plot's search plus its retries running a full time limit each. On the 35 cases the median is now 122 s and no plan was lost; the slowest is still about 290 s, because the search runs until its deadline. |
+| F-028 | High | **Fixed (product-fixes-18)** | South- and west-facing houses were marked down because their road door could not reach the north-east; corner plots never compared their roads. The main door is now graded by a facing-aware nine-pada rule on its own side (FACING_ENTRANCE_RULE.md), and corner plots are planned with the door on each road. 28-plot matrix: doors on an approved pada 25 -> 28, kitchen and master bedroom exact unchanged (27 / 27), no plan lost. |
+| F-029 | Medium | **Open** | With F-028, a 73 x 30 ft two-storey west-road house leads at 64.6 Vastu with the master bedroom out of the south-west, where the previous code's plan (every anchor exact; 70.8 when regraded) is no longer found. Test kept as a strict expected failure. |
 
 ## F-003 – identical twin with a lift (fixed)
 
@@ -1239,6 +1241,96 @@ Every case that moved 5+ points in the 4-at-a-time runs was rerun alone:
 **Not fixed.** The slowest wide cases still take 220-290 s: the search uses the time it is given. A pass over a wide stilt
 floor is 50-70 s, about half of it stacking the upper floor on each of the 10-28 layouts the linear rows return.
 Limiting that, or giving each retry its own share, would cut further, at some risk to the plans these retries find.
+
+## F-028: facing-aware entrance rule
+
+**Problem.** Under the anchor policy the main door was exact only in the north-east zone. A south- or west-facing house
+could not reach it from its road, so its entrance was "infeasible", V-ENTRANCE scored it not met (or avoided), and the
+whole Vastu score dropped. Corner plots planned only the road the brief named first (west before south on a south-west
+corner).
+
+**Change.** The rule, its sources, numbering and measurement are in `FACING_ENTRANCE_RULE.md`. In short: each side has
+its own nine padas, counted from its own corner; the door's pada class decides the grade; the north-east is reported but
+does not decide. The search aims the entrance hall at those padas, and corner plots plan the door on every road side and
+rank the results together.
+
+**Results** (`evidence/product-fixes-18/`): 28 single-storey plots, 20 x 30 to 50 x 80 ft, N / S / E / W, plus eight
+corner plots; previous code (product-fixes-17) against this:
+
+| | Before | After |
+|---|---:|---:|
+| Valid plans | 28 / 28 | 28 / 28 |
+| Door on an approved pada of its own side | 25 | 28 |
+| Kitchen exact SE / master bedroom exact SW | 27 / 27 | 27 / 27 |
+| Pooja room met (rule V-POOJA) | 21 | 21 |
+| Mean Vastu score | 76.8 | 88.3 |
+| Median / max time | 8.4 / 20.6 s | 10.2 / 21.0 s |
+
+- **Score rise is mostly grading.** 25 of the 28 doors were already on an approved pada (the planner had aimed at the old
+  table's good padas). The rise is mostly south- and west-facing houses no longer marked down; the layouts are the same.
+- **Doors that moved:** three north-facing doors at the north-east corner (pada 2, conditional) moved to pada 3, which
+  is approved and still in the north-east zone.
+- **Corner plots** took about 16 s instead of 6 s, because both roads are planned. Five of the eight picked the other
+  road. Ranking compares all criteria, so the pick is not always the higher Vastu score: on the 30 x 40 ft north-east
+  corner the east door (Vastu 96.4) beat the north door (98.9) on the overall score.
+
+**Tests changed.** Eight existing tests asserted the north-east-only rule this replaces, or an outcome it changed:
+
+- **Entrance grade:** a south or west road door "infeasible"; a north-east corner door met; the side walkway's door in
+  the north-east zone. These now assert the pada grade.
+- **Score threshold (`test_lead_vastu`):** the 43 x 31 ft two-storey south house now needs 37 instead of 45. The plan
+  that scored 46.6 had its door on south pada 6 (avoided); regraded under the new rule it scores 33.7 with three anchors
+  missed. The plan chosen now misses two (door on conditional pada 2) at 39.3.
+
+- **Twin houses (`test_twin_upgrade`):** a south twin's two doors were required to be "infeasible". Each is now graded
+  on its own home's south padas: both doors are on conditional padas (1 and 3), so "compromise". The test checks that the
+  grade follows the pada class and is never exact off an approved pada.
+- **30 x 40 ft east house (`test_zone_assign`):** the 100-Vastu plan had to come first. The search now also finds a plan
+  with every anchor exact and the door on approved pada 3, Vastu 97.7, with better room sizes (room-size fit 85.6 against
+  73.3). It is 1.2 points ahead overall, outside the 1.0-point near tie where Vastu decides, so it leads and the 100 plan
+  is second. The test requires the 100 plan in the first two, and a lead with no missed anchor on an approved pada.
+- **73 x 30 ft west house (`test_wide_shallow`):** not passing; F-029, kept as a strict expected failure.
+
+**New tests:** `test_facing_entrance.py` (12), covering:
+
+- the numbering and corner of every side;
+- the grade of all 36 side/pada pairs;
+- a south door on pada 4 met though not in the north-east;
+- the 30 x 40 ft house on each road: door exact on an approved pada, kitchen SE and master SW exact, and the SVG, PDF and
+  DXF exports;
+- the south-west corner plot comparing both roads.
+
+**Not done:**
+- a pooja niche instead of a room on small homes;
+- separate children's and guest bedroom zones (the brief has no such rooms; all secondary bedrooms keep V-BEDROOM's
+  S / W / NW);
+- solar shading or verandahs;
+- pada marks on the 2D drawing;
+- the AI-guided Vastu strategy still describes the entrance by zone.
+
+## F-029: a 73 x 30 ft west house loses its all-anchors-exact plan (open)
+
+**What happens.** Two storeys, west road, parking, 2BHK below and a lounge with two bedrooms above. The previous code
+led with an anchor-first plan, kitchen and master bedroom exact, 57.9 Vastu (graded under F-028 it is 70.8 with every
+anchor exact, the door on approved west pada 6). With F-028 the lead is 64.6 with the master bedroom out of the
+south-west, so `test_linear_houses_still_let_the_retries_run` fails on its anchor check.
+
+**Cause, traced.** That plan comes from the stair-first search (the staircase fixed first, the ground floor fitted round
+it), one ground floor per staircase position, from a capped set of anchor-first layouts. The new rule puts the predicted
+door in the middle of the west wall instead of where the old pada table put it. That changes the pre-ranking's
+stair-to-door estimate, so a different set of layouts is solved first: all four have every anchor exact but a wasted
+passage band (space use 39 against 100), so they carry a major layout flaw and rank below the corridor plan. The
+flaw-free layout the old code solved is not reached in the cap.
+
+**Tried, not kept.**
+
+- Ordering the stair-first ground floors by missed anchors before strict-rule breaks, as the final ranking does: the
+  all-exact floor is then stacked, but it is one of the flawed ones.
+- Picking the ground floor under an upper-floor-first staircase by anchors first: no effect.
+- Turning off the new grade in the anchor counter, the pre-ranking, or both: no effect.
+
+**Next step.** Let the anchor-first family rank its layouts by their wasted passage area before solving, so the cap is
+spent on flaw-free layouts; check it on the multi-storey sample before keeping it.
 
 ## Not changed, by design
 

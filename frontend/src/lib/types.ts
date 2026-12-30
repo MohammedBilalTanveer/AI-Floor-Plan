@@ -393,6 +393,11 @@ export interface AnchorItem {
   internal_threshold_zone?: string; internal_threshold_into?: string;
   /** A home's own entrance (twin homes, flats). */
   unit?: string;
+  /** Facing-aware entrance rule: the door's pada on its own road side (counted from that side's own corner). */
+  entrance_rule?: "facing_padas";
+  side?: string | null; pada?: number | null; pada_count?: number | null; pada_counted_from?: string | null;
+  pada_class?: "preferred" | "conditional" | "neutral" | "avoid" | null;
+  approved_padas?: number[]; door_padas?: number[]; door_within_approved?: boolean | null; in_ne_zone?: boolean | null;
 }
 export interface AnchorSummary {
   label: AnchorLabel; met: number; total: number; feasible: number; ranking_active: boolean;

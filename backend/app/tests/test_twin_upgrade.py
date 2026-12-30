@@ -62,6 +62,17 @@ def test_each_twin_home_entrance_is_graded_in_its_own_frame():
     assert "Home A entrance" in labels and "Home B entrance" in labels
 
 
-def test_an_unreachable_home_entrance_is_never_exact():
-    for e in _first("south").vastu.anchors.unit_entrances:
-        assert e.status == "infeasible" and not e.exact_target_met and e.frontage_fallback is not None
+def test_a_south_home_entrance_is_graded_by_its_own_south_padas():
+    """(F-028) Each home's road door is graded by the nine padas of its own south side, counted from its south-east
+    corner, in that home's own frame: the north-east it cannot reach no longer makes it "infeasible". It is exact only on
+    an approved pada; a conditional pada is a compromise, never exact (before: "infeasible" with a frontage fallback,
+    because only the north-east zone counted)."""
+    entrances = _first("south").vastu.anchors.unit_entrances
+    assert {e.unit for e in entrances} == {"a", "b"}
+    for e in entrances:
+        assert e.entrance_rule == "facing_padas" and e.boundary_side == "south" and e.pada_counted_from == "SE"
+        assert e.frontage_fallback is None and e.status != "infeasible"
+        assert e.approved_padas == [4] and e.pada is not None and 1 <= e.pada <= 9
+        expected = {"preferred": "exact", "conditional": "compromise"}.get(e.pada_class, "not_met")
+        assert e.status == expected, (e.unit, e.pada, e.pada_class, e.status)
+        assert e.exact_target_met == (e.pada_class == "preferred")

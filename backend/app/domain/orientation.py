@@ -135,6 +135,20 @@ def pada_of_point(frame: Rect, x: float, y: float, side: Direction, count: int =
     return min(count, max(1, int(t * count) + 1))
 
 
+def pada_from_corner(frame: Rect, x: float, y: float, side: Direction, count_from: str, count: int = 9) -> int:
+    """Which of the ``count`` equal entrance segments (padas) of that side a point is in, 1-based, counted from the
+    side's ``count_from`` corner (``NE``, ``NW``, ``SE`` or ``SW``: one of that side's two ends). The nine-pada
+    convention counts each side on its own (a south side from the south-east, a west side from the north-west ...),
+    unlike ``pada_of_point``'s clockwise 32-pada count; the two numberings are never mixed."""
+    if side in ("north", "south"):
+        start = frame.x1 if "E" in count_from else frame.x
+        t = abs(x - start) / frame.w if frame.w > 0 else 0.0
+    else:
+        start = frame.y1 if count_from.startswith("N") else frame.y
+        t = abs(y - start) / frame.h if frame.h > 0 else 0.0
+    return min(count, max(1, int(t * count) + 1))
+
+
 # plot-based wrappers (kept for callers that use the whole plot as the frame)
 def zone_of_point(x: float, y: float, plot_w: float, plot_h: float) -> Zone:
     return zone_of_point_in(Rect(x=0, y=0, w=plot_w, h=plot_h), x, y)

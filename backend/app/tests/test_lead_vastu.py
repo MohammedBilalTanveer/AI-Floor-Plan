@@ -54,6 +54,10 @@ def test_floors_are_ranked_without_the_swollen_room_weight():
         "preferences": PRIORITY, "confirmed_assumptions": ["provisional_footprint"]})).normalized
     cands = LayoutGenerator(req, settings()).run().candidates
     assert cands and cands[0].validation.valid
-    assert cands[0].vastu.score >= 45.0, [(c.label, c.vastu.score) for c in cands]
+    # (45 under the zone-graded entrance; facing-aware rule, 1.2.0: the plan that scored 46.6 has its door on the south
+    # side's avoided pada 6 and regrades to 33.7 with three critical anchors missed. The plan chosen now misses two, its
+    # door on conditional pada 2, at 39.3)
+    assert cands[0].vastu.score >= 37.0, [(c.label, c.vastu.score) for c in cands]
+    assert cands[0].vastu.anchors.violations <= 2
     plan = cands[0].plan
     assert area_fit(plan)[0] <= area_fit(plan, far_surplus=False)[0]  # the final measure is the heavier one

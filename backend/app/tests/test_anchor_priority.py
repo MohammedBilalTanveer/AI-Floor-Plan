@@ -10,7 +10,7 @@ from app.domain.orientation import point_zone_on_edge_in
 from app.rules.vastu import door_spot
 from app.planning.selection import anchor_tier, anchors_active, select_final
 from app.rules.anchors import anchor_policy, ranks_by_anchors
-from app.rules.vastu import available_profiles, entrance_grade, load_profile, pada_overrides
+from app.rules.vastu import available_profiles, entrance_grade, entrance_rule, load_profile, pada_overrides
 from app.tests.conftest import generate, make_input
 
 PRIORITY = "vastu-planwright-priority"
@@ -37,21 +37,29 @@ def test_legacy_profiles_keep_pada_override_and_do_not_rank_by_anchors():
     for pid in ("vastu-common", "vastu-detailed"):
         prof = load_profile(pid)
         assert pada_overrides(prof) and not ranks_by_anchors(prof)
-    assert not pada_overrides(load_profile(PRIORITY))
+    # (the priority profile grades its main door by the facing-aware nine-pada rule; the legacy profiles keep their own
+    # 32-pada table and never take the nine-pada one)
+    assert entrance_rule(load_profile(PRIORITY)) is not None
+    assert all(entrance_rule(load_profile(pid)) is None for pid in ("vastu-common", "vastu-detailed"))
 
 
 # ------------------------------------------------------------------------------------------------ entrance grade
-def test_a_good_north_pada_is_not_an_exact_NE_entrance_under_the_priority_profile():
-    """Root cause of the 12.7% NE door rate: a good pada (N3-N5 lie in the N / NW) counted as a met entrance."""
+def test_the_priority_profile_grades_a_north_door_by_its_own_padas():
+    """Facing-aware entrance rule (1.2.0): the north side is split into nine padas counted from its north-east corner and
+    the door is graded by its own pada, not by the north-east zone. (Before it the zone decided: the middle of the north
+    side was only acceptable and a door at the north-east corner met, which marked every south- and west-facing house
+    down for a door that could not reach the north-east.)"""
     common, prio = load_profile("vastu-common"), load_profile(PRIORITY)
-    x, y = 4500.0, 9000.0  # the middle of the north side: zone N, a good pada
-    res_c, zone_c, pada_c, good_c = entrance_grade(common, rule(common, "V-ENTRANCE"), FRAME, x, y, "north")
+    x, y = 4500.0, 9000.0  # the middle of the north side: zone N, the fifth of nine padas from the north-east
+    res_c, zone_c, _, good_c = entrance_grade(common, rule(common, "V-ENTRANCE"), FRAME, x, y, "north")
     res_p, zone_p, pada_p, good_p = entrance_grade(prio, rule(prio, "V-ENTRANCE"), FRAME, x, y, "north")
-    assert zone_c == zone_p == "N" and good_c and good_p and pada_c == pada_p
+    assert zone_c == zone_p == "N" and good_c and good_p
     assert res_c == "met"  # legacy behaviour kept for saved plans
-    assert res_p == "partly_met"  # the zone decides: N is only acceptable
-    res_ne, zone_ne, _, _ = entrance_grade(prio, rule(prio, "V-ENTRANCE"), FRAME, 8200.0, 9000.0, "north")
-    assert zone_ne == "NE" and res_ne == "met"
+    assert (res_p, pada_p) == ("met", 5)  # an approved north pada
+    # the north-east corner (pada 1 of 9) is in the north-east zone but only a conditional pada: its zone alone does not
+    # make it met
+    res_ne, zone_ne, pada_ne, _ = entrance_grade(prio, rule(prio, "V-ENTRANCE"), FRAME, 8200.0, 9000.0, "north")
+    assert (zone_ne, pada_ne, res_ne) == ("NE", 1, "partly_met")
 
 
 def test_a_SW_door_is_never_rescued_by_a_pada_under_the_priority_profile():
@@ -126,11 +134,15 @@ def test_selecting_the_same_plans_twice_adds_each_note_once(east_outcome):
     assert [(c.label, list(c.highlights), list(c.ranking), list(c.compromises)) for c in twice] == snap
 
 
-def test_unreachable_NE_entrance_is_reported_infeasible_not_exact():
+def test_a_west_road_entrance_is_graded_by_the_west_padas_not_the_north_east():
+    """A west-only plot cannot reach the north-east from its road; under the facing-aware rule its door is graded by the
+    west side's own padas (3-6 from the north-west approved), never marked down for the north-east."""
     out = generate(_brief("west"))
-    a = out.candidates[0].vastu.anchors
-    assert a.entrance.status == "infeasible" and not a.entrance.target_accessible
-    assert a.label != "exact_anchor_match" and a.conflicts
+    e = out.candidates[0].vastu.anchors.entrance
+    assert e.entrance_rule == "facing_padas" and e.boundary_side == "west"
+    assert e.approved_padas == [3, 4, 5, 6] and e.pada in e.approved_padas
+    assert e.status == "exact" and e.target_accessible
+    assert e.in_ne_zone is False
 
 
 # ------------------------------------------------------------------------------------------------ B14

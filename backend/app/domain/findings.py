@@ -112,6 +112,19 @@ class EntranceAnchor(BaseModel):
     internal_threshold_opening_id: str | None = None
     internal_threshold_zone: str | None = None
     internal_threshold_into: str | None = None
+    # (facing-aware entrance rule) the door is graded by the pada it stands in on its own side, each side counted from
+    # its own corner, not by whether it reaches the north-east. "ne_zone": the legacy north-east target.
+    entrance_rule: Literal["ne_zone", "facing_padas"] = "ne_zone"
+    pada_count: int | None = None
+    pada_counted_from: str | None = None  # the corner pada 1 starts at (NE, NW, SE or SW)
+    pada_class: Literal["preferred", "conditional", "neutral", "avoid"] | None = None
+    approved_padas: list[int] = Field(default_factory=list)
+    conditional_padas: list[int] = Field(default_factory=list)
+    avoid_padas: list[int] = Field(default_factory=list)
+    door_padas: list[int] = Field(default_factory=list)  # the padas the door's width spans
+    door_within_approved: bool | None = None  # the whole door width inside approved padas
+    door_width_mm: float | None = None
+    in_ne_zone: bool | None = None  # reported beside the pada grade; never the grade itself under this rule
 
 
 class RoomAnchor(BaseModel):

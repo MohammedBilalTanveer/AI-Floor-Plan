@@ -190,6 +190,7 @@ TWIN_PAIR_K = 3  # twins with different homes: each home's best plans, every one
 SIDE_PATH_FOR = {"south": "east", "west": "north"}  # the road -> the side whose walkway reaches the north-east
 SIDE_PATH_RESERVE_MM = 1000.0  # the walkway kept when the user asks for one where the setback is narrower
 MIN_SIDE_PATH_S = 10.0  # the least time left for the side-path plans to be tried
+MIN_OTHER_ROAD_S = 10.0  # the least time left for a corner plot's plans with the main door on its other road
 MIN_TWIN_RUN_S = 8.0  # ... and the least time one home's search gets, the job's time shared between them
 BASEMENT_ROOM_CAP = 2.0  # x the room's usual target area
 MAX_JOINT_PAIRS = 60
@@ -1698,6 +1699,8 @@ class LayoutGenerator:
         side = self._side_path_entry()
         if side is not None:
             out = self._with_side_path(out, *side)
+        for road in self._other_roads():
+            out = self._with_other_road(out, road)
         if (not out.candidates and self._fallbacks and not self.free_place and out.infeasibility is not None
                 and not out.infeasibility.get("explained")):
             # nothing plans, even after the retries: what clashes in the brief as asked, said first (only now, so a brief
@@ -1770,6 +1773,56 @@ class LayoutGenerator:
         if not kept:
             return out
         stats = {**out.stats, "side_path": {"side": side, "plans": len(kept)}}
+        if not out.candidates:
+            return GenerationOutcome(select_final(kept, self.s.max_candidates), None, stats, alt.dropped_rooms)
+        return GenerationOutcome(select_final(out.candidates + kept, self.s.max_candidates), None, stats,
+                                 out.dropped_rooms)
+
+    def _other_roads(self) -> list[str]:
+        """A corner plot's other road sides, for plans with the main door on each (facing-aware entrance rule): every
+        accessible side has its own approved padas, so the door is compared on each road, never on a side without one.
+        Not for twins, apartments, irregular or free-placed plots, nor inside a retry or an alternative run."""
+        from app.rules.vastu import entrance_rule
+
+        prefs = self.req.preferences
+        if (not self._own_context or not self._fallbacks or self.free_place or self.cuts or not prefs.vastu_enabled
+                or self.req.house_type == "twin" or self.req.apartment is not None or self.req.plot_outline_mm
+                or _RUN_DEPTH.get() > 1 or entrance_rule(load_profile(prefs.vastu_profile)) is None):
+            return []
+        return [r for r in dict.fromkeys(self.req.road_sides) if r != self.req.road_side]
+
+    def _with_other_road(self, out: GenerationOutcome, road: str) -> GenerationOutcome:
+        """The house planned with its main door on a corner plot's other road ``road`` (the same plot, turned so that road
+        is its frontage), ranked together with the plans on the main road: a south-west corner plot compares its south-
+        and west-side entrances. Only in the time the main road's plans left."""
+        req = self.req
+        left = self.deadline - self.clock.now()
+        if left < MIN_OTHER_ROAD_S or self.cancel():
+            return out
+        true_frame = LocalFrame(req.road_side, req.frontage_mm, req.depth_mm)
+        across = (req.road_side in ("north", "south")) != (road in ("north", "south"))
+        F, D = (req.depth_mm, req.frontage_mm) if across else (req.frontage_mm, req.depth_mm)
+        turned = LocalFrame(road, F, D)  # type: ignore[arg-type]
+        by_world = {true_frame.world_direction(k): v for k, v in (req.setbacks_mm or {}).items()}  # type: ignore[arg-type]
+        sb = {k: by_world.get(turned.world_direction(k), 0.0) for k in ("front", "rear", "left", "right")} \
+            if req.setbacks_mm else None
+        rreq = req.model_copy(update={"road_side": road, "facing": road, "side_entrances": [],
+                                      "frontage_mm": F, "depth_mm": D, "setbacks_mm": sb})
+        s = self.s.model_copy(update={"generation_timeout_seconds": left})
+        self.progress("generating_candidates", {"retry": f"main door on the {road} road (corner plot)"})
+        try:
+            alt = LayoutGenerator(rreq, s, self.cancel, self.progress, anchor_clock=self._anchor_clock).run()
+        except Exception:  # the main road's plans stand without it
+            log.exception("corner-plot other-road alternative failed")
+            return out
+        kept = []
+        for c in alt.candidates:
+            plan = c.plan.model_copy(update={"requirements_fingerprint": self.fingerprint})
+            note = f"Main door on the {road} road of this corner plot (its {req.road_side} road is the other frontage)."
+            kept.append(c.model_copy(update={"plan": plan, "highlights": [*c.highlights, note]}))
+        if not kept:
+            return out
+        stats = {**out.stats, "other_road": {**out.stats.get("other_road", {}), road: len(kept)}}
         if not out.candidates:
             return GenerationOutcome(select_final(kept, self.s.max_candidates), None, stats, alt.dropped_rooms)
         return GenerationOutcome(select_final(out.candidates + kept, self.s.max_candidates), None, stats,

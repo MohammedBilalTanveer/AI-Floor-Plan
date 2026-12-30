@@ -255,10 +255,12 @@ class AnchorCounter:
     def __init__(self, profile_id: str, frame, u0: float, v0: float, w_mm: float, d_mm: float, house: Rect,
                  road_sides: list[str]) -> None:
         from app.rules.anchors import anchor_policy
-        from app.rules.vastu import load_profile
+        from app.rules.vastu import entrance_rule, load_profile
 
         self.profile_id = profile_id
-        self.pol = anchor_policy(load_profile(profile_id))
+        self.prof = load_profile(profile_id)
+        self.pol = anchor_policy(self.prof)
+        self.facing = entrance_rule(self.prof) is not None
         self.frame, self.u0, self.v0, self.w, self.d = frame, u0, v0, w_mm, d_mm
         self.house = house
         self.zones = zone_rects_in(house)
@@ -303,7 +305,14 @@ class AnchorCounter:
             spot = door_spot(self.house, self.side, o, line, lo, hi, profile_id=self.profile_id, step=ESTIMATE_STEP_MM)
             at = spot[1] if spot is not None else (lo + hi) / 2
             x, y = (at, line) if o == "h" else (line, at)
-            if point_zone_on_edge_in(self.house, x, y) == self.pol["anchors"]["main_entrance"]["target"]:
+            if self.facing:
+                # (facing-aware entrance rule: exact on an approved pada of the door's own side)
+                from app.rules.vastu import facing_pada
+
+                fp = facing_pada(self.prof, self.house, x, y, self.side)
+                if fp is not None and fp[1] == "preferred":
+                    n += 1
+            elif point_zone_on_edge_in(self.house, x, y) == self.pol["anchors"]["main_entrance"]["target"]:
                 n += 1
         return n
 

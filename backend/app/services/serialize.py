@@ -44,6 +44,15 @@ def candidate_summary(c: Candidate, plan_id: str, version: int, with_previews: b
     return out
 
 
+def _pada_fields(e) -> dict:
+    """A facing-aware entrance's pada grade, for the option card: its side, pada and class, the side's approved padas."""
+    if getattr(e, "entrance_rule", "ne_zone") != "facing_padas":
+        return {}
+    return {"entrance_rule": "facing_padas", "side": e.boundary_side, "pada": e.pada, "pada_count": e.pada_count,
+            "pada_counted_from": e.pada_counted_from, "pada_class": e.pada_class, "approved_padas": e.approved_padas,
+            "door_padas": e.door_padas, "door_within_approved": e.door_within_approved, "in_ne_zone": e.in_ne_zone}
+
+
 def _anchors(c: Candidate) -> dict:
     a = c.vastu.anchors
     items = []
@@ -51,14 +60,14 @@ def _anchors(c: Candidate) -> dict:
         e = a.entrance  # type: ignore[union-attr]
         items.append({"anchor": "main_entrance", "label": "Main entrance", "target": e.target_zone,
                       "actual": e.actual_zone, "status": e.status, "reason": e.reason,
-                      **({"frontage_fallback": e.frontage_fallback} if e.frontage_fallback else {}),
+                      **({"frontage_fallback": e.frontage_fallback} if e.frontage_fallback else {}), **_pada_fields(e),
                       **({"internal_threshold_zone": e.internal_threshold_zone,
                           "internal_threshold_into": e.internal_threshold_into} if e.internal_threshold_zone else {})})
     for e in a.unit_entrances:  # type: ignore[union-attr]
         if e.status != "not_evaluated":
             items.append({"anchor": "main_entrance", "label": f"Home {(e.unit or '').upper()} entrance",
                           "target": e.target_zone, "actual": e.actual_zone, "status": e.status, "reason": e.reason,
-                          "level": e.level, "unit": e.unit,
+                          "level": e.level, "unit": e.unit, **_pada_fields(e),
                           **({"frontage_fallback": e.frontage_fallback} if e.frontage_fallback else {})})
     for r in a.rooms:  # type: ignore[union-attr]
         items.append({"anchor": r.anchor, "label": r.room_name, "target": r.target_zone, "actual": r.dominant_zone,

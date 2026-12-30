@@ -29,7 +29,7 @@ from pathlib import Path
 from app.domain.findings import VastuOutcome, VastuReport
 from app.domain.footprint import COMMON, unit_of
 from app.domain.geometry import Rect
-from app.domain.orientation import (Direction, Zone, dominant_zone_in, edge_of_point_in, pada_of_point,
+from app.domain.orientation import (Direction, Zone, dominant_zone_in, edge_of_point_in, pada_from_corner, pada_of_point,
                                     point_zone_on_edge_in, zone_area_shares_in, zone_of_point_in, zone_rects_in)
 from app.domain.plan import WallSegment
 from app.domain.plan import BuildingPlan
@@ -152,6 +152,78 @@ def pada_overrides(prof: dict) -> bool:
     return bool((prof.get("entrance_padas") or {}).get("pada_overrides_zone", True))
 
 
+PADA_CLASSES = ("preferred", "conditional", "neutral", "avoid")
+PADA_OUTCOME = {"preferred": "met", "conditional": "partly_met", "neutral": "not_met", "avoid": "not_met"}
+
+
+def entrance_rule(prof: dict) -> dict | None:
+    """The profile's facing-aware entrance rule (``entrance_rule.mode == "facing_padas"``), else None. Under it a main
+    door is graded by the pada it stands in on its own side, each side with its own count, starting corner and approved,
+    conditional and avoided padas, never by whether it reaches the north-east."""
+    r = prof.get("entrance_rule")
+    return r if r and r.get("mode") == "facing_padas" else None
+
+
+def side_padas(rule_cfg: dict, side: str) -> dict:
+    return rule_cfg["sides"].get(side) or {}
+
+
+def pada_class(rule_cfg: dict, side: str, pada: int) -> str:
+    """preferred / conditional / avoid as the side's table lists the pada; neutral when it lists it nowhere."""
+    t = side_padas(rule_cfg, side)
+    for cls in ("preferred", "conditional", "avoid"):
+        if pada in t.get(cls, []):
+            return cls
+    return "neutral"
+
+
+def facing_pada(prof: dict, frame: Rect, x: float, y: float, side: str) -> tuple[int, str] | None:
+    """(pada, class) of a door centre at (x, y) on the ``side`` edge under the facing-aware rule; None without one."""
+    cfg = entrance_rule(prof)
+    if cfg is None or side not in cfg["sides"]:
+        return None
+    t = side_padas(cfg, side)
+    pada = pada_from_corner(frame, x, y, side, t["count_from"], int(cfg.get("count", 9)))  # type: ignore[arg-type]
+    return pada, pada_class(cfg, side, pada)
+
+
+def entrance_point(prof: dict, rule: dict, frame: Rect, x: float, y: float,
+                   side: Direction | None) -> tuple[str, Zone, int | None, bool, float]:
+    """(outcome, zone, pada, good pada, credit) of a main door at (x, y): ``entrance_grade`` plus its credit. Under the
+    facing-aware rule the pada's class decides (an avoided pada costs the avoid penalty, wherever its zone)."""
+    g = grading(prof)
+    if entrance_rule(prof) is not None and side is not None:
+        zone = point_zone_on_edge_in(frame, x, y)
+        fp = facing_pada(prof, frame, x, y, side)
+        if fp is not None:
+            pada, cls = fp
+            res = PADA_OUTCOME[cls]
+            return res, zone, pada, cls == "preferred", (-g["avoid_penalty"] if cls == "avoid" else VALUE[res])
+    res, zone, pada, good = entrance_grade(prof, rule, frame, x, y, side)
+    return res, zone, pada, good, _entrance_credit(res, zone, good, rule, g, pada_overrides(prof))
+
+
+def pada_text(prof: dict, side: str, pada: int, good: bool, what: str = "door") -> str:
+    """The door's pada in words, in the profile's own numbering."""
+    cfg = entrance_rule(prof)
+    if cfg is not None and side in cfg["sides"]:
+        t = side_padas(cfg, side)
+        cls = pada_class(cfg, side, pada)
+
+        def lst(k: str) -> str:
+            return ", ".join(str(p) for p in t.get(k, [])) or "none"
+        word = {"preferred": "an approved entrance pada", "conditional": "a conditional (fallback) pada",
+                "avoid": "a pada to avoid", "neutral": "neither approved nor avoided"}[cls]
+        return (f" On the {side} side it is in pada {pada} of {cfg.get('count', 9)}, counted from the "
+                f"{ZONE_NAMES[t['count_from']]} corner: {word} (approved {lst('preferred')}; conditional "
+                f"{lst('conditional')}; avoid {lst('avoid')}). Graded by the {side}-side entrance rule, not by whether the "
+                f"{what} reaches the north-east.")
+    table = prof["entrance_padas"]
+    fine = ", ".join(str(p) for p in table["good"].get(side, [])) or "none"
+    return (f" On the {side} side it is in pada {pada} of {table['count']} (counted clockwise from the north-east corner); "
+            f"padas {fine} on this side are traditionally good{' — this ' + what + ' is on one' if good else ''}.")
+
+
 def entrance_grade(prof: dict, rule: dict, frame: Rect, x: float, y: float,
                    side: Direction | None) -> tuple[str, Zone, int | None, bool]:
     """(outcome, zone, pada, good pada) of a main door at (x, y) on the ``side`` edge of ``frame``. With a pada
@@ -159,6 +231,9 @@ def entrance_grade(prof: dict, rule: dict, frame: Rect, x: float, y: float,
     falls; any other spot is at best partly met (a door in a preferred zone but off its good padas). Where padas do not
     override (see ``pada_overrides``) the zone decides and the pada is reported beside it."""
     zone = point_zone_on_edge_in(frame, x, y)
+    fp = facing_pada(prof, frame, x, y, side) if side is not None else None
+    if fp is not None:
+        return PADA_OUTCOME[fp[1]], zone, fp[0], fp[1] == "preferred"
     res = "met" if zone in rule["preferred"] else "partly_met" if zone in rule["acceptable"] else "not_met"
     table = prof.get("entrance_padas")
     if not table or side is None:
@@ -195,6 +270,24 @@ def door_spot(frame: Rect, side: Direction, orientation: str, line: float, lo: f
         return None
     g = grading(prof)
     override = pada_overrides(prof)
+    facing = entrance_rule(prof)
+    anchor_zone = ((prof.get("anchor_policy") or {}).get("anchors", {}).get("main_entrance") or {}).get("target")
+    fast = None
+    if facing is not None and side in facing["sides"]:
+        # the pada class along the wall, precomputed (door_spot runs for every arrangement the search estimates)
+        t = side_padas(facing, side)
+        n = int(facing.get("count", 9))
+        classes = [pada_class(facing, side, p) for p in range(n + 1)]
+        credit_of = {k: (-g["avoid_penalty"] if k == "avoid" else VALUE[PADA_OUTCOME[k]]) for k in PADA_CLASSES}
+        if side in ("north", "south"):
+            start, length = (frame.x1 if "E" in t["count_from"] else frame.x), frame.w
+        else:
+            start, length = (frame.y1 if t["count_from"].startswith("N") else frame.y), frame.h
+        reach = {"north": ("N", "NE", "NW"), "south": ("S", "SE", "SW"), "east": ("E", "NE", "SE"),
+                 "west": ("W", "NW", "SW")}.get(side, ())
+
+        def fast(v: float) -> str:
+            return classes[min(n, max(1, int(abs(v - start) / length * n) + 1))] if length > 0 else "neutral"
     # (where padas do not override the zone they only break ties between spots of the same zone)
     bonus = 0.25 if override else 0.1
     best: list[float] = []
@@ -203,14 +296,23 @@ def door_spot(frame: Rect, side: Direction, orientation: str, line: float, lo: f
     end = hi - width / 2
     while c <= end + 1e-6:
         x, y = (c, line) if orientation == "h" else (line, c)
-        res, zone, _, good = entrance_grade(prof, rule, frame, x, y, side)
-        cr = _entrance_credit(res, zone, good, rule, g, override)
-        score = cr + (bonus if good else 0.0)
+        if fast is not None:
+            # (facing-aware: the pada's class decides; ties go to a door whose whole width stays in that class, then
+            # to the anchor's own zone, the north-east, where the side reaches it)
+            cls = fast(c)
+            cr = credit_of[cls]
+            whole = fast(c - width / 2 + 1.0) == cls == fast(c + width / 2 - 1.0)
+            zone = point_zone_on_edge_in(frame, x, y) if anchor_zone in reach else None
+            score = cr + (0.05 if whole else 0.0) + (0.02 if zone == anchor_zone else 0.0)
+        else:
+            res, zone, _, good = entrance_grade(prof, rule, frame, x, y, side)
+            cr = _entrance_credit(res, zone, good, rule, g, override)
+            score = cr + (bonus if good else 0.0)
         if score > top + 1e-9:
             top, credit, best = score, cr, [c]
         elif abs(score - top) <= 1e-9:
             best.append(c)
-        if not override and c < end < c + step:
+        if (not override or facing is not None) and c < end < c + step:
             c = end  # a short final stretch may be the only reachable part of the target zone
         else:
             c += step
@@ -460,20 +562,16 @@ def _outcomes(plan: BuildingPlan, prof: dict, g: dict, frame: Rect, unit: str | 
                 # an open stilt floor: the building is entered through its plot gate (the staircase opens off the
                 # parking behind it), graded where people walk in
                 x, y = gf.gate.entry
-                res, zone, pada, good = entrance_grade(prof, rule, frame, x, y, gf.gate.side)
-                expl = (f"The building is entered through the plot gate, at the {ZONE_NAMES[zone]} of its front; Vastu "
-                        f"prefers {zones_text(pref)}.")
+                res, zone, pada, good, credit = entrance_point(prof, rule, frame, x, y, gf.gate.side)
+                expl = (f"The building is entered through the plot gate, at the {ZONE_NAMES[zone]} of its front"
+                        + (f"; Vastu prefers {zones_text(pref)}." if entrance_rule(prof) is None else "."))
                 if pada is not None:
-                    table = prof["entrance_padas"]
-                    fine = ", ".join(str(p) for p in table["good"].get(gf.gate.side, [])) or "none"
-                    expl += (f" On the {gf.gate.side} side it is in pada {pada} of {table['count']} (counted clockwise "
-                             f"from the north-east corner); padas {fine} on this side are traditionally good"
-                             f"{' — the gate is on one' if good else ''}.")
+                    expl += pada_text(prof, gf.gate.side, pada, good, "gate")
                 outcomes.append(VastuOutcome(
                     rule_id=rule["id"], title=f"{prefix}Main entrance", room_ids=[], level=0, outcome=res,  # type: ignore[arg-type]
                     preferred_zones=pref, acceptable_zones=acc,
                     avoid_zones=[] if good and pada_overrides(prof) else avoid, actual_zone=zone,
-                    weight=rule["weight"], credit=_entrance_credit(res, zone, good, rule, g, pada_overrides(prof)),
+                    weight=rule["weight"], credit=credit,
                     room_name="Main entrance", explanation=f"{expl} {rule['note']}"))
                 continue
             own = {r.id for r in mine(gf.rooms)} if gf else set()
@@ -504,19 +602,17 @@ def _outcomes(plan: BuildingPlan, prof: dict, g: dict, frame: Rect, unit: str | 
                 side = plan.plot.road_side
                 x, y = _on_side(frame, x, y, side)
                 porch = " It opens from the car porch, so it is taken where the porch meets the road."
-            res, zone, pada, good = entrance_grade(prof, rule, frame, x, y, side)
-            expl = f"The main door is in the {ZONE_NAMES[zone]} part of the {where}; Vastu prefers {zones_text(pref)}.{porch}"
+            res, zone, pada, good, credit = entrance_point(prof, rule, frame, x, y, side)
+            expl = (f"The main door is in the {ZONE_NAMES[zone]} part of the {where}"
+                    + (f"; Vastu prefers {zones_text(pref)}." if entrance_rule(prof) is None or side is None else ".")
+                    + porch)
             if pada is not None and side is not None:
-                table = prof["entrance_padas"]
-                fine = ", ".join(str(p) for p in table["good"].get(side, [])) or "none"
-                expl += (f" On the {side} side it is in pada {pada} of {table['count']} (counted clockwise from the "
-                         f"north-east corner); padas {fine} on this side are traditionally good"
-                         f"{' — this door is on one' if good else ''}.")
+                expl += pada_text(prof, side, pada, good)
             outcomes.append(VastuOutcome(
                 rule_id=rule["id"], title=f"{prefix}Main entrance", room_ids=[door.id], level=level, outcome=res,  # type: ignore[arg-type]
                 preferred_zones=pref, acceptable_zones=acc,
                 avoid_zones=[] if good and pada_overrides(prof) else avoid, actual_zone=zone,
-                weight=rule["weight"], credit=_entrance_credit(res, zone, good, rule, g, pada_overrides(prof)),
+                weight=rule["weight"], credit=credit,
                 room_name="Main entrance", explanation=f"{expl} {rule['note']}"))
             continue
         if target == "centre":
@@ -885,26 +981,37 @@ def _entrance_why_not(plan: BuildingPlan, frame: Rect, o: VastuOutcome, mine, pr
     door = next((x for x in gf.openings if x.id in o.room_ids), None) if gf else None
     prof = prof or load_profile("vastu-common")
     table = prof.get("entrance_padas")
-    if door is None or not table or o.outcome == "met":
+    facing = entrance_rule(prof)
+    if door is None or not (table or facing) or o.outcome == "met":
         return None
     side = plan.plot.road_side if _set_back(frame, *door.center) else edge_of_point_in(frame, *door.center)
-    if not pada_overrides(prof):
+    if facing is not None:
+        t = side_padas(facing, side)
+        good = sorted(t.get("preferred", []))
+        count = int(facing.get("count", 9))
+        start = t.get("count_from")
+    elif not pada_overrides(prof):
         # the zone decides under this profile: say whether this side can reach the preferred zone at all
         target = o.preferred_zones[0] if o.preferred_zones else None
         if target is None or target in SIDE_ZONES.get(side, ()):
             return None
         return (f"Why not the {ZONE_NAMES[target]}: the door is on the {side} side, which does not reach the "
                 f"{ZONE_NAMES[target]}.")
-    good = table["good"].get(side, [])
+    else:
+        good = table["good"].get(side, [])
+        count = table["count"]
+        start = None
     if not good:
         return None
-    count = table["count"]
     horizontal = side in ("north", "south")
     lo, hi = (frame.x, frame.x1) if horizontal else (frame.y, frame.y1)
     step = (hi - lo) / count
+    # padas counted from the low end of the axis (x west to east, y south to north) or from its high end
+    from_low = (side in ("north", "west")) if start is None else \
+        (("E" not in start) if horizontal else (not start.startswith("N")))
 
-    def span(p: int) -> tuple[float, float]:  # pada p's stretch along the side (padas run clockwise from the NE)
-        a = lo + (p - 1) * step if side in ("north", "west") else hi - p * step
+    def span(p: int) -> tuple[float, float]:  # pada p's stretch along the side
+        a = lo + (p - 1) * step if from_low else hi - p * step
         return a, a + step
     g0 = min(span(p)[0] for p in good)
     g1 = max(span(p)[1] for p in good)
@@ -922,8 +1029,9 @@ def _entrance_why_not(plan: BuildingPlan, frame: Rect, o: VastuOutcome, mine, pr
         if min(r1, g1) - max(r0, g0) > 0.3 * (g1 - g0) and min(c1, k1) - max(c0, k0) > 0:
             blockers.append(r.name.lower())
     unit = plan.plot.original_unit
-    corner = {"north": "north-west", "south": "south-east", "east": "north-east", "west": "south-west"}[side]
-    near, far = (g0 - lo, g1 - lo) if side in ("north", "west") else (hi - g1, hi - g0)
+    corner = ZONE_NAMES[start] if start is not None else \
+        {"north": "north-west", "south": "south-east", "east": "north-east", "west": "south-west"}[side]
+    near, far = (g0 - lo, g1 - lo) if from_low else (hi - g1, hi - g0)
     where = (f"padas {good[0]}-{good[-1]} of the {side} side, about {format_length_with_unit(near, unit)} to "
              f"{format_length_with_unit(far, unit)} from the {corner} corner")
     if blockers:
