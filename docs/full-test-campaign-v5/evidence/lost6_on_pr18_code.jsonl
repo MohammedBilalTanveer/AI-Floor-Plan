@@ -1,0 +1,6 @@
+{"case_id": "A1-DIM-P-65x21-N-IND-G-L0-PK00-B0-SB-UNK-VPP-2BHK", "status": "PARTIAL", "t": 9.0, "score": 86.9, "anchors": [["main_entrance", null, 0, "exact"], ["kitchen", null, 0, "exact"], ["master_bedroom", null, 0, "not_met"]]}
+{"case_id": "A2-DIMX-P-42x23-E-FPF-G+1-L0-PK00-B0-SB-UNK-VPP-2BHK_1BHK", "status": "PARTIAL", "t": 22.9, "score": 64.1, "anchors": [["main_entrance", null, 0, "compromise"], ["kitchen", "First Floor flat", 1, "exact"], ["master_bedroom", "First Floor flat", 1, "exact"], ["kitchen", "Ground Floor flat", 0, "exact"], ["master_bedroom", "Ground Floor flat", 0, "exact"]]}
+{"case_id": "A2-DIMX-P-52x20-N-DUP-G+1-L0-PK10-B0-SB-UNK-VPP-2BHK_U-LOUNGE2", "status": "EXPECTED_INFEASIBLE", "t": 122.9, "score": null, "anchors": []}
+{"case_id": "A2-DIMX-P-67x20-W-TRI-G+2-L0-PK00-B0-SB-UNK-VPP-3BHK_U-LOUNGE2_U-1BED", "status": "EXPECTED_INFEASIBLE", "t": 134.2, "score": null, "anchors": []}
+{"case_id": "A2-DIMX-P-66x24-S-TRI-G+2-L0-PK00-B0-SB-UNK-VPP-3BHK_U-LOUNGE2_U-1BED", "status": "TIMEOUT", "t": 300.7, "score": null, "anchors": []}
+{"case_id": "A2-DIMX-P-75x22-E-IND-G+1-L0-PK10-B0-SB-UNK-VPP-2BHK_U-LOUNGE2", "status": "TIMEOUT", "t": 300.6, "score": null, "anchors": []}
