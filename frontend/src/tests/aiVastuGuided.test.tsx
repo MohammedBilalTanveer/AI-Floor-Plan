@@ -96,6 +96,24 @@ describe("AI-guided Vastu placement", () => {
     expect(screen.getByText(/Home A entrance: inner threshold into Dining in the Centre\. .*not the main entrance/)).toBeInTheDocument();
   });
 
+  it("shows a facing-aware entrance by its side's approved padas, not the north-east", () => {
+    const a: AnchorSummary = {
+      label: "exact_anchor_match", met: 3, total: 3, feasible: 3, ranking_active: true, conflicts: [],
+      items: [
+        { anchor: "main_entrance", label: "Main entrance", target: "S4", actual: "S", status: "exact",
+          entrance_rule: "facing_padas", side: "south", pada: 4, pada_count: 9, pada_counted_from: "SE",
+          pada_class: "preferred", approved_padas: [4], door_padas: [4], door_within_approved: true, in_ne_zone: false },
+        { anchor: "main_entrance", label: "Home B entrance", target: "W3,4,5,6", actual: "SW", status: "compromise", unit: "B",
+          entrance_rule: "facing_padas", side: "west", pada: 2, pada_count: 9, pada_counted_from: "NW",
+          pada_class: "conditional", approved_padas: [3, 4, 5, 6] },
+      ],
+    };
+    render(<AnchorStrip anchors={a} />);
+    expect(screen.getByText(/Main entrance: South side, pada 4 of 9 from South-east → pada 4 \(approved pada\) \(exact\)/)).toBeInTheDocument();
+    expect(screen.getByText(/Home B entrance: West side, padas 3, 4, 5, 6 of 9 from North-west → pada 2 \(conditional pada\) \(compromise\)/)).toBeInTheDocument();
+    expect(screen.queryByText(/North-east/)).not.toBeInTheDocument();
+  });
+
   it("compares recommended against actual and takes a rating", async () => {
     vi.mocked(api.vastuRecommendation).mockResolvedValue({
       ...REC, status: "accepted", guided_job_id: "j2", guided_job_state: "completed",

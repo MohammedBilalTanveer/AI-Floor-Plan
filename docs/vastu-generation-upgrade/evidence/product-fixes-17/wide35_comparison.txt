@@ -1,0 +1,18 @@
+35 lost [] gained []
+mean vastu 54.05 54.53 | exact anchors 0 0
+time total 4711 4522 median 162.7 131.9 p90 245 236 max 284 289
+  -8.3 63.5 -> 55.2  245s -> 230s  -P-78x29-W-STL-G+2-L1-PK11-B0-SB-UNK-VPP-STIL
+ +11.6 57.9 -> 69.5  218s -> 261s  -P-66x23-E-IND-G+1-L0-PK10-B0-SB-UNK-VPP-2BHK
+ +13.8 25.5 -> 39.3  231s -> 216s  -P-74x24-S-STL-G+2-L1-PK11-B0-SB-UNK-VPP-STIL
+
+35 lost [] gained []
+mean vastu 54.05 53.83 | exact anchors 0 0
+time total 4711 4141 median 162.7 122.0 p90 245 225 max 284 287
+ -18.7 61.4 -> 42.7  164s -> 156s  -P-59x28-W-STL-G+2-L1-PK11-B0-SB-UNK-VPP-STIL
+  -8.3 63.5 -> 55.2  245s -> 225s  -P-78x29-W-STL-G+2-L1-PK11-B0-SB-UNK-VPP-STIL
+  -7.3 63.2 -> 55.9  241s -> 108s  -P-79x32-W-STL-G+2-L1-PK11-B0-SB-UNK-VPP-STIL
+  +0.0 65.2 -> 65.2  193s -> 135s  -P-51x25-N-STL-G+2-L1-PK11-B0-SB-UNK-VPP-STIL
+  +0.0 68.9 -> 68.9  230s -> 186s  -P-79x25-N-STL-G+2-L1-PK11-B0-SB-UNK-VPP-STIL
+  +1.3 36.2 -> 37.5  163s -> 148s  -P-79x24-W-DUP-G+1-L0-PK10-B0-SB-UNK-VPP-2BHK
+ +11.6 57.9 -> 69.5  218s -> 255s  -P-66x23-E-IND-G+1-L0-PK10-B0-SB-UNK-VPP-2BHK
+ +13.8 25.5 -> 39.3  231s -> 195s  -P-74x24-S-STL-G+2-L1-PK11-B0-SB-UNK-VPP-STIL

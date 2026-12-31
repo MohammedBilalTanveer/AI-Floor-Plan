@@ -29,6 +29,24 @@ export const FRONTAGE_TEXT: Record<NonNullable<AnchorItem["frontage_fallback"]>,
   frontage_poor: "road-side position in an avoided zone",
 };
 
+const PADA_CLASS_TEXT: Record<NonNullable<AnchorItem["pada_class"]>, string> = {
+  preferred: "approved pada", conditional: "conditional pada", neutral: "unlisted pada", avoid: "pada to avoid",
+};
+const SIDE_LABEL: Record<string, string> = { north: "North", south: "South", east: "East", west: "West" };
+
+/** What an anchor badge says it aimed for and got: a zone, or for a facing-aware entrance its side's padas. */
+export function anchorTarget(a: AnchorItem): { target: string; actual: string | null } {
+  if (a.entrance_rule === "facing_padas" && a.side) {
+    const side = SIDE_LABEL[a.side] ?? a.side;
+    const approved = (a.approved_padas ?? []).join(", ");
+    return {
+      target: `${side} side, pada${(a.approved_padas ?? []).length > 1 ? "s" : ""} ${approved} of ${a.pada_count ?? 9} from ${ZONE_LABEL[a.pada_counted_from ?? ""] ?? a.pada_counted_from}`,
+      actual: a.pada != null ? `pada ${a.pada}${a.pada_class ? ` (${PADA_CLASS_TEXT[a.pada_class]})` : ""}` : null,
+    };
+  }
+  return { target: ZONE_LABEL[a.target] ?? a.target, actual: a.actual && a.actual !== a.target ? (ZONE_LABEL[a.actual] ?? a.actual) : null };
+}
+
 /** The three critical anchors of an option, each with its target and where it actually is. */
 export function AnchorStrip({ anchors }: { anchors: AnchorSummary }) {
   return (
@@ -40,8 +58,8 @@ export function AnchorStrip({ anchors }: { anchors: AnchorSummary }) {
         {anchors.items.map((a) => (
           <li key={`${a.anchor}-${a.level ?? 0}-${a.label}`} title={a.reason ?? undefined}>
             <Badge tone={STATUS_TONE[a.status]}>
-              {a.label}: {ZONE_LABEL[a.target] ?? a.target}
-              {a.actual && a.actual !== a.target ? ` → ${ZONE_LABEL[a.actual] ?? a.actual}` : ""} ({STATUS_TEXT[a.status]})
+              {a.label}: {anchorTarget(a).target}
+              {anchorTarget(a).actual ? ` → ${anchorTarget(a).actual}` : ""} ({STATUS_TEXT[a.status]})
               {a.inferred ? " · inferred" : ""}
               {a.frontage_fallback ? ` · ${FRONTAGE_TEXT[a.frontage_fallback]}` : ""}
             </Badge>

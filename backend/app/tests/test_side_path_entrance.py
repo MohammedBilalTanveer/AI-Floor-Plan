@@ -29,7 +29,8 @@ def test_a_side_setback_walkway_gives_a_north_east_main_door(road, side):
     best = out.candidates[0]
     assert best.validation.valid
     e = best.vastu.anchors.entrance
-    assert (e.status, e.actual_zone, e.boundary_side) == ("exact", "NE", side)
+    # (graded by the walkway side's own padas under the facing-aware rule; its approved padas reach toward the north-east)
+    assert (e.status, e.boundary_side) == ("exact", side) and e.pada in e.approved_padas
     assert "walkway" in e.reason
     plot = best.plan.plot
     assert plot.road_side == road and plot.road_sides == [road]  # (the real road, not the walkway)
@@ -43,7 +44,9 @@ def test_a_side_setback_walkway_gives_a_north_east_main_door(road, side):
 def test_without_a_setback_the_walkway_is_only_kept_when_asked_for():
     plain = generate(_brief("south", None))
     assert "side_path" not in plain.stats
-    assert plain.candidates[0].vastu.anchors.entrance.status == "infeasible"  # (the road door, as before)
+    # (the road door, graded by the road side's own padas: an approved one, so no longer marked down)
+    road = plain.candidates[0].vastu.anchors.entrance
+    assert road.boundary_side == "south" and road.status == "exact" and road.pada in road.approved_padas
     asked = generate(_brief("south", None, reserve=True))
     best = asked.candidates[0]
     assert best.vastu.anchors.entrance.status == "exact" and best.validation.valid

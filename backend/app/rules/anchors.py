@@ -91,6 +91,94 @@ def target_access(plan: BuildingPlan, frame: Rect, target: str) -> tuple[bool, l
     return bool(sides), sides, intervals
 
 
+def facing_access(plan: BuildingPlan, frame: Rect, prof: dict) -> list[tuple[str, list[int], str]]:
+    """(side, approved padas, where they lie in words) for each road-accessible side whose approved padas are not cut
+    away from the house (facing-aware entrance rule). Empty: no accessible side can take an approved door."""
+    from app.rules.vastu import entrance_rule, side_padas
+
+    cfg = entrance_rule(prof)
+    if cfg is None:
+        return []
+    n = int(cfg.get("count", 9))
+    out = []
+    for side in accessible_sides(plan):
+        t = side_padas(cfg, side)
+        good = sorted(t.get("preferred", []))
+        if not good:
+            continue
+        horizontal = side in ("north", "south")
+        lo, hi = (frame.x, frame.x1) if horizontal else (frame.y, frame.y1)
+        step = (hi - lo) / n
+        from_low = ("E" not in t["count_from"]) if horizontal else (not t["count_from"].startswith("N"))
+        a0 = min(lo + (p - 1) * step if from_low else hi - p * step for p in good)
+        a1 = max(lo + p * step if from_low else hi - (p - 1) * step for p in good)
+        edge = {"north": Rect(x=a0, y=frame.y1 - 50, w=a1 - a0, h=50), "south": Rect(x=a0, y=frame.y, w=a1 - a0, h=50),
+                "east": Rect(x=frame.x1 - 50, y=a0, w=50, h=a1 - a0), "west": Rect(x=frame.x, y=a0, w=50, h=a1 - a0)}[side]
+        if sum(c.intersection_area(edge) for c in plan.plot.footprint_cuts) >= 0.95 * edge.area:
+            continue
+        near, far = (a0 - lo, a1 - lo) if from_low else (hi - a1, hi - a0)
+        out.append((side, good, (f"{side} wall padas {good[0]}-{good[-1]}, {round(near)}-{round(far)} mm from its "
+                                 f"{ZONE_NAMES[t['count_from']]} corner")))
+    return out
+
+
+def _facing_entrance(out: EntranceAnchor, plan: BuildingPlan, prof: dict, frame: Rect, x: float, y: float, side: str,
+                     width: float, where: str, unit: str | None = None) -> None:
+    """Grade a road door by the facing-aware nine-pada rule: its side's own count, corner and approved padas."""
+    from app.rules.vastu import entrance_rule, facing_pada, side_padas
+
+    cfg = entrance_rule(prof)
+    t = side_padas(cfg, side)
+    n = int(cfg.get("count", 9))
+    out.entrance_rule = "facing_padas"
+    out.pada_count, out.pada_counted_from = n, t.get("count_from")
+    out.approved_padas = sorted(t.get("preferred", []))
+    out.conditional_padas = sorted(t.get("conditional", []))
+    out.avoid_padas = sorted(t.get("avoid", []))
+    out.door_width_mm = round(width, 1)
+    out.in_ne_zone = out.actual_zone == "NE"
+    pada, cls = facing_pada(prof, frame, x, y, side) or (None, None)
+    out.pada, out.pada_class, out.good_pada = pada, cls, cls == "preferred"  # type: ignore[assignment]
+    along = side in ("north", "south")
+    ends = [facing_pada(prof, frame, *((x + d, y) if along else (x, y + d)), side) for d in (-width / 2 + 1, width / 2 - 1)]
+    span = sorted({e[0] for e in ends if e is not None} | ({pada} if pada else set()))
+    out.door_padas = list(range(span[0], span[-1] + 1)) if span else []
+    out.door_within_approved = bool(out.door_padas) and all(p in out.approved_padas for p in out.door_padas)
+    access = facing_access(plan, frame, prof)
+    out.target_accessible = bool(access)
+    out.target_zone = f"{side[0].upper()}{','.join(str(p) for p in out.approved_padas)}"
+    corner = ZONE_NAMES.get(t.get("count_from", ""), "?")
+    word = {"preferred": "an approved entrance pada", "conditional": "a conditional (fallback) pada",
+            "avoid": "a pada to avoid", "neutral": "a pada that is neither approved nor avoided"}.get(cls or "", "")
+
+    def lst(v: list[int]) -> str:
+        return ", ".join(str(p) for p in v) or "none"
+    who = f"Home {unit.upper()}'s front door" if unit else where
+    whole = ("" if cls != "preferred" else " The whole door width stays inside the approved padas." if out.door_within_approved
+             else f" Its width spans padas {lst(out.door_padas)}; its centre is on the approved pada.")
+    base = (f"{who} is on the {side} side, in pada {pada} of {n} counted from the {corner} corner: {word} on a "
+            f"{side}-facing wall (approved {lst(out.approved_padas)}; conditional {lst(out.conditional_padas)}; avoid "
+            f"{lst(out.avoid_padas)}).{whole} It stands in the {ZONE_NAMES[out.actual_zone or 'C']} of the "
+            f"{'home' if unit else 'house'}; under this rule the door is graded by its own side's padas, not by whether "
+            f"it reaches the north-east.")
+    if not out.accessible_from_road:
+        out.status = "not_met"
+        out.reason = f"{base} That side is not reached from a road, so it is not a usable external entrance."
+    elif cls == "preferred":
+        out.status, out.exact_target_met = "exact", True
+        out.reason = f"{base} Approved entrance pada met."
+    elif not access:
+        out.status = "infeasible"
+        out.reason = f"{base} No road side of this house can hold a door on an approved pada; a declared compromise."
+    elif cls == "conditional":
+        out.status = "compromise"
+        out.reason = (f"{base} An approved pada is reachable ({'; '.join(a[2] for a in access)}): a disclosed "
+                      f"compromise, not an exact match.")
+    else:
+        out.status = "not_met"
+        out.reason = f"{base} An approved pada is reachable ({'; '.join(a[2] for a in access)}) and was not used."
+
+
 def _set_back(frame: Rect, x: float, y: float) -> bool:
     return min(abs(y - frame.y), abs(frame.y1 - y), abs(x - frame.x), abs(frame.x1 - x)) > SET_BACK_MM
 
@@ -141,6 +229,21 @@ def entrance_anchor(plan: BuildingPlan, prof: dict, frame: Rect, general: VastuO
     out.boundary_side = side
     zone = point_zone_on_edge_in(frame, x, y)
     out.actual_zone = zone
+    from app.rules.vastu import entrance_rule
+    if entrance_rule(prof) is not None and side is not None:
+        out.accessible_from_road = side in acc_sides
+        width = 1000.0 if gf.gate is not None else next(
+            (o.width for o in gf.openings if o.id == out.opening_id), 1000.0)
+        path = next((e for e in (plan.plot.context.entrances if plan.plot.context else [])
+                     if e.via == "side_path" and e.direction == side), None)
+        _facing_entrance(out, plan, prof, frame, x, y, side, width, f"The {what}")
+        if porch:
+            out.reason += porch
+        if path is not None:
+            out.reason += f" It is reached by a walkway along the {side} setback from the {plan.plot.road_side} road."
+        if gf.gate is None:
+            _internal_threshold(out, plan, frame)
+        return out
     table = prof.get("entrance_padas")
     if table:
         out.pada = pada_of_point(frame, x, y, side, table["count"])  # type: ignore[arg-type]
@@ -218,6 +321,10 @@ def _unit_entrance(plan: BuildingPlan, prof: dict, frame: Rect, unit: str) -> En
         side = edge_of_point_in(frame, x, y)
         out.boundary_side = side
         out.accessible_from_road = side in acc_sides
+        from app.rules.vastu import entrance_rule
+        if entrance_rule(prof) is not None:
+            _facing_entrance(out, plan, prof, frame, x, y, side, door.width, "", unit=unit)
+            return out
         feasible, _, intervals = target_access(plan, frame, target)
         out.target_accessible = feasible
         table = prof.get("entrance_padas")
@@ -451,8 +558,14 @@ def anchor_summary_text(rep: AnchorReport | None) -> list[str]:
     if rep.entrance is not None and rep.entrance.status != "not_evaluated":
         e = rep.entrance
         verdict = {"exact": "exact", "compromise": "compromise", "not_met": "not met", "infeasible": "not reachable"}[e.status]
-        out.append(f"Main entrance {e.target_zone}: {verdict} (door in the {ZONE_NAMES.get(e.actual_zone or 'C', '?')}"
-                   f"{', pada ' + str(e.pada) if e.pada else ''})")
+        if e.entrance_rule == "facing_padas":
+            out.append(f"Main entrance ({e.boundary_side} side, approved padas "
+                       f"{', '.join(str(p) for p in e.approved_padas)} of {e.pada_count} from the "
+                       f"{ZONE_NAMES.get(e.pada_counted_from or '', '?')}): {verdict} (door in pada {e.pada}, "
+                       f"{ZONE_NAMES.get(e.actual_zone or 'C', '?')} of the house)")
+        else:
+            out.append(f"Main entrance {e.target_zone}: {verdict} (door in the {ZONE_NAMES.get(e.actual_zone or 'C', '?')}"
+                       f"{', pada ' + str(e.pada) if e.pada else ''})")
     for a in rep.rooms:
         verdict = {"exact": "exact", "compromise": "compromise", "not_met": "not met"}.get(a.status, a.status)
         where = f"Level {a.level}" if a.level else "Ground"

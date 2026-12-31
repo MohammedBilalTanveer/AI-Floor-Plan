@@ -1,6 +1,7 @@
-"""South- and west-only plots (Vastu generation upgrade, plan sections 4 and 7.1): the external main door cannot reach
-the north-east, so the entrance stays ``infeasible`` (never exact), is graded on the frontage it must use, and an
-entrance foyer's inner opening is reported on its own as an internal threshold, never as the main entrance."""
+"""South- and west-only plots: the external main door cannot reach the north-east. Under the facing-aware entrance rule
+(vastu-planwright-priority 1.2.0) it is graded by its own road side's nine padas instead, never marked down for the
+north-east; an entrance foyer's inner opening is reported on its own as an internal threshold, never as the main
+entrance. (The frontage fallback grades remain for profiles without the rule.)"""
 import pytest
 
 from app.planning.generator import LayoutGenerator
@@ -25,23 +26,25 @@ def _main(facing: str, width: int = 30, depth: int = 40):
 
 
 @pytest.mark.parametrize("facing", ["south", "west"])
-def test_an_unreachable_north_east_entrance_is_never_exact_and_is_graded_on_its_frontage(facing):
+def test_a_south_or_west_road_door_is_graded_by_its_own_padas(facing):
     main = _main(facing)
     assert main
     for c in main:
         e = c.vastu.anchors.entrance
         assert c.validation.valid
-        assert e.status == "infeasible" and not e.exact_target_met
-        assert e.actual_zone not in ("NE",)
-        assert e.frontage_fallback in FRONTAGE_COST
-        assert e.boundary_side == facing
+        assert e.entrance_rule == "facing_padas" and e.boundary_side == facing
+        assert e.actual_zone not in ("NE",) and e.in_ne_zone is False
+        assert e.status != "infeasible" and e.frontage_fallback is None
+        assert e.exact_target_met == (e.pada in e.approved_padas)
+    best = main[0].vastu.anchors.entrance
+    assert best.status == "exact" and best.pada in best.approved_padas
 
 
 def test_the_internal_threshold_never_counts_as_the_main_entrance():
     for c in _main("south"):
         e = c.vastu.anchors.entrance
         if e.internal_threshold_zone is not None:
-            assert e.status == "infeasible" and not e.exact_target_met
+            assert e.internal_threshold_opening_id != e.opening_id  # graded only by the external door's own pada
             assert "never counted as the main entrance" in e.reason
             assert e.internal_threshold_opening_id in {o.id for o in c.plan.floor(0).openings}
 

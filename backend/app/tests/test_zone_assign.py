@@ -101,10 +101,21 @@ def test_some_tree_is_valid(west, monkeypatch):
 
 
 def test_east_2bhk_unchanged():
-    """With the family on, the 30x40 east bench brief still leads with its 100 Vastu plan (Vastu wins the near tie)."""
+    """With the family on, the 30x40 east bench brief still offers its 100 Vastu plan, behind no plan that misses an
+    anchor or a strict Vastu rule.
+
+    (F-028) It no longer has to come first. With the door graded by the east side's own padas the search also finds a
+    plan with every anchor exact and the door on approved pada 3, Vastu 97.7 (only Bedroom 2 partly met), whose rooms fit
+    their sizes better (room-size fit 85.6 against 73.3: the 100 plan's passage is 10.9 m2 against 2.5). It scores 93.5
+    against 92.3 overall, 1.2 points ahead: outside the 1.0-point near tie in which Vastu decides (selection.NEAR_TIE),
+    so by the ranking rules it is shown first and the 100 plan second. Before, that plan was not found and the 100 plan
+    led at 92.5."""
     norm = validate_requirements(RequirementsInput.model_validate(VB.request("30x40 G 2BHK", "east"))).normalized
     out = G.LayoutGenerator(norm, settings()).run()
-    assert out.candidates[0].vastu.score == 100.0
+    lead = out.candidates[0]
+    assert any(c.vastu.score == 100.0 for c in out.candidates[:2]), [(c.label, c.vastu.score) for c in out.candidates]
+    assert lead.vastu.score >= 95.0 and lead.vastu.anchors.violations == 0
+    assert lead.vastu.anchors.entrance.pada_class == "preferred"
 
 def test_zone_assignment_diagnostics_survive_cache(west):
     gen, rooms, seeds = west

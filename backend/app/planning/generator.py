@@ -142,7 +142,14 @@ UPPER_ENOUGH = 24
 # share of the time limit (never past the job's end): they planned such houses before the linear rows existed (73 x 30
 # ft, two storeys: 57.9 Vastu against 11.4), and took that long to (90-290 s); a quarter of it found none of them
 LINEAR_FALLBACK_SHARE = 1.0
+# (F-027) ... and the whole plot's search with those retries ends this share of the time limit after it began: where the
+# search itself took its whole limit (58 x 25, 74 x 24, 79 x 25 ft stilt houses) a further full limit of retries found
+# nothing better, while where they did (79 x 32, 78 x 29 ft stilt, 73 x 30 ft) the search had ended early
+LINEAR_TOTAL_SHARE = 1.6
 MIN_LINEAR_RETRY_S = 10.0  # a retry after linear houses runs only with at least this much time left
+USUAL_AFTER_LINEAR_MAX = 3  # (F-027) times in a row the usual search may fail where the linear rows went first and found
+# nothing, before a wide, shallow upper floor stops trying it there (it planned 3 of 558 such stair positions on the 35 wide
+# multi-storey benchmark cases, none of them over a stilt floor, at about 1.3 s for each failure)
 LINEAR_FIRST_AFTER = 2  # stair positions a wide, shallow upper floor's usual search may fail round before the linear rows go first (F-021)
 WIDE_SEARCH_FACTOR = 4
 WIDE_SEARCH_TREES_MAX = 960
@@ -183,6 +190,7 @@ TWIN_PAIR_K = 3  # twins with different homes: each home's best plans, every one
 SIDE_PATH_FOR = {"south": "east", "west": "north"}  # the road -> the side whose walkway reaches the north-east
 SIDE_PATH_RESERVE_MM = 1000.0  # the walkway kept when the user asks for one where the setback is narrower
 MIN_SIDE_PATH_S = 10.0  # the least time left for the side-path plans to be tried
+MIN_OTHER_ROAD_S = 10.0  # the least time left for a corner plot's plans with the main door on its other road
 MIN_TWIN_RUN_S = 8.0  # ... and the least time one home's search gets, the job's time shared between them
 BASEMENT_ROOM_CAP = 2.0  # x the room's usual target area
 MAX_JOINT_PAIRS = 60
@@ -705,6 +713,7 @@ class LayoutGenerator:
         self._ground_ok = False  # the ground floor had layouts (so a relaxed retry of the upper floors can help)
         self._ground_cache: dict[tuple, list[FloorCandidate]] = {}
         self._core_margin = False  # the retry sizing a shared floor's stair core for the walls upstairs (_run_house)
+        self._usual_after_linear: dict[int, int] = {}  # (F-027) the usual search's failures in a row after the linear rows
         self._usual_found: set[int] = set()  # upper floors whose usual search planned round some stair position
         self._usual_failed: dict[int, int] = {}  # upper floors whose usual search found nothing, per level (F-021)
         self._turn_cores = False  # the last retry, with the stair core also turned on a shallow floor (_turned_search)
@@ -1075,14 +1084,15 @@ class LayoutGenerator:
                     enough: int | None = None, ground_room_caps: bool | str = True,
                     contain: dict[str, tuple[int, int, int, int]] | None = None,
                     ground_core: bool = False, only: list[LayoutVariant] | None = None,
-                    beside_lobby: bool = False, linear: bool = False) -> list[FloorCandidate]:
+                    beside_lobby: bool = False, linear: bool = False, after_linear: bool = False) -> list[FloorCandidate]:
         """Size every candidate topology of one floor. With ``enough``, stop solving new topologies once
         that many valid floor layouts exist (arrangements are interleaved across families, so the
         early ones are already diverse). ``only``: these arrangements instead of the enumerated ones
         (the Vastu ceiling check, planning/ceiling.py). ``beside_lobby``: a staircase may run front to back beside its
         lobby (the floors over a stilt floor's door arrangement). ``linear``: only the linear rows of a wide, shallow
-        upper floor (topology._linear_family), tried by this method itself when no usual arrangement sizes (F-021)."""
-        if (not linear and self._linear_ok(level, only) and self._usual_failed.get(level, 0) >= LINEAR_FIRST_AFTER
+        upper floor (topology._linear_family), tried by this method itself when no usual arrangement sizes (F-021).
+        ``after_linear``: the usual search where the linear rows went first and found nothing (no linear rows again)."""
+        if (not linear and not after_linear and self._linear_ok(level, only) and self._usual_failed.get(level, 0) >= LINEAR_FIRST_AFTER
                 and level not in self._usual_found and self.clock.now() < self.deadline):
             # the usual arrangements of this wide, shallow floor already failed round LINEAR_FIRST_AFTER stair positions
             # and planned round none:
@@ -1092,6 +1102,14 @@ class LayoutGenerator:
                                    contain=contain, ground_core=ground_core, beside_lobby=beside_lobby, linear=True)
             if got:
                 return got
+            # (F-027) the usual search here once more, unless it has failed USUAL_AFTER_LINEAR_MAX times in a row after the
+            # linear rows on this floor: a failed search costs about 1.3 s, and over a stilt floor it never planned
+            if self._usual_after_linear.get(level, 0) >= USUAL_AFTER_LINEAR_MAX:
+                return []
+            out = self.solve_floor(level, rooms, n_floors, fixed, enough, ground_room_caps=ground_room_caps,
+                                   contain=contain, ground_core=ground_core, beside_lobby=beside_lobby, after_linear=True)
+            self._usual_after_linear[level] = 0 if out else self._usual_after_linear.get(level, 0) + 1
+            return out
         t0 = time.perf_counter()
         st = self.stats.setdefault(level, FloorStats(level))
         # without mirroring after solving, both orientations are searched as separate arrangements
@@ -1281,7 +1299,7 @@ class LayoutGenerator:
             return got
         if out and not linear and level > 0:
             self._usual_found.add(level)
-        if not out and not linear and self._linear_ok(level, only) and self.clock.now() < self.deadline:
+        if not out and not linear and not after_linear and self._linear_ok(level, only) and self.clock.now() < self.deadline:
             # no usual arrangement of a wide, shallow upper floor sizes: its home in two rows beside the stair core
             # (topology._linear_family), so a floor that plans today never sees them (F-021)
             self._usual_failed[level] = self._usual_failed.get(level, 0) + 1
@@ -1681,6 +1699,8 @@ class LayoutGenerator:
         side = self._side_path_entry()
         if side is not None:
             out = self._with_side_path(out, *side)
+        for road in self._other_roads():
+            out = self._with_other_road(out, road)
         if (not out.candidates and self._fallbacks and not self.free_place and out.infeasibility is not None
                 and not out.infeasibility.get("explained")):
             # nothing plans, even after the retries: what clashes in the brief as asked, said first (only now, so a brief
@@ -1758,6 +1778,56 @@ class LayoutGenerator:
         return GenerationOutcome(select_final(out.candidates + kept, self.s.max_candidates), None, stats,
                                  out.dropped_rooms)
 
+    def _other_roads(self) -> list[str]:
+        """A corner plot's other road sides, for plans with the main door on each (facing-aware entrance rule): every
+        accessible side has its own approved padas, so the door is compared on each road, never on a side without one.
+        Not for twins, apartments, irregular or free-placed plots, nor inside a retry or an alternative run."""
+        from app.rules.vastu import entrance_rule
+
+        prefs = self.req.preferences
+        if (not self._own_context or not self._fallbacks or self.free_place or self.cuts or not prefs.vastu_enabled
+                or self.req.house_type == "twin" or self.req.apartment is not None or self.req.plot_outline_mm
+                or _RUN_DEPTH.get() > 1 or entrance_rule(load_profile(prefs.vastu_profile)) is None):
+            return []
+        return [r for r in dict.fromkeys(self.req.road_sides) if r != self.req.road_side]
+
+    def _with_other_road(self, out: GenerationOutcome, road: str) -> GenerationOutcome:
+        """The house planned with its main door on a corner plot's other road ``road`` (the same plot, turned so that road
+        is its frontage), ranked together with the plans on the main road: a south-west corner plot compares its south-
+        and west-side entrances. Only in the time the main road's plans left."""
+        req = self.req
+        left = self.deadline - self.clock.now()
+        if left < MIN_OTHER_ROAD_S or self.cancel():
+            return out
+        true_frame = LocalFrame(req.road_side, req.frontage_mm, req.depth_mm)
+        across = (req.road_side in ("north", "south")) != (road in ("north", "south"))
+        F, D = (req.depth_mm, req.frontage_mm) if across else (req.frontage_mm, req.depth_mm)
+        turned = LocalFrame(road, F, D)  # type: ignore[arg-type]
+        by_world = {true_frame.world_direction(k): v for k, v in (req.setbacks_mm or {}).items()}  # type: ignore[arg-type]
+        sb = {k: by_world.get(turned.world_direction(k), 0.0) for k in ("front", "rear", "left", "right")} \
+            if req.setbacks_mm else None
+        rreq = req.model_copy(update={"road_side": road, "facing": road, "side_entrances": [],
+                                      "frontage_mm": F, "depth_mm": D, "setbacks_mm": sb})
+        s = self.s.model_copy(update={"generation_timeout_seconds": left})
+        self.progress("generating_candidates", {"retry": f"main door on the {road} road (corner plot)"})
+        try:
+            alt = LayoutGenerator(rreq, s, self.cancel, self.progress, anchor_clock=self._anchor_clock).run()
+        except Exception:  # the main road's plans stand without it
+            log.exception("corner-plot other-road alternative failed")
+            return out
+        kept = []
+        for c in alt.candidates:
+            plan = c.plan.model_copy(update={"requirements_fingerprint": self.fingerprint})
+            note = f"Main door on the {road} road of this corner plot (its {req.road_side} road is the other frontage)."
+            kept.append(c.model_copy(update={"plan": plan, "highlights": [*c.highlights, note]}))
+        if not kept:
+            return out
+        stats = {**out.stats, "other_road": {**out.stats.get("other_road", {}), road: len(kept)}}
+        if not out.candidates:
+            return GenerationOutcome(select_final(kept, self.s.max_candidates), None, stats, alt.dropped_rooms)
+        return GenerationOutcome(select_final(out.candidates + kept, self.s.max_candidates), None, stats,
+                                 out.dropped_rooms)
+
     def _on_real_road(self, c: Candidate, side: str, req: NormalizedRequirements) -> Candidate | None:
         """A plan made as if the road were on ``side``, put back on the plot as it is: the real road, its setbacks
         and frontage, and the main door recorded as reached by the side walkway. Validated and graded afresh; None
@@ -1824,6 +1894,7 @@ class LayoutGenerator:
             from app.planning.apartment import ApartmentPlanner
 
             return self._with_held(ApartmentPlanner(self).run(), held)
+        house_start = self.clock.now()
         out = self._run_house()
         for c in out.candidates:
             c.trace = explain(c, self.explored)
@@ -1838,7 +1909,9 @@ class LayoutGenerator:
             # only houses whose upper floor stacked with the linear rows of a wide, shallow floor: held the same way, the
             # retries running with one time limit (F-021, F-026)
             anchored, out = out.candidates, self._without_candidates(out)
-            self.deadline = self.clock.now() + LINEAR_FALLBACK_SHARE * self.s.generation_timeout_seconds
+            limit = self.s.generation_timeout_seconds
+            self.deadline = max(min(self.clock.now() + LINEAR_FALLBACK_SHARE * limit, house_start + LINEAR_TOTAL_SHARE * limit),
+                                self.clock.now() + MIN_LINEAR_RETRY_S)
         if out.candidates or not self._fallbacks or self.free_place:
             return out
         return self._with_anchored(self._fallback_chain(out), anchored)
@@ -2080,12 +2153,20 @@ class LayoutGenerator:
             self._check()
             candidates = self._attempt(floors_req, dropped)
             if held:  # the door arrangements of the first pass, back beside what the relaxed pass found
+                if candidates and all(c.id in self._linear_ids for c in held):
+                    # (F-026) a floor the usual search planned only in the linear rows at usual sizes: the relaxed pass's
+                    # houses, with a larger lobby or a wider passage, never end the search on their own either; the
+                    # retries found better ones (42 x 21 ft, west road: 44.9 relaxed, 60.3 with the staircase inside)
+                    self._linear_ids |= {c.id for c in candidates}
                 candidates = select_final(self._door_guard(candidates + held), self.s.max_candidates) if candidates else held
                 held = []
             if (self.strict_caps and self._ground_ok
-                    and all(self._is_door(c) or any(c is t for t in self._turned_cands) for c in candidates)):
+                    and all(self._is_door(c) or any(c is t for t in self._turned_cands) or c.id in self._linear_ids
+                            for c in candidates)):
                 # (the door arrangements come on top of the usual ones: they never stand in for them; nor do the houses
-                # with a stair core turned on a shallow floor, which the relaxed pass may still plan the usual way)
+                # with a stair core turned on a shallow floor, or with a floor in the linear rows, which the relaxed pass
+                # may still plan the usual way: F-026, 54 x 27 ft east, stilt + lift, 71.2 on the linear rows, 82.1 with a
+                # wider passage)
                 held = candidates
                 self.strict_caps = False  # same program again, allowing a larger lobby / wider passage
                 self.progress("generating_candidates", {"retry": "relaxed circulation"})
@@ -2380,8 +2461,17 @@ class LayoutGenerator:
         rest = [c for c in out if not self._is_door(c)]
         if not door or not rest:
             return out
-        vastu, total = max(c.vastu.score for c in rest), max(c.score.total for c in rest)
-        return rest + [c for c in door if c.vastu.score >= vastu and c.score.total >= total - DOOR_TOTAL_SLACK]
+        # (F-026) overall scores on the linear room-size measure: this runs before the trims cut swollen rooms back, and the
+        # heavier measure for them (F-023) dropped a door house 1.4 points behind with 13 more Vastu (30 x 50 ft, north
+        # road, basement store: 89.2 -> 77.8)
+        totals = {id(c): self._linear_total(c) for c in out}
+        vastu, total = max(c.vastu.score for c in rest), max(totals[id(c)] for c in rest)
+        return rest + [c for c in door if c.vastu.score >= vastu and totals[id(c)] >= total - DOOR_TOTAL_SLACK]
+
+    def _linear_total(self, c: Candidate) -> float:
+        """``c``'s overall score with the linear room-size measure (scoring.area_fit, far_surplus=False)."""
+        return score_candidate(c.plan, c.validation, c.vastu, self.req.preferences, metrics=c.metrics,
+                               analyses=False, far_surplus=False).total
 
     def _built(self, chain: list[FloorCandidate], assumptions, required):
         """(plan, validation report, Vastu report) for one stack of floor layouts, or None when the building fails."""
