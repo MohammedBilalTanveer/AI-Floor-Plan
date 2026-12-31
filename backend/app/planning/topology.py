@@ -60,9 +60,15 @@ FOYER_TARGET_M2 = 4.5
 FOYER_PAIRS = 4  # front-corner room pairs tried beside the foyer
 FOYER_MAX = 24  # foyer arrangements tried (the most promising by the Vastu estimate), on top of the usual ones
 CORE_DOOR_FAMILY = "core-door"
+# (F-031) an upper floor over a staircase along the road: the staircase heading a column of its own (see _enumerate)
+CORE_COLUMN_FAMILY = "core-door-column"
 BASEMENT_DOOR_FAMILY = "core-base"  # a basement laid out under the door arrangements' staircase in the road-side corner
-DOOR_FAMILIES = frozenset({CORE_DOOR_FAMILY, BASEMENT_DOOR_FAMILY})
+DOOR_FAMILIES = frozenset({CORE_DOOR_FAMILY, BASEMENT_DOOR_FAMILY, CORE_COLUMN_FAMILY})
 DOOR_MAX = 16  # lobby-door arrangements (the stair row with the entry lobby beside it) tried on top of the usual ones
+# (F-031) the upper floors' arrangements with the staircase heading its own column, on top of those: only on a floor whose
+# staircase is pinned, only those that can put it there, and few (each is solved; the usual lobby-door ones it would
+# have crowded out of a shared cap stacked better houses where they fit)
+COLUMN_MAX = 4
 LATE_MAX = 24  # narrow-house lift-core arrangements tried after the usual ones
 NARROW_HOUSE_MM = 9150.0  # a house this wide (30 ft) or narrower may need them: wider ones keep the usual search
 
@@ -1657,12 +1663,15 @@ def enumerate_layouts(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_
                       use: str = "home", seeds: tuple[str, str, str] | None = None,
                       n_floors: int = 1, zone_family: bool = False, car_lift: bool = False,
                       zone_diagnostics: list | None = None, turn_cores: bool = False,
-                      linear_only: bool = False) -> list[LayoutVariant]:
+                      linear_only: bool = False,
+                      fits_pins: Callable[[LayoutVariant], bool] | None = None) -> list[LayoutVariant]:
     """Candidate topologies. ``include_mirrors`` adds mirrored trees as separate variants (needed when a
     room is pinned, so solutions cannot be mirrored after solving). ``rank`` (higher = try first) orders
     the arrangements inside each family *before* families are interleaved and the list is capped, so the
     cap keeps the most promising ones (used for Vastu). ``use="parking"``: a stilt floor. ``seeds``: (the world
-    direction of the road side, of the frame's left side, the Vastu profile) to build arrangements from the Vastu map."""
+    direction of the road side, of the frame's left side, the Vastu profile) to build arrangements from the Vastu map.
+    ``fits_pins``: on a floor whose staircase is pinned, whether an arrangement can put it there; the staircase-column
+    arrangements (F-031) are tried only there, filtered by it before their cap (COLUMN_MAX)."""
     families = {"stilt": _stilt_family(rooms, wall, fp_w_mm), CORE_DOOR_FAMILY: _stilt_door_family(rooms, wall, fp_w_mm, car_lift)} \
         if use == "parking" else _enumerate(rooms, level, fp_w_mm, fp_d_mm, wall, vastu, seeds)
     if level < 0 and use != "parking" and any(r.type == "parking" for r in rooms):
@@ -1691,6 +1700,8 @@ def enumerate_layouts(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_
     foyers = families.pop("foyer", [])
     # the stair row with its lobby beside it (the main door off the lobby away from the stair corner), likewise on top
     door = families.pop(CORE_DOOR_FAMILY, []) + families.pop(BASEMENT_DOOR_FAMILY, [])
+    column = families.pop(CORE_COLUMN_FAMILY, [])
+    column = [v for v in column if fits_pins(v)] if fits_pins is not None else []
     # the narrow-house lift cores (two rows behind the core, or the core across the front) come after the capped list:
     # tried once everything that was tried before has been, so they only add plans, never crowd out the usual ones
     late = families.pop("core-rows", []) + families.pop("core-across", [])
@@ -1730,7 +1741,7 @@ def enumerate_layouts(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_
     def with_foyers(chosen: list[LayoutVariant]) -> list[LayoutVariant]:
         if shallow:
             chosen = _turned_first(chosen, rooms)
-        return (extras(seeded, chosen, SEED_MAX) + extras(foyers, chosen, FOYER_MAX) + extras(door, chosen, DOOR_MAX) + extras(grid, chosen, GRID_MAX)
+        return (extras(seeded, chosen, SEED_MAX) + extras(foyers, chosen, FOYER_MAX) + extras(door, chosen, DOOR_MAX) + extras(column, chosen, COLUMN_MAX) + extras(grid, chosen, GRID_MAX)
                 + extras(zoned, chosen, ZONE_ASSIGN_MAX) + chosen + extras(late, chosen, LATE_MAX)
                 + extras(narrow, chosen, NARROW_MAX) + extras(porch, chosen, PORCH_MAX)
                 + extras(rear_core, chosen, 8 * REAR_CORE_BODIES + 16))
@@ -2211,6 +2222,43 @@ def _enumerate(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_d_mm: f
                                 nodes = [_column(c) for c in cols]
                                 body = split("u", [nodes[0], hub_col] + nodes[1:]) if nodes else hub_col
                                 add(split("v", [split("u", row), body]), CORE_DOOR_FAMILY, extra + fill_extra)
+
+            if level > 0 and vastu and core_lobby is not None and len(core_group.ids) in (2, 3) and room_hub is not None:
+                # (F-031) an upper floor over a staircase along the road (the ground floor's door arrangement, which puts
+                # the lobby and its main door off the corner): the staircase heads a column of its own, a passage, room
+                # or the open terrace behind it; the lobby (the lift beside it) heads the next column, the home's entry
+                # room behind it; the other rooms in full-depth columns. The rows above keep every room beside the
+                # staircase as shallow as it is, which no bedroom is, so no such floor ever sized.
+                #   +--------+----------+--------+
+                #   | stairs | lobby    |        |   on the road
+                #   +--------+----------+ rooms  |
+                #   | X      | living   |        |
+                #   +--------+----------+--------+
+                stair_id, lobby_id = core_group.ids[0], core_group.ids[-1]
+                lift_id = core_group.ids[1] if len(core_group.ids) == 3 else None
+                rest = [g for g in groups if g is not core_group]
+                heads = ([Leaf(lobby_id)] if lift_id is None
+                         else [split("u", [Leaf(lobby_id), Leaf(lift_id)]), split("u", [Leaf(lift_id), Leaf(lobby_id)])])
+                behinds: list[tuple[Node, Group | None, list[RoomInstance]]] = [(Leaf(passage.id), None, [passage])]
+                if terrace is not None:
+                    behinds.append((Leaf(terrace.id), None, [terrace]))
+                behinds += [(_group_node(g, False), g, []) for g in rest]
+                others_hubs = [Leaf(h.id) for h in hubs if h is not room_hub]
+                for behind, g_behind, b_extra in behinds:
+                    left = [g for g in rest if g is not g_behind]
+                    stair_col = split("v", [Leaf(stair_id), behind])
+                    for head in heads:
+                        hub_col = split("v", [head, Leaf(room_hub.id)] + others_hubs)
+                        for cols in side_structures(left):
+                            nodes = [_column(c) for c in cols]
+                            # the stairs at the side wall, the rooms beyond the lobby's column; or (the stairs mid-front,
+                            # a passage behind them) rooms on both sides
+                            trees = [split("u", [stair_col, hub_col] + nodes)] if len(nodes) <= 1 else \
+                                [split("u", [stair_col, hub_col, split("u", nodes)])]
+                            if g_behind is None and nodes:
+                                trees.append(split("u", [nodes[0], stair_col, hub_col] + nodes[1:]))
+                            for t in trees:
+                                add(t, CORE_COLUMN_FAMILY, list(b_extra))
 
         # ---------------- F2: spine
         if not hubs:

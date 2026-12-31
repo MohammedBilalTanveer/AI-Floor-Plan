@@ -1124,6 +1124,7 @@ class LayoutGenerator:
                    self.req.preferences.vastu_profile), n_floors=n_floors,
             zone_diagnostics=st.zone_diagnostics, zone_family=self.req.preferences.vastu_strength == "high" and n_floors == 1,
             turn_cores=self._turn_cores, linear_only=linear,
+            fits_pins=(lambda v: not self._pinned_mismatch(v.tree, fixed)) if fixed else None,
             **({"car_lift": True} if self.req.basement_parking and level == 0 else {}))
         if fixed and any(v.turned_core for v in variants) and not self._stair_runs_along(rooms, fixed):
             # (a staircase pinned front to back, as below: the usual core holds it; the turned one never could)
