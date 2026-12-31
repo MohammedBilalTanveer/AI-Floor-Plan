@@ -37,6 +37,7 @@ from app.schemas.requirements import RoomInstance
 
 ANCHOR_FAMILY = "anchor"
 ANCHOR_TREES_CAP = 2500  # trees generated per floor search, both families together (bounded, deterministic)
+ANCHOR_RESERVE = 4  # (F-030) trees one estimated anchor short, tried on top in the retry after nothing was found
 ANCHOR_MAX = 16  # the best of them solved, first and outside the early stop (they can only add plans)
 INNER_ORDERS = 6  # orders tried for the rooms between a band's / column's ends
 SHARE_TOL = 0.01
@@ -318,7 +319,7 @@ class AnchorCounter:
 
 
 def rank_anchor_variants(variants: list, rooms: list[RoomInstance], counter: AnchorCounter, rank, mirror_free: bool,
-                         most: int = ANCHOR_MAX) -> list:
+                         most: int = ANCHOR_MAX, reserve: int = 0) -> list:
     """The ``most`` anchor trees to solve: the most anchors estimated exact first (in either orientation when the floor
     is mirrored after solving), then the ordinary pre-ranking; ties keep the enumeration order (deterministic)."""
     base = {r.id: r for r in rooms}
@@ -330,7 +331,14 @@ def rank_anchor_variants(variants: list, rooms: list[RoomInstance], counter: Anc
     scored.sort(key=lambda x: x[:3])
     best = scored[0][0] if scored else 0
     # the best anchor count first; a lower count only fills the remaining slots
-    picked = [v for n, _, _, v in scored if n == best][:most]
+    top = [v for n, _, _, v in scored if n == best]
+    picked = top[:most]
     if len(picked) < most:
         picked += [v for n, _, _, v in scored if n != best][:most - len(picked)]
+    elif reserve and len(top) > most:
+        # (F-030, the retry after nothing was found: ``reserve``) more trees at the best count than slots: a few of the next count too, on top of them. The count is
+        # only an estimate from proportional cells; on a long, shallow house every tree with the door mid-front (all
+        # three anchors estimated) was impossible, and the door in the road corner (one fallback pada short) was the
+        # plan the house had
+        picked += [v for n, _, _, v in scored if n == best + 1][:reserve]
     return picked

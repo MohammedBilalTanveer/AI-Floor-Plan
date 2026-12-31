@@ -225,7 +225,7 @@ export function Scene(p: SceneProps) {
       {p.plan.plot.outline_mm && toggles.site && <IrregularLawn plan={p.plan} model={model} material={materials.grass} />}
 
       {/* the Top view looks down on one floor from any side: the neighbours' houses would stand over it when tilted */}
-      {layerOn("context") && <Street model={model} materials={materials} neighbours={mode !== "top"} />}
+      {layerOn("context") && <Street model={model} materials={materials} neighbours={mode !== "top" && mode !== "character"} />}
       {/* site and roof: drawn once, where they are */}
       {merged.shared.filter((m) => layerOn(m.layer)).map((m) => (
         <mesh key={m.key} geometry={m.geometry} material={materials[m.material]} castShadow receiveShadow

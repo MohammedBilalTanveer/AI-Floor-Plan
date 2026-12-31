@@ -251,7 +251,9 @@ export function buildModel(plan: BuildingPlan, opts: BuildOptions = {}): BuiltMo
 
     // ---------------------------------------------------------------- stairs, terraces, furniture
     for (const st of [fl.stair, ...(fl.extra_stairs ?? [])]) {
-      if (st && st.goes_up) parts.push(...stairParts(f, st, storey, elev, `${word}_Stair`));
+      // cut open (cutaway, top, character): the flight shown up to the cut, as a plan draws it; the treads above
+      // stood over the cut walls and hid the rooms round the stair
+      if (st && st.goes_up) parts.push(...stairParts(f, st, storey, elev, `${word}_Stair`).filter((p) => p.box.min[1] < cutTopOf(storey)));
     }
     // where the stair from below arrives: a guard rail where the floor stops at the open well
     const below = storey > lowest ? floorAt(floors, storey - 1) : undefined;

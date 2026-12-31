@@ -946,7 +946,7 @@ PORCH_SKIP_FAMILIES = frozenset({"foyer", CORE_DOOR_FAMILY, BASEMENT_DOOR_FAMILY
 
 
 def _porch_family(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_d_mm: float, wall: WallSpec,
-                  vastu: bool, seeds: tuple[str, str, str] | None) -> list[LayoutVariant]:
+                  vastu: bool, seeds: tuple[str, str, str] | None, one_sided: bool = False) -> list[LayoutVariant]:
     """A narrow plot whose front cannot hold the car parking beside the entrance (a 20-25 ft home, a twin's half):
     the car porch takes one front corner and a narrow column stands beside it, the stair core (its lobby at the
     rear, against the porch, the stairs in front) or a small room; the rest of the house is behind them both. The
@@ -1032,13 +1032,22 @@ def _porch_family(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_d_mm
                 extra_ids = {r.id for r in b.extra_rooms}
                 if extra_ids & ({terrace.id} if terrace is not None and corner_extra else set()):
                     continue  # (the body's own terrace: the porch's is the one)
-                tree = split("v", [split("u", [corner, col]), b.tree])
-                sig = canonical_signature(tree)
-                if sig in seen:
-                    continue
-                seen.add(sig)
                 extra = corner_extra + (core_extra if core_set & set(col_ids) else []) + list(b.extra_rooms)
-                out.append(LayoutVariant(tree, "porch", extra))
+                # (F-034) against a party wall the two orientations of a whole tree are not alike: the car on the open
+                # side may need the house behind it the other way round (its bedrooms' windows on the open side)
+                trees = [split("v", [split("u", [corner, col]), b.tree])]
+                if one_sided:
+                    trees.append(split("v", [split("u", [corner, col]), mirror(b.tree)]))
+                fresh = False
+                for tree in trees:
+                    sig = canonical_signature(tree)
+                    if sig in seen:
+                        continue
+                    seen.add(sig)
+                    out.append(LayoutVariant(tree, "porch", extra))
+                    fresh = True
+                if not fresh:
+                    continue
                 n += 1
                 if n >= PORCH_BODIES:
                     break
@@ -1664,14 +1673,17 @@ def enumerate_layouts(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_
                       n_floors: int = 1, zone_family: bool = False, car_lift: bool = False,
                       zone_diagnostics: list | None = None, turn_cores: bool = False,
                       linear_only: bool = False,
-                      fits_pins: Callable[[LayoutVariant], bool] | None = None) -> list[LayoutVariant]:
+                      fits_pins: Callable[[LayoutVariant], bool] | None = None,
+                      one_sided: bool = False) -> list[LayoutVariant]:
     """Candidate topologies. ``include_mirrors`` adds mirrored trees as separate variants (needed when a
     room is pinned, so solutions cannot be mirrored after solving). ``rank`` (higher = try first) orders
     the arrangements inside each family *before* families are interleaved and the list is capped, so the
     cap keeps the most promising ones (used for Vastu). ``use="parking"``: a stilt floor. ``seeds``: (the world
     direction of the road side, of the frame's left side, the Vastu profile) to build arrangements from the Vastu map.
     ``fits_pins``: on a floor whose staircase is pinned, whether an arrangement can put it there; the staircase-column
-    arrangements (F-031) are tried only there, filtered by it before their cap (COLUMN_MAX)."""
+    arrangements (F-031) are tried only there, filtered by it before their cap (COLUMN_MAX). ``one_sided``: one side of
+    the footprint is a party wall (a twin's half): the car porch's band is also tried with the house behind it the
+    other way round (F-034)."""
     families = {"stilt": _stilt_family(rooms, wall, fp_w_mm), CORE_DOOR_FAMILY: _stilt_door_family(rooms, wall, fp_w_mm, car_lift)} \
         if use == "parking" else _enumerate(rooms, level, fp_w_mm, fp_d_mm, wall, vastu, seeds)
     if level < 0 and use != "parking" and any(r.type == "parking" for r in rooms):
@@ -1706,7 +1718,7 @@ def enumerate_layouts(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_
     # tried once everything that was tried before has been, so they only add plans, never crowd out the usual ones
     late = families.pop("core-rows", []) + families.pop("core-across", [])
     # a narrow plot's car-porch arrangements (the front door from the porch), likewise after everything else
-    porch = _porch_family(rooms, level, fp_w_mm, fp_d_mm, wall, vastu, seeds) if use == "home" else []
+    porch = _porch_family(rooms, level, fp_w_mm, fp_d_mm, wall, vastu, seeds, one_sided) if use == "home" else []
     # a narrow house's own rows (two rooms across at most), likewise
     narrow = _narrow_family(rooms, level, fp_w_mm, wall, vastu) if use == "home" else []
     # ... and a narrow upper floor's home in front of a staircase across the rear, likewise
@@ -1725,10 +1737,19 @@ def enumerate_layouts(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_
     seeded = (seed_variants(rooms, level, fp_w_mm, fp_d_mm, seeds[0], vastu, n_floors, floor_unit(rooms))
               if vastu and use == "home" and seeds else [])
 
-    def extras(items: list[LayoutVariant], chosen: list[LayoutVariant], most: int) -> list[LayoutVariant]:
+    def extras(items: list[LayoutVariant], chosen: list[LayoutVariant], most: int,
+               spread: bool = False) -> list[LayoutVariant]:
         items = with_mirrors(items, {signature(v.tree) for v in chosen}) if include_mirrors else list(items)
         if rank is not None:
             items.sort(key=lambda v: -rank(v))
+        if spread:
+            # (F-032) the best of each number of columns first, then the rest: the ranking alone kept trying one shape
+            # (every room in a single column beside the stairs), never the two columns a mid-front staircase needs
+            by_n: dict[int, list[LayoutVariant]] = {}
+            for v in items:
+                by_n.setdefault(len(v.tree.children) if isinstance(v.tree, Split) else 1, []).append(v)
+            heads = [vs[0] for vs in by_n.values()]
+            items = heads + [v for v in items if all(v is not h for h in heads)]
         return [LayoutVariant(v.tree, v.family, v.extra_rooms, alternative=True) for v in items[:most]]
 
     if linear_only:
@@ -1741,7 +1762,7 @@ def enumerate_layouts(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_
     def with_foyers(chosen: list[LayoutVariant]) -> list[LayoutVariant]:
         if shallow:
             chosen = _turned_first(chosen, rooms)
-        return (extras(seeded, chosen, SEED_MAX) + extras(foyers, chosen, FOYER_MAX) + extras(door, chosen, DOOR_MAX) + extras(column, chosen, COLUMN_MAX) + extras(grid, chosen, GRID_MAX)
+        return (extras(seeded, chosen, SEED_MAX) + extras(foyers, chosen, FOYER_MAX) + extras(door, chosen, DOOR_MAX) + extras(column, chosen, COLUMN_MAX, spread=True) + extras(grid, chosen, GRID_MAX)
                 + extras(zoned, chosen, ZONE_ASSIGN_MAX) + chosen + extras(late, chosen, LATE_MAX)
                 + extras(narrow, chosen, NARROW_MAX) + extras(porch, chosen, PORCH_MAX)
                 + extras(rear_core, chosen, 8 * REAR_CORE_BODIES + 16))
@@ -2248,15 +2269,14 @@ def _enumerate(rooms: list[RoomInstance], level: int, fp_w_mm: float, fp_d_mm: f
                     left = [g for g in rest if g is not g_behind]
                     stair_col = split("v", [Leaf(stair_id), behind])
                     for head in heads:
-                        hub_col = split("v", [head, Leaf(room_hub.id)] + others_hubs)
+                        hub_col = split("v", [head, Leaf(room_hub.id)] + others_hubs + tail)  # (the kitchen at the tail)
                         for cols in side_structures(left):
                             nodes = [_column(c) for c in cols]
                             # the stairs at the side wall, the rooms beyond the lobby's column; or (the stairs mid-front,
                             # a passage behind them) rooms on both sides
-                            trees = [split("u", [stair_col, hub_col] + nodes)] if len(nodes) <= 1 else \
-                                [split("u", [stair_col, hub_col, split("u", nodes)])]
-                            if g_behind is None and nodes:
-                                trees.append(split("u", [nodes[0], stair_col, hub_col] + nodes[1:]))
+                            # (the staircase where its pin puts it: any number of room columns on either side; a
+                            # stair mid-front over a stilt floor, the lift on the side wall, F-032)
+                            trees = [split("u", nodes[:k] + [stair_col, hub_col] + nodes[k:]) for k in range(len(nodes) + 1)]
                             for t in trees:
                                 add(t, CORE_COLUMN_FAMILY, list(b_extra))
 

@@ -33,7 +33,7 @@ from app.domain.plan import BuildingPlan, FloorPlan, GeneratorInfo, PlotGeometry
 from app.domain.units import (floor_units, format_area, format_length, format_length_with_unit, snap_step_units,
                               solver_grid_mm)
 from app.planning.fitbound import fits
-from app.planning.anchor_family import ANCHOR_FAMILY, AnchorCounter, anchor_variants, rank_anchor_variants
+from app.planning.anchor_family import ANCHOR_FAMILY, ANCHOR_RESERVE, AnchorCounter, anchor_variants, rank_anchor_variants
 from app.planning.around_core import around_core
 from app.planning.assemble import build_floor, stair_min_long_mm
 from app.planning.free_place import free_place_unsupported
@@ -713,6 +713,7 @@ class LayoutGenerator:
         self._ground_ok = False  # the ground floor had layouts (so a relaxed retry of the upper floors can help)
         self._ground_cache: dict[tuple, list[FloorCandidate]] = {}
         self._core_margin = False  # the retry sizing a shared floor's stair core for the walls upstairs (_run_house)
+        self._door_unranked = False  # (F-030) the retry ordering the search without the main door's estimate
         self._usual_after_linear: dict[int, int] = {}  # (F-027) the usual search's failures in a row after the linear rows
         self._usual_found: set[int] = set()  # upper floors whose usual search planned round some stair position
         self._usual_failed: dict[int, int] = {}  # upper floors whose usual search found nothing, per level (F-021)
@@ -1044,6 +1045,8 @@ class LayoutGenerator:
         if prefs.vastu_enabled:
             est = VastuEstimator(prefs.vastu_profile, self.frame, self.u0, self.v0, self.wfp, self.dfp,
                                  self.plot.footprint, n_floors if level == 0 else 1, ground=level == 0)
+            if self._door_unranked:
+                est.entrance = None  # (F-030: the retry after nothing was found)
         anchors = None
         if level == 0 and self.entry_side == "front":
             anchors = AnchorEstimator(self.frame, self.u0, self.v0, self.wfp, self.dfp, self.plot.footprint,
@@ -1124,7 +1127,8 @@ class LayoutGenerator:
                    self.req.preferences.vastu_profile), n_floors=n_floors,
             zone_diagnostics=st.zone_diagnostics, zone_family=self.req.preferences.vastu_strength == "high" and n_floors == 1,
             turn_cores=self._turn_cores, linear_only=linear,
-            fits_pins=(lambda v: not self._pinned_mismatch(v.tree, fixed)) if fixed else None,
+            fits_pins=(lambda v: self._fits_pins(v, rooms, level, fixed)) if fixed else None,
+            one_sided="party" in (self.local_sides["left"], self.local_sides["right"]),
             **({"car_lift": True} if self.req.basement_parking and level == 0 else {}))
         if fixed and any(v.turned_core for v in variants) and not self._stair_runs_along(rooms, fixed):
             # (a staircase pinned front to back, as below: the usual core holds it; the turned one never could)
@@ -1397,7 +1401,8 @@ class LayoutGenerator:
         counter = AnchorCounter(prefs.vastu_profile, self.frame, self.u0, self.v0, self.wfp, self.dfp,
                                 self.plot.footprint, list(dict.fromkeys([self.plot.road_side, *self.plot.road_sides])))
         rank = self._ranker(level, n_floors, rooms, explicit)
-        picked = rank_anchor_variants(workable, rooms, counter, rank, not explicit)
+        picked = rank_anchor_variants(workable, rooms, counter, rank, not explicit,
+                                      reserve=ANCHOR_RESERVE if self._door_unranked else 0)
         st.anchor_trees = len(picked)
         out = []
         for v in picked:
@@ -1587,6 +1592,21 @@ class LayoutGenerator:
                 seen.add(sig)
                 out.append(LayoutVariant(t, v.family, v.extra_rooms + self.cut_rooms, alternative=v.alternative))
         return out
+
+    def _fits_pins(self, v: LayoutVariant, rooms: list[RoomInstance], level: int,
+                   fixed: dict[str, tuple[int, int, int, int]]) -> bool:
+        """Whether an arrangement can stand on a pinned floor: the pin fits, and the quick checks every job gets before
+        it is solved pass (every room there, each one reachable from the stairs). Used to fill a capped list with ones
+        the solver will actually see (F-032: a mid-front staircase's four slots went to arrangements dropped unsolved)."""
+        if self._pinned_mismatch(v.tree, fixed):
+            return False
+        all_r = rooms + v.extra_rooms
+        if structural_check(v.tree, all_r, level, self.open_sides if level >= 0 else frozenset(), self.entry_side):
+            return False
+        if level == 0:
+            return True
+        root = next((r.id for r in all_r if r.type == "staircase"), None)
+        return access_requirements(all_r, v.tree, level, self.wall, root)[1] is None
 
     def _pinned_mismatch(self, tree, fixed: dict[str, tuple[int, int, int, int]] | None) -> str | None:
         """A pinned room (the staircase) can only land where its slot touches exactly the same footprint
@@ -2171,6 +2191,16 @@ class LayoutGenerator:
                 held = candidates
                 self.strict_caps = False  # same program again, allowing a larger lobby / wider passage
                 self.progress("generating_candidates", {"retry": "relaxed circulation"})
+                continue
+            if not candidates and not self._door_unranked and self.req.preferences.vastu_enabled:
+                # (F-030) nothing found: once more with the search ordered without the main door's estimate. The
+                # facing-aware door grade reorders which arrangements a capped search reaches; on a shallow plot the
+                # ones it now reaches first could all be impossible (42 x 23 ft east, a flat on each floor: no plan,
+                # where the same search without that estimate finds one, the door on an approved pada)
+                self._door_unranked = True
+                self._rank_cache.clear()
+                self._ground_cache.clear()
+                self.progress("generating_candidates", {"retry": "search order without the door estimate"})
                 continue
             if candidates or attempt >= 3:
                 break
