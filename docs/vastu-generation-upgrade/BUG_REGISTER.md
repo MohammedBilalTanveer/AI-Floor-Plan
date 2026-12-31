@@ -36,6 +36,7 @@ Evidence files are in `evidence/`.
 | F-028 | High | **Fixed (product-fixes-18)** | South- and west-facing houses were marked down because their road door could not reach the north-east; corner plots never compared their roads. The main door is now graded by a facing-aware nine-pada rule on its own side (FACING_ENTRANCE_RULE.md), and corner plots are planned with the door on each road. 28-plot matrix: doors on an approved pada 25 -> 28, kitchen and master bedroom exact unchanged (27 / 27), no plan lost. |
 | F-029 | Medium | **Open** | With F-028, a 73 x 30 ft two-storey west-road house leads at 64.6 Vastu with the master bedroom out of the south-west, where the previous code's plan (every anchor exact; 70.8 when regraded) is no longer found. Test kept as a strict expected failure. |
 | F-030 | Medium | **Open** | Campaign v5: two plots planned before F-028 and no longer do (65 x 21 ft north single-storey house; 42 x 23 ft east building with a flat on each floor). The new door grade reorders the layouts the capped search reaches. See docs/full-test-campaign-v5/evidence/investigation.md. |
+| F-031 | Medium | **Partly fixed** | Shared-staircase buildings (flats on each floor, stilt) keep their common door in the road-side corner (pada 1–2, a fallback under F-028). The ground floors that put it on an approved pada (staircase along the road, lobby beside it) had no upper floor that could stand on that staircase. An upper-floor arrangement for it is added; it wins where it is the better house. Stilt floors with the staircase mid-front still get none. |
 
 ## F-003 – identical twin with a lift (fixed)
 
@@ -1332,6 +1333,58 @@ flaw-free layout the old code solved is not reached in the cap.
 
 **Next step.** Let the anchor-first family rank its layouts by their wasted passage area before solving, so the cap is
 spent on flaw-free layouts; check it on the multi-storey sample before keeping it.
+
+## F-031: shared-staircase buildings keep the main door in the road-side corner (partly fixed)
+
+**What happens.** In campaign v5, the main door of flats-per-floor and stilt buildings was exact on 24% and 23% of plans
+(54% and 45% in v4). Their shared entrance is the stair core's lobby, and that lobby stands in a front corner of the
+ground floor, so the door is in pada 1 or 2 of the road side: the north-east zone on a north or east road, which the
+old rule counted as exact and F-028 counts as a fallback (compromise).
+
+**Cause, traced on 12 sampled cases.**
+
+- The search does find ground floors with the door on an approved pada:
+  - **Staircase along the road (topology `core-door`):** the lobby sits beside the staircase, off the corner, with a
+    normal staircase and no Vastu breaks; stilt floors score 62–83. No upper floor could be stacked on that staircase.
+    Every upper-floor arrangement kept the rooms beside the staircase in its front row, as deep as the staircase
+    (2.36 m), and no bedroom is that shallow. The solver's explanation: the pinned staircase against Master Bedroom's
+    minimum width.
+  - **Lobby stretched along the road:** the staircase beside it stretches too, to 3.2 m across, and the oversized-
+    staircase filter drops the layout. Those are kept dropped.
+- The lobby-door arrangements on a pinned floor were also capped (16) before the pin was checked, so the cap was filled
+  by row orders that put the staircase elsewhere.
+
+**Fix.**
+
+- `topology._enumerate`: on an upper floor with a shared stair core, an arrangement with the staircase heading a column
+  of its own (a passage, a room or the open terrace behind it), the lobby (and lift) heading the next column with the
+  home's entry room behind, the other rooms in full-depth columns.
+- `enumerate_layouts(fits_pins=...)`: those arrangements (family `core-door-column`) are tried only on a floor whose
+  staircase is pinned, only those that can put it there, at most 4 (`COLUMN_MAX`), on top of the lobby-door
+  arrangements, never sharing their cap. A first version shared the cap (16) and filtered it by the pin: four 46–57 ft
+  south stilt buildings then lost 14.9 Vastu each and two 31–33 ft north stilt buildings 12–13, because the lobby-door
+  arrangements those houses were stacked on were crowded out.
+- Nothing else changes: these houses still pass `_door_guard` (no lower Vastu, at most 1 point of overall score behind
+  the best usual house) and the anchor-first ranking, so they lead only where they are the better plan.
+
+**Measured** (old and new code side by side, two at a time each, on this machine):
+
+- 48 of the 403 affected cases (stilt and flats-per-floor, door on pada 2 in campaign v5): no plan lost, mean Vastu
+  55.84 to 56.44, 3 better by 5+ and 1 worse. Better: 49 x 30 ft west flats per floor 36.0 to 47.9 (the shared door on
+  approved west pada 4, exact); 40 x 60 ft north stilt G+3 72.9 to 82.5; 48 x 58 ft south stilt 31.0 to 45.9. Median
+  time per plan 27.6 to 30.0 s.
+- 150 other shared-staircase, apartment, twin and basement cases: no plan lost, mean Vastu 67.17 to 67.18, the same
+  exact main door, kitchen and master bedroom counts; median time 16.4 to 15.9 s.
+- The three cases worse by 5+ in those runs (46 x 52 ft south stilt, 67 x 24 ft west stilt, 40 x 60 ft north G+3
+  flats with a lift) give the same plan on old and new code when run alone: machine load (F-025).
+
+**Still open.**
+
+- Stilt floors whose staircase stands mid-front (parking on its other side): the upper floor needs rooms on both sides of
+  the staircase, reached by a passage behind it, and none of the arrangements tried could reach them all.
+- Most corner doors stay: where the upper floor can be planned, the house it gives usually has a lower Vastu score
+  (the upper flat's master bedroom or kitchen out of its zone) and `_door_guard` keeps the corner house, rightly. On the
+  41 x 34 ft west flats building, for example, the door house is 59.7 Vastu against 65.8.
 
 ## Not changed, by design
 
