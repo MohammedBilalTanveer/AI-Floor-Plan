@@ -1390,6 +1390,23 @@ old rule counted as exact and F-028 counts as a fallback (compromise).
   (the upper flat's master bedroom or kitchen out of its zone) and `_door_guard` keeps the corner house, rightly. On the
   41 x 34 ft west flats building, for example, the door house is 59.7 Vastu against 65.8.
 
+## F-029: 73 x 30 ft west house (still open, traced further)
+
+Traced against the code before F-028 (`113c4ec`). Both versions try the same staircase cells in the stair-first search
+and stack two houses. The old code's winning house (every anchor exact when regraded, 70.8) stood on the ground floor
+`v(u(parking, living, stair, bed1, bath1), u(bed2, bath2, dining, kitchen))` round the first cell. The new code no longer
+produces that ground floor round that cell: all seven it finds there have a passage across the middle
+(`f0_pass_auto`), whether or not the door estimate orders the search (tried with it off).
+
+Two things found on the way:
+
+- The stair-first walk stacks one ground floor per cell, sorted by Vastu break count only, while the other ground-floor
+  walks sort by the critical anchors first. Changed to anchors first as a test, it stacked a house with every anchor
+  exact (65.6) but with a major layout flaw (the passage), which the anchor-first ranking correctly puts below working
+  plans; the options shown did not change. Not kept: no measured benefit.
+- The likely remaining cause is in which anchor-first layouts are tried round a pinned staircase under the F-028 door
+  count (`AnchorCounter`, capped at 16): the old layout is not among those that now reach the solver.
+
 ## F-030: two plots lost their plan under the facing-aware door rule (fixed)
 
 **Cause.** Two separate effects of the F-028 door grade on the search order:
