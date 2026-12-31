@@ -1404,8 +1404,14 @@ old rule counted as exact and F-028 counts as a fallback (compromise).
 
 **Fix** (both only when a first attempt finds nothing, so a house that plans today is untouched):
 
-- `generator.py`: after an attempt with no plan, one more with the pre-ranking's door estimate switched off
-  (`_door_unranked`).
+- `generator.py`: after an attempt with no plan, and after the existing retries (relaxed circulation, the stair core
+  sized for the floors above) found nothing either, one more with the pre-ranking's door estimate switched off
+  (`_door_unranked`), before any optional room is dropped. Run before the stair-core retry, it took that one's place on
+  houses it would have planned.
+- One consequence, on the 43 x 31 ft south two-storey house in `test_lead_vastu.py`: its first attempt finds nothing;
+  the old code then dropped the optional car parking and planned without it (39.3), the retry plans it with the car bay
+  (36.3, the same two anchors missed). The test asserted 37.0 for the plan without the bay; it now asserts the bay is
+  kept and 35.0 (the failure it guards against scored 23.8).
 - `anchor_family.rank_anchor_variants(reserve=...)`: in that retry, up to 4 anchor-first trees one estimated anchor
   short are tried on top of the capped list (`ANCHOR_RESERVE`). A first version did this on every house: the 31 x 57 ft
   west house then lost its plan with every anchor exact (84.8 to 80.9), so it is limited to the retry.

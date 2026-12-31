@@ -2192,16 +2192,6 @@ class LayoutGenerator:
                 self.strict_caps = False  # same program again, allowing a larger lobby / wider passage
                 self.progress("generating_candidates", {"retry": "relaxed circulation"})
                 continue
-            if not candidates and not self._door_unranked and self.req.preferences.vastu_enabled:
-                # (F-030) nothing found: once more with the search ordered without the main door's estimate. The
-                # facing-aware door grade reorders which arrangements a capped search reaches; on a shallow plot the
-                # ones it now reaches first could all be impossible (42 x 23 ft east, a flat on each floor: no plan,
-                # where the same search without that estimate finds one, the door on an approved pada)
-                self._door_unranked = True
-                self._rank_cache.clear()
-                self._ground_cache.clear()
-                self.progress("generating_candidates", {"retry": "search order without the door estimate"})
-                continue
             if candidates or attempt >= 3:
                 break
             if not self._core_margin and any(self._core_party(rs) for lvl, rs in floors_req.items() if lvl >= 0):
@@ -2211,6 +2201,18 @@ class LayoutGenerator:
                 self._core_margin = True
                 self._ground_cache.clear()
                 self.progress("generating_candidates", {"retry": "stair core sized for the floors above"})
+                continue
+            if not self._door_unranked and self.req.preferences.vastu_enabled:
+                # (F-030) nothing found, after the retries above too: once more with the search ordered without the
+                # main door's estimate, before any optional room is dropped. The facing-aware door grade reorders which
+                # arrangements a capped search reaches; on a shallow plot the ones it now reaches first could all be
+                # impossible (42 x 23 ft east, a flat on each floor: no plan, where the same search without that
+                # estimate finds one). Last of the retries: run before the stair-core one, it stood in for that one's
+                # better plan (43 x 31 ft south, two storeys: 36.3 against 39.3)
+                self._door_unranked = True
+                self._rank_cache.clear()
+                self._ground_cache.clear()
+                self.progress("generating_candidates", {"retry": "search order without the door estimate"})
                 continue
             optional = sorted(
                 [r for rs in floors_req.values() for r in rs if not r.spec.required],

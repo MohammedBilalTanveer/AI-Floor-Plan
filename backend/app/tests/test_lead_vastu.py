@@ -57,7 +57,11 @@ def test_floors_are_ranked_without_the_swollen_room_weight():
     # (45 under the zone-graded entrance; facing-aware rule, 1.2.0: the plan that scored 46.6 has its door on the south
     # side's avoided pada 6 and regrades to 33.7 with three critical anchors missed. The plan chosen now misses two, its
     # door on conditional pada 2, at 39.3)
-    assert cands[0].vastu.score >= 37.0, [(c.label, c.vastu.score) for c in cands]
+    # (F-030: the house now keeps the optional car bay asked for. Before, a first attempt found nothing and the bay was
+    # dropped, and the plan without it scored 39.3; the retry ordering the search without the door estimate plans it
+    # with the bay at 36.3, the same two anchors missed. The failure this guards against scored 23.8)
+    assert any(r.type == "parking" for r in cands[0].plan.floors[0].rooms)
+    assert cands[0].vastu.score >= 35.0, [(c.label, c.vastu.score) for c in cands]
     assert cands[0].vastu.anchors.violations <= 2
     plan = cands[0].plan
     assert area_fit(plan)[0] <= area_fit(plan, far_surplus=False)[0]  # the final measure is the heavier one
