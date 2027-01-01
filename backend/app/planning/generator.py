@@ -52,6 +52,7 @@ from app.planning.selection import LEAD_NOTE, assemble_candidate, diverse, reord
 from app.planning.solver import (CORE_LOBBY_DEPTH_CAP, ROOM_GROWTH_CAP, STAIR_SOFT_WIDTH, STAIR_WASTE, JointPart, SizingResult,
                                  solve_joint, solve_tree)
 from app.planning.stretched import trim_candidate
+from app.planning.swap import swap_candidate
 from app.planning.workclock import CURRENT, WorkClock
 from app.planning.topology import (
     LINEAR,
@@ -1708,7 +1709,8 @@ class LayoutGenerator:
             # (F-022) a bath or kitchen stretched along a roomy floor cut back, the rest a store; kept only where no
             # worse. Once, on the options returned (never inside the searches a run makes, nor on their time)
             grids = tuple(dict.fromkeys((self.grid, solver_grid_mm(self.req.unit))))
-            trimmed = [trim_candidate(c, grids) for c in out.candidates]
+            # (F-037) then a kitchen or master bedroom out of its zone swapped with a room standing there, where better
+            trimmed = [swap_candidate(trim_candidate(c, grids), grids) for c in out.candidates]
             if any(t is not c for t, c in zip(trimmed, out.candidates)):
                 # (F-023) a hall cut back can raise an option's score: the same options, ordered again
                 trimmed = reorder(trimmed)

@@ -73,6 +73,8 @@ HALL_WALL_MM = 450.0  # a hall's centre-line size over its clear size where it m
 # a gallery only for a hall over this many times its target: a passage on a compact floor whose rooms open off its hall
 # is wasted floor (test_privacy_passage, a reported 30 x 40 ft G+2 house), worth it only where the hall is far too big
 GALLERY_FROM_FACTOR = 3.0
+# what a court cut from a bath, kitchen or store opens off (F-038): a hall, a bedroom, or the open court beside it
+COURT_FROM = frozenset({"family_lounge", "living", "dining", "lobby", "passage", "bedroom", "terrace"})
 GALLERY_MM = 1200.0  # a gallery beside an open court, keeping the way through a cut hall (clear width)
 # rooms the cut piece may join instead, when the two make a rectangle: the spare area goes to a room that can use it
 ABSORB_TYPES = frozenset({"living", "dining", "family_lounge", "bedroom", "study"})
@@ -84,6 +86,7 @@ STRETCH_STORE_MAX_M2 = 12.0
 STRETCH_DOOR_MM = 900.0  # a shared edge at least this long can take a door
 STRETCH_WALL_MM = 250.0  # a room's centre-line size over its clear size (a wall's thickness, with rounding)
 STRETCH_STORE_SUFFIX = "_st"  # id of the store cut off room <id>
+TRIM_STEPS = 12  # trims tried on one floor at most (a floor changed by one is looked at again)
 SCORE_TOL = 0.05  # rounding noise allowed when comparing Vastu scores
 # what the total may lose for a cut: the score sees a stretched bath only through "room size fit" (its largest
 # deviation), so the small costs a cut can show (a wet wall no longer shared, one more door) may outweigh it there
@@ -251,6 +254,19 @@ def _cuts(r: RoomInstance, along_x: bool, rooms: list[RoomInstance], by_id: dict
                     out.append((r.id, [*rooms, court_room(crt), gallery_room(pid), gallery_room(pid + "2")],
                                 {**rects, r.id: kept, cid: crt, pid: g1, pid + "2": g2}))
             continue
+        # (F-038) a piece too big for a store, on a floor with nothing built over it: an open court off a bedroom, hall
+        # or court beside it (a 3.3 x 8.2 m bath upstairs kept 27 m2, as no room beside the cut piece could take it)
+        if court_ok and store_m2 > STRETCH_STORE_MAX_M2 and store_m2 >= COURT_MIN_M2 and \
+                min(cut[2], cut[3]) * grid >= COURT_MIN_SIDE_MM:
+            opens = next((k for k, q in sorted(by_id.items()) if k in others and q.unit == r.unit
+                          and q.type in COURT_FROM and _edge(cut, others[k]) >= door), None)
+            if opens is not None:
+                cid = r.id + COURT_SUFFIX
+                spec = snapshot("terrace").model_copy(update={
+                    "target_area_m2": round(store_m2, 1), "max_aspect": 30.0})
+                court = RoomInstance(id=cid, type="terrace", name="Open Court" + tag, level=r.level,
+                                     provenance="inferred", spec=spec, unit=r.unit, attached_to=opens)
+                out.append((r.id, [*rooms, court], {**rects, r.id: kept, cid: cut}))
         # or becomes a store
         if mode is None or not STRETCH_STORE_MIN_M2 <= store_m2 <= STRETCH_STORE_MAX_M2:
             continue
@@ -474,7 +490,7 @@ def trim_candidate(c: Candidate, grids: tuple[float, ...]) -> Candidate:
     best = c
     for level in sorted(f.level for f in c.plan.floors):
         tried: set[str] = set()
-        while True:
+        for _ in range(TRIM_STEPS):
             fl = best.plan.floor(level)
             grid, cells = next(((g, q) for g in grids if (q := _cells(fl, fp, g))), (0.0, {}))
             if not cells:
@@ -498,4 +514,7 @@ def trim_candidate(c: Candidate, grids: tuple[float, ...]) -> Candidate:
             found = [x for x in found if _no_worse(x, best, tol)]
             if found:
                 best = max(found, key=lambda x: (-len(x.vastu.violations), x.score.total, x.vastu.score or 0.0))
+                # (F-038) the floor changed round the rooms tried before: they may be cut now (a piece that touched
+                # nothing it could join may touch the court just cut from a hall). Bounded by TRIM_STEPS
+                tried = {room_id}
     return best
