@@ -42,6 +42,8 @@ Evidence files are in `evidence/`.
 | F-034 | Low | **Partly fixed** | Twin homes dropped their optional car bay even where one fits (40 x 60 ft east twin). See F-034 below. |
 | F-035 | Low | **Fixed** | Character view: neighbouring houses filled the view, and the staircase rose over the cut walls. See F-035 below. |
 | F-036 | Low | **Partly fixed (5 of 8)** | Living rooms still without a window after F-033: the window beside a door lost 50 mm at both ends of its gap. See F-036 below.
+| F-037 | Medium | **Improved** | A kitchen or master bedroom missed its zone although a room of about its size stood there on the same floor. Rooms now trade places after sizing where that is better and no worse. See F-037 below. |
+| F-038 | Low | **Improved** | A service room's spare piece too big for a store stayed in the room (a 23 m2 kitchen). On a floor nothing is built over, it now becomes an open court. See F-038 below. |
 
 ## F-003 – identical twin with a lift (fixed)
 
@@ -1560,3 +1562,52 @@ with the even-split order the count stays at 0. Loosening either rule would weak
 anchor-first layouts with an open court or terrace on the ground floor to take the spare area (as F-023 does after
 sizing).
 
+
+## F-037: rooms swapped into their Vastu zones after sizing (improved, product-fixes-22)
+
+A sized plan's kitchen or master bedroom could miss its zone while a room of about its size stood in that zone on the
+same floor: the search had tried the arrangement with the two the other way round too late, or not at all.
+`planning/swap.py` now takes each option after the trims and tries trading such a room (and then any room of a Vastu
+rule not fully met) with another room of the same home, its attached bath trading with the other's. A swap is kept
+only where:
+
+- both rooms meet their own minimum sizes and proportions in their new places;
+- the floor, rebuilt, passes validation;
+- no Vastu rule, key placement, layout flaw or score gets worse (the F-022 `_no_worse` test), and it meets more key
+  placements exactly, or the same ones with a Vastu grade at least 0.5 higher;
+- a kitchen stays next to its dining room, the dining room next to the living room, wherever they were before;
+- the room a home is entered through never moves (a first version traded a living room for the dining room, and the
+  house was then entered through its dining room: rejected).
+
+Measured, old (`9f2c656`) and new code on the same machine:
+
+| Sample | Plans lost | Mean Vastu | Exact kitchens |
+|---|---:|---|---|
+| 24 multi-storey cases whose kitchen missed the south-east | 0 | 44.0 → 46.65 | 4 → 7 |
+| 114 cases (every third of the 342-case set) | 0 | 71.48 → 71.54 | 85 → 85 |
+
+The 342-case run of an earlier version showed four multi-storey cases lower; run alone, one at a time, old and new
+code gave the same plans (machine load, F-025). Regression tests: `app/tests/test_product_fixes_22.py`.
+
+## F-038: a stretched service room's spare piece becomes a court (improved, product-fixes-22)
+
+A bath, kitchen, pooja room or store stretched across a roomy floor is cut back and the cut piece becomes a store
+(F-022). A piece bigger than a store (36 x 36 ft south: a 3.3 x 7 m kitchen, 23 m2) stayed in the room when no room
+beside it could take it. On a floor nothing is built over, it now becomes an open court entered from a bedroom, hall or
+court beside it (same home). Also, the trim looked at each room once per floor: a room whose spare piece touched
+nothing it could join was never looked at again after another trim changed the floor round it. It is now, up to 12
+trims a floor.
+
+On the 114 cases: oversized baths and kitchens in all options 35 → 29, nothing else changed in size, no plan lost.
+Still open: the 3.3 x 8.2 m upper bath of the 45 x 30 ft west house. A court there would touch the other bath, and
+their shared wall would become a thicker outside wall, below that bath's minimum size; validation rejects it.
+
+## F-017 and F-023 (product-fixes-22 attempts)
+
+- Letting the anchor-first family's staircase run front to back beside its lobby (as the stilt door layouts may)
+  passed 168 of its 2,500 ground floors through the size check on the 62 x 60 ft house, but none of them sized, nor
+  any of 168 when all were solved. On 24 multi-storey kitchen misses it changed nothing. Reverted. F-037 is the part
+  that helps.
+- A hall's spare area on a floor with storeys above could be a covered verandah (sit-out) under the floor above, but
+  terraces are drawn and exported as "Open terrace (no roof)": that needs a roofed room type through drawings, 3D and
+  exports. Not done.
