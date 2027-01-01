@@ -578,6 +578,42 @@ class OpeningPlanner:
                 width = min(pref, (hi - lo) - 600)
                 if width < minimum:
                     continue
-                if self.place(w, kind, width, prefer="center", corner_gap=300.0, min_width=minimum):
+                if (self.place(w, kind, width, prefer="center", corner_gap=300.0, min_width=minimum)
+                        or self._place_in_gap(w, kind, pref, minimum)):
                     placed += 1
                     used_dirs.add(d)
+
+    def free_gaps(self, w: WallSegment) -> list[tuple[float, float]]:
+        """The stretches of ``w``'s usable length clear of the openings already on its line (each kept ``MIN_GAP`` from
+        them), longest first."""
+        lo, hi = self.usable(w)
+        taken = []
+        for o in self.openings:
+            if o.orientation != w.orientation:
+                continue
+            o_line = o.center[1] if w.orientation == "h" else o.center[0]
+            if abs(o_line - w.line) > max(w.thickness, 1.0):
+                continue
+            oc = o.center[0] if w.orientation == "h" else o.center[1]
+            taken.append((oc - o.width / 2 - MIN_GAP, oc + o.width / 2 + MIN_GAP))
+        gaps, at = [], lo
+        for a, b in sorted(taken):
+            if a > at:
+                gaps.append((at, min(a, hi)))
+            at = max(at, b)
+        if at < hi:
+            gaps.append((at, hi))
+        return sorted((g for g in gaps if g[1] > g[0]), key=lambda g: g[0] - g[1])
+
+    def _place_in_gap(self, w: WallSegment, kind: str, pref: float, minimum: float) -> Opening | None:
+        """A window that fits none of a wall's usual spots (its start, end or centre: a door stands across them, say)
+        in the longest clear stretch beside the openings already there, as wide as that stretch allows down to the
+        room's minimum (a living room's south wall with the main door in its middle still gets its window)."""
+        for a, b in self.free_gaps(w):
+            width = min(pref, (b - a) - 2 * 50)
+            if width < minimum - TOL_MM:
+                continue
+            op = self.place(w, kind, width, prefer="center", corner_gap=50.0, target=(a + b) / 2)
+            if op is not None:
+                return op
+        return None

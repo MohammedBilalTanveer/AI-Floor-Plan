@@ -35,8 +35,12 @@ Evidence files are in `evidence/`.
 | F-027 | Medium | **Partly fixed (product-fixes-17)** | Wide stilt plots took about twice as long after F-026 round 3 (median 85 -> 163 s on the 35 wide multi-storey benchmark cases, slowest 284 s). Two causes cut: the usual search repeated after the linear rows found nothing (558 runs, 3 successes), and the whole plot's search plus its retries running a full time limit each. On the 35 cases the median is now 122 s and no plan was lost; the slowest is still about 290 s, because the search runs until its deadline. |
 | F-028 | High | **Fixed (product-fixes-18)** | South- and west-facing houses were marked down because their road door could not reach the north-east; corner plots never compared their roads. The main door is now graded by a facing-aware nine-pada rule on its own side (FACING_ENTRANCE_RULE.md), and corner plots are planned with the door on each road. 28-plot matrix: doors on an approved pada 25 -> 28, kitchen and master bedroom exact unchanged (27 / 27), no plan lost. |
 | F-029 | Medium | **Open** | With F-028, a 73 x 30 ft two-storey west-road house leads at 64.6 Vastu with the master bedroom out of the south-west, where the previous code's plan (every anchor exact; 70.8 when regraded) is no longer found. Test kept as a strict expected failure. |
-| F-030 | Medium | **Open** | Campaign v5: two plots planned before F-028 and no longer do (65 x 21 ft north single-storey house; 42 x 23 ft east building with a flat on each floor). The new door grade reorders the layouts the capped search reaches. See docs/full-test-campaign-v5/evidence/investigation.md. |
+| F-030 | Medium | **Fixed** | Campaign v5: two plots planned before F-028 and no longer did (65 x 21 ft north single-storey house; 42 x 23 ft east building with a flat on each floor). Both plan again (90.6 with every anchor exact; 68.3), and 69 x 20 ft east gains a plan. See F-030 below. |
 | F-031 | Medium | **Partly fixed** | Shared-staircase buildings (flats on each floor, stilt) keep their common door in the road-side corner (pada 1–2, a fallback under F-028). The ground floors that put it on an approved pada (staircase along the road, lobby beside it) had no upper floor that could stand on that staircase. An upper-floor arrangement for it is added; it wins where it is the better house. Stilt floors with the staircase mid-front still get none. |
+| F-032 | Medium | **Open (investigated)** | Stilt buildings whose shared staircase stands mid-front keep the door in the road corner: no upper floor fits on that staircase with the layouts the generator has. Two fixes to the F-031 layouts made on the way (a lost kitchen, columns on one side only). See F-032 below. |
+| F-033 | Medium | **Fixed** | Living rooms with no window when the main door sits in the middle of their only outside wall (306 v5 cases, 137 of them the plan shown first). See F-033 below. |
+| F-034 | Low | **Partly fixed** | Twin homes dropped their optional car bay even where one fits (40 x 60 ft east twin). See F-034 below. |
+| F-035 | Low | **Fixed** | Character view: neighbouring houses filled the view, and the staircase rose over the cut walls. See F-035 below. |
 
 ## F-003 – identical twin with a lift (fixed)
 
@@ -1385,6 +1389,138 @@ old rule counted as exact and F-028 counts as a fallback (compromise).
 - Most corner doors stay: where the upper floor can be planned, the house it gives usually has a lower Vastu score
   (the upper flat's master bedroom or kitchen out of its zone) and `_door_guard` keeps the corner house, rightly. On the
   41 x 34 ft west flats building, for example, the door house is 59.7 Vastu against 65.8.
+
+## F-029: 73 x 30 ft west house (still open, traced further)
+
+Traced against the code before F-028 (`113c4ec`). Both versions try the same staircase cells in the stair-first search
+and stack two houses. The old code's winning house (every anchor exact when regraded, 70.8) stood on the ground floor
+`v(u(parking, living, stair, bed1, bath1), u(bed2, bath2, dining, kitchen))` round the first cell. The new code no longer
+produces that ground floor round that cell: all seven it finds there have a passage across the middle
+(`f0_pass_auto`), whether or not the door estimate orders the search (tried with it off).
+
+Two things found on the way:
+
+- The stair-first walk stacks one ground floor per cell, sorted by Vastu break count only, while the other ground-floor
+  walks sort by the critical anchors first. Changed to anchors first as a test, it stacked a house with every anchor
+  exact (65.6) but with a major layout flaw (the passage), which the anchor-first ranking correctly puts below working
+  plans; the options shown did not change. Not kept: no measured benefit.
+- The likely remaining cause is in which anchor-first layouts are tried round a pinned staircase under the F-028 door
+  count (`AnchorCounter`, capped at 16): the old layout is not among those that now reach the solver.
+
+## F-030: two plots lost their plan under the facing-aware door rule (fixed)
+
+**Cause.** Two separate effects of the F-028 door grade on the search order:
+
+- **65 x 21 ft north house.** The anchor-first layouts are capped (16, `ANCHOR_MAX`), best estimated anchor count
+  first. Under F-028 every tree with the hall mid-front is estimated to meet all three anchors, and there are more of
+  them than the cap; on a 6.4 m deep house none of them can be sized. The tree with the hall in the road corner (door
+  on fallback pada 1–2, one anchor short in the estimate) is the plan this house had, and it was never tried.
+- **42 x 23 ft east flats.** The ordinary search's pre-ranking now includes the door's pada credit, which moves a
+  different set of arrangements to the front of each capped batch; all of them fail on this shallow plot. Run with the
+  same search ordered without the door's estimate, the plot plans.
+
+**Fix** (both only when a first attempt finds nothing, so a house that plans today is untouched):
+
+- `generator.py`: after an attempt with no plan, and after the existing retries (relaxed circulation, the stair core
+  sized for the floors above) found nothing either, one more with the pre-ranking's door estimate switched off
+  (`_door_unranked`), before any optional room is dropped. Run before the stair-core retry, it took that one's place on
+  houses it would have planned.
+- One consequence, on the 43 x 31 ft south two-storey house in `test_lead_vastu.py`: its first attempt finds nothing;
+  the old code then dropped the optional car parking and planned without it (39.3), the retry plans it with the car bay
+  (36.3, the same two anchors missed). The test asserted 37.0 for the plan without the bay; it now asserts the bay is
+  kept and 35.0 (the failure it guards against scored 23.8).
+- `anchor_family.rank_anchor_variants(reserve=...)`: in that retry, up to 4 anchor-first trees one estimated anchor
+  short are tried on top of the capped list (`ANCHOR_RESERVE`). A first version did this on every house: the 31 x 57 ft
+  west house then lost its plan with every anchor exact (84.8 to 80.9), so it is limited to the retry.
+
+**Measured** (old and new code side by side, see "Measured together" below): both plots plan, and 69 x 20 ft east
+gains a plan (75.7, every anchor exact). Tests: `test_shallow_house_with_the_door_in_the_road_corner_plans_again`,
+`test_flats_on_a_shallow_plot_plan_again` (both fail on the old code).
+
+## F-032: mid-front stilt staircase (open, investigated)
+
+**What the user sees.** On a stilt building whose shared staircase stands in the middle of the road side (parking on
+one side, the lift on the other), the common door stays in the road corner.
+
+**Investigated** on 59 x 42 ft east (staircase 4.3 m wide at the middle of the front, lift at the right edge):
+
+- Two bugs in the F-031 staircase-column layouts were found and fixed: the kitchen, set aside to go at the end of the
+  hall's column, was never put back (every such layout was dropped unsolved: "room missing"), and rooms could only be
+  placed on one side of the staircase. Their cap of 4 was also filled with layouts that could not reach every room,
+  and with one shape only (all rooms in one column); layouts are now checked for structure and access before the cap,
+  and the cap takes the best layout of each column count first.
+- With those fixes the mid-front layouts reach the solver, and none can be sized: one column of rooms left of the
+  staircase is too narrow for a bedroom, two columns cannot both be reached from the landing, and a passage behind a
+  4.3 m staircase is longer than the passage limit. Raised to 40 layouts as a test only, none solved either. A
+  side-wing-with-corridor shape was tried and removed.
+
+**Still open.** It would need a new upper-floor shape (rooms in front of the staircase line, reached by a landing
+that turns), or a ground floor that places the staircase off-centre on such plots. The changes above are kept: on the
+342-case measurement they changed no plan.
+
+## F-033: living rooms with no window when the main door is in the middle of their wall (fixed)
+
+**What happens.** v5's only failing product check was `windows_habitable`: 430 options in 306 cases, 137 of them the
+plan shown first, mostly single-storey houses on west and south roads. The living room's only outside wall is a short
+stretch of the front with the 1 m main door in its middle. The window planner tried the wall's start, end and centre,
+and each of those overlapped the door.
+
+**Fix.** `openings.py`: when those spots fail, the window goes into the longest stretch of the wall still clear of the
+openings on it (`free_gaps`, `_place_in_gap`), as wide as the stretch allows and at least the room's minimum window.
+Test: `test_a_living_room_with_the_main_door_in_its_wall_still_gets_a_window` (fails on the old code). On the
+34 x 48 ft south house the living room now has the door and a 1.09 m window on its south wall.
+
+**Measured:** living-room window flags 76 to 9 on the 342 cases, with no plan lost. The 9 left are walls too short for
+a door and a window side by side.
+
+## F-034: twin homes drop their optional car bay (partly fixed)
+
+**Cause.** A twin's half is planned as a house with a party wall on one side. The car-porch layouts were deduplicated
+with their mirror image, which is right for a free-standing house but not here: the car on the open side needs the
+house behind it the other way round (its bedrooms' windows on the open side), and that version was discarded.
+
+**Fix.** `topology._porch_family(one_sided=True)` (set when one side of the footprint is a party wall) keeps both
+versions. Test: `test_twin_homes_keep_their_optional_car_bay` (40 x 60 ft east twin; each home now has a 5.2 x 3.6 m
+bay; fails on the old code).
+
+**Measured:** dropped optional car bays 12 to 9 on the 342 cases. The rest are small plots where no bay fits beside
+the house.
+
+## F-035: character view (fixed)
+
+From the user's screenshot (bedroom 2, ground floor):
+
+- The neighbouring context houses stood beside the plot as large grey blocks filling a third of the view. They are
+  hidden in Character mode (the street and road stay), as they already were in Top view (`Scene.tsx`).
+- The staircase's flight rose above the walls cut at 1.2 m and covered the rooms round it. In the cut-open views
+  (cutaway, top, character) the flight is now shown up to the cut, as a plan draws it (`build.ts`). Test: "shows the
+  cut storey's stair flight only up to the cut" (fails on the old code). The walking path up the stairs is separate
+  geometry and unchanged.
+
+Checked in a browser on the demo plan at 1920 x 1080: `evidence/product-fixes-20/character_view_after.png` (the
+user's screenshot alongside as `character_view_before_user.webp`).
+
+## Measured together (F-030, F-032 changes, F-033, F-034)
+
+342 cases, old code (main `b827e3c`) and new code side by side on this machine, two at a time each: 40 sampled v5
+cases with a living-room window flag, 30 twins (10 that dropped the car bay), the 48 shared-staircase sample, 20
+expected-infeasible cases, 60 random plot-size cases and the 150-case regression set. Data in
+`evidence/product-fixes-20/`.
+
+| | Old | New |
+|---|---:|---:|
+| Cases with a plan | 283 | 286 |
+| Mean Vastu (cases planned on both) | 70.18 | 70.11 |
+| Exact key placements (same cases) | 798 | 793 |
+| Living-room window flags | 76 | 9 |
+| Optional car bays dropped | 12 | 9 |
+| Median time per case | 10.5 s | 11.0 s |
+
+Every case 5+ points apart was run again alone on both: the 40 x 60 ft north buildings that moved between about 73
+and 83 (both ways) give the same plan on old and new code; their score depends on how far the search gets before its
+time runs out (F-025). The lower exact count is entirely two of them (-10); elsewhere exact placements rose by 5. The
+three 40 x 60 ft east twins that now keep a car bay in each home score 2.1 lower (52.3 to 50.2), with one more exact
+placement each: the bay takes the space a room had in the zone it is graded on.
 
 ## Not changed, by design
 

@@ -90,6 +90,16 @@ describe("walls and openings", () => {
     const upper = cut.parts.filter((p) => p.storey === 1 && p.layer === "ext_wall" && p.name.includes("Wall"));
     expect(Math.max(...upper.map((p) => p.box.max[1]))).toBeCloseTo(H.storey + H.wall, 6);
   });
+
+  it("shows the cut storey's stair flight only up to the cut, as a plan draws it", () => {
+    const cut = buildModel(plan, { cut: { storey: 0, height: 1.2 } });
+    const flight = (m: typeof cut) => m.parts.filter((p) => p.layer === "stair" && p.storey === 0);
+    // the first treads stay; nothing of the flight starts above the cut (it stood over the cut walls)
+    expect(flight(cut).length).toBeGreaterThan(0);
+    expect(flight(cut).every((p) => p.box.min[1] < 1.2)).toBe(true);
+    // uncut, the whole flight is there
+    expect(flight(model).length).toBeGreaterThan(flight(cut).length);
+  });
 });
 
 describe("stairs, slabs and roof", () => {
