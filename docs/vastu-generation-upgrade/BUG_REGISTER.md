@@ -41,6 +41,7 @@ Evidence files are in `evidence/`.
 | F-033 | Medium | **Fixed** | Living rooms with no window when the main door sits in the middle of their only outside wall (306 v5 cases, 137 of them the plan shown first). See F-033 below. |
 | F-034 | Low | **Partly fixed** | Twin homes dropped their optional car bay even where one fits (40 x 60 ft east twin). See F-034 below. |
 | F-035 | Low | **Fixed** | Character view: neighbouring houses filled the view, and the staircase rose over the cut walls. See F-035 below. |
+| F-036 | Low | **Partly fixed (5 of 8)** | Living rooms still without a window after F-033: the window beside a door lost 50 mm at both ends of its gap. See F-036 below.
 
 ## F-003 – identical twin with a lift (fixed)
 
@@ -1404,8 +1405,13 @@ Two things found on the way:
   walks sort by the critical anchors first. Changed to anchors first as a test, it stacked a house with every anchor
   exact (65.6) but with a major layout flaw (the passage), which the anchor-first ranking correctly puts below working
   plans; the options shown did not change. Not kept: no measured benefit.
-- The likely remaining cause is in which anchor-first layouts are tried round a pinned staircase under the F-028 door
-  count (`AnchorCounter`, capped at 16): the old layout is not among those that now reach the solver.
+- **Cause, confirmed (product-fixes-21).** The old plan's ground floor is an anchor-first layout. Before F-028 the
+  anchor count estimated 2 for it and its rivals alike (the door could not reach the north-east), and it came 8th of
+  104 tied layouts on the tie-break, inside the cap of 16. Under F-028 the door counts as exact almost anywhere along
+  the west wall, so it and 101 others estimate 3, and it comes 18th: two places outside the cap. Switching the
+  tie-break's own door estimate off does not move it in. Letting it in would mean raising the cap, or a rule shaped
+  for this plot; neither is done. The general weakness is that the door count no longer separates layouts on west and
+  south roads, so the cap is filled on the tie-break alone.
 
 ## F-030: two plots lost their plan under the facing-aware door rule (fixed)
 
@@ -1527,3 +1533,30 @@ placement each: the bay takes the space a room had in the zone it is graded on.
 The stilt parking's columns, infill walls and gate are drawn in the 3D view only. `viewer3d/structure.ts` calls them a
 concept visualisation with indicative sizes, not a structural design; the 2D plan, PDF and DXF are the drawings a
 builder works from, so they keep the parking open rather than show a guessed structure.
+
+## F-036: windows beside a door lost 100 mm (partly fixed, product-fixes-21)
+
+After F-033, 8 of the 342 sampled cases still had a living room with no window. In 5 of them the clear stretch beside the
+main door was just long enough (34 x 31 ft south: 985 mm for a 900 mm window), but the gap placement took a jamb's width
+(50 mm) off both ends, although the end at the door is already kept `MIN_GAP` (100 mm) clear of it. Now only an end at
+the wall's corner keeps the 50 mm, as `place` does everywhere else.
+
+The 8 cases rerun: the same plans and Vastu scores, and 5 of them now have the window. The other 3 are genuinely tight:
+
+- 31 x 21 ft west and 27 x 23 ft west: the living room's outside wall is about 2.8 m, and the 1 m door in its middle (its
+  pada) leaves 780–800 mm either side, under the 900 mm minimum. Moving the door would change its pada.
+- 40 x 30 ft duplex with parking: the living room's only outside wall opens onto the car parking; windows open only to
+  the outside or onto a terrace.
+
+Regression test: `app/tests/test_product_fixes_21.py` (fails on the old code).
+
+## F-017 lead found (product-fixes-21): anchor-first ground floors of a sized multi-storey house
+
+On independent multi-storey houses on big plots (62 x 60 ft south, G+1: Vastu 33.8, kitchen not in the south-east), the
+planner first sizes the house to its rooms (15.2 x 11.3 m here). The anchor-first family makes 2,500 ground-floor
+layouts for it and all of them fail the size pre-check: the rooms may not grow past their limits (2x for halls, 1.6x for
+the rest), and a staircase beside its lobby must run along the road. With neither rule in force 96 of them would fit;
+with the even-split order the count stays at 0. Loosening either rule would weaken a check, so it is left; the fix needs
+anchor-first layouts with an open court or terrace on the ground floor to take the spare area (as F-023 does after
+sizing).
+

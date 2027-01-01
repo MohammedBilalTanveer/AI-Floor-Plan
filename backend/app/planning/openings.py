@@ -609,11 +609,17 @@ class OpeningPlanner:
         """A window that fits none of a wall's usual spots (its start, end or centre: a door stands across them, say)
         in the longest clear stretch beside the openings already there, as wide as that stretch allows down to the
         room's minimum (a living room's south wall with the main door in its middle still gets its window)."""
+        lo, hi = self.usable(w)
         for a, b in self.free_gaps(w):
-            width = min(pref, (b - a) - 2 * 50)
+            # a gap's end at an opening is already ``MIN_GAP`` clear of it; only an end at the wall's end keeps a
+            # jamb's width (50 mm) from the corner, as ``place`` does (F-036: both ends lost 50 mm, and a 985 mm
+            # stretch beside a living room's door could not take its 900 mm window)
+            a1 = a + (50.0 if a <= lo + TOL_MM else 0.0)
+            b1 = b - (50.0 if b >= hi - TOL_MM else 0.0)
+            width = min(pref, b1 - a1)
             if width < minimum - TOL_MM:
                 continue
-            op = self.place(w, kind, width, prefer="center", corner_gap=50.0, target=(a + b) / 2)
+            op = self.place(w, kind, width, prefer="center", corner_gap=50.0, target=(a1 + b1) / 2)
             if op is not None:
                 return op
         return None
